@@ -403,6 +403,7 @@ const USAGE: &str = "usage: axon [command]
   config edit      create the file if needed and open it in $VISUAL or $EDITOR
   shell-init SHELL print what to add to your shell's rc file (bash, zsh, fish or pwsh) so the prompt chips
                    work in it: eval \"$(axon shell-init bash)\" (axon starts bash with it already)
+  upgrade [VER]    install the latest release (or VER) over this axon, where it is installed
   --help, --version
 
 Settings: edit the file, then press Ctrl+Shift+R in a running window to apply it.";
@@ -415,6 +416,7 @@ pub fn command(args: &[String]) -> Option<i32> {
         "--version" | "-V" => println!("axon {}", env!("CARGO_PKG_VERSION")),
         "config" => return Some(config_command(args.get(1).map(String::as_str))),
         "shell-init" => return Some(shell_init(args.get(1).map(String::as_str))),
+        "upgrade" => return Some(crate::upgrade::run(&args[1..])),
         _ => return None,
     }
     Some(0)

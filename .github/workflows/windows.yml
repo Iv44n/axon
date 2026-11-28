@@ -71,8 +71,23 @@ jobs:
           if (-not ([Environment]::GetEnvironmentVariable('Path', 'User') -split ';' | Where-Object { $_ -ieq $prefix })) { throw 'the prefix is not on the user PATH' }
           if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'axon.lnk'))) { throw 'no Start menu shortcut' }
           if (-not (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\axon')) { throw 'no Apps entry' }
+          # `axon upgrade` typed while axon runs from the prefix (it runs from there itself too): the website is the dist
+          # folder (with get.ps1 as install.ps1), and the exe in use is moved aside for the new one.
+          Copy-Item scripts\get.ps1 "$dist\install.ps1"
+          $env:AXON_SITE = ([Uri]$dist).AbsoluteUri
+          $env:AXON_SESSION = 'off'
+          $running = Start-Process "$prefix\axon.exe" -PassThru
+          Start-Sleep 3
+          & "$prefix\axon.exe" upgrade | Out-String
+          if ($LASTEXITCODE -ne 0) { throw "axon upgrade failed (exit code $LASTEXITCODE)" }
+          if (-not (Get-ChildItem "$prefix\axon.exe.*.old")) { throw 'the axon.exe in use was not moved aside' }
+          & "$prefix\axon.exe" --version | Out-String
+          Stop-Process -Id $running.Id -Force
+          $running.WaitForExit(10000) | Out-Null
+          Write-Host 'upgrade while running: ok'
           scripts/get.ps1 -Uninstall
           Start-Sleep 4
           if (Test-Path "$prefix\axon.exe") { throw 'axon.exe is still there after the uninstall' }
+          if (Test-Path "$prefix\axon.exe.*.old") { throw 'an old axon.exe is still there after the uninstall' }
           if (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'axon.lnk')) { throw 'the shortcut is still there' }
           Write-Host 'install and uninstall: ok'

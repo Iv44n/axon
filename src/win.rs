@@ -416,7 +416,7 @@ impl Win {
             let mut r: RECT = zeroed();
             GetWindowRect((*st).hwnd, &mut r);
             (*st).drag = Some(Drag::Move { cursor: p, origin: POINT { x: r.left, y: r.top } });
-            SetCapture((*st).hwnd);
+            capture((*st).hwnd);
             (*st).push_pointer_leave();
         }
     }
@@ -434,7 +434,7 @@ impl Win {
             let mut r: RECT = zeroed();
             GetWindowRect((*st).hwnd, &mut r);
             (*st).drag = Some(Drag::Resize { edges, cursor: p, rect: r });
-            SetCapture((*st).hwnd);
+            capture((*st).hwnd);
             (*st).push_pointer_leave();
         }
     }
@@ -456,6 +456,41 @@ impl Win {
             let c = LoadCursorW(null_mut(), id);
             self.s().cursor = c;
             SetCursor(c);
+        }
+    }
+
+    // ---------------------------------------------------------- self-test --
+
+    /// The window's rectangle on the screen (the whole buffer, shadow included): left, top, right, bottom.
+    pub fn screen_rect(&self) -> [i32; 4] {
+        // SAFETY: a valid window and a RECT to fill.
+        unsafe {
+            let mut r: RECT = zeroed();
+            GetWindowRect(self.s().hwnd, &mut r);
+            [r.left, r.top, r.right, r.bottom]
+        }
+    }
+
+    /// The self-test's hand on the mouse (`selftest.rs`): the pointer goes to `(x, y)` of the screen and the left
+    /// button is pressed there (`Some(true)`), let go (`Some(false)`) or left as it is (`None`). It goes through the
+    /// system's input as a mouse's does, so the window procedure, `GetKeyState` and the capture see a hand. False when
+    /// the system refused it (no input desktop).
+    pub fn selftest_mouse(&mut self, x: i32, y: i32, left: Option<bool>) -> bool {
+        // SAFETY: plain metrics and one INPUT of the size given.
+        unsafe {
+            let (vx, vy) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN));
+            let (vw, vh) = (GetSystemMetrics(SM_CXVIRTUALSCREEN).max(2), GetSystemMetrics(SM_CYVIRTUALSCREEN).max(2));
+            // Absolute positions are 0..=65535 across the whole desktop.
+            let norm = |p: i32, o: i32, n: i32| ((i64::from(p - o) * 65535 + i64::from(n - 1) / 2) / i64::from(n - 1)) as i32;
+            let mut flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+            match left {
+                Some(true) => flags |= MOUSEEVENTF_LEFTDOWN,
+                Some(false) => flags |= MOUSEEVENTF_LEFTUP,
+                None => {}
+            }
+            let mi = MOUSEINPUT { dx: norm(x, vx, vw), dy: norm(y, vy, vh), mouseData: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 };
+            let input = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi } };
+            SendInput(1, &input, size_of::<INPUT>() as i32) == 1
         }
     }
 
@@ -568,6 +603,17 @@ impl Drop for Win {
             if !s.dc.is_null() {
                 DeleteDC(s.dc);
             }
+        }
+    }
+}
+
+/// Takes the mouse for `hwnd`, unless it has it already: the press that starts a drag took it (`WM_LBUTTONDOWN`), and
+/// asking again sends the window a `WM_CAPTURECHANGED` about itself.
+unsafe fn capture(hwnd: HWND) {
+    // SAFETY: a valid window of this thread.
+    unsafe {
+        if GetCapture() != hwnd {
+            SetCapture(hwnd);
         }
     }
 }
@@ -749,9 +795,13 @@ unsafe fn handle(s: &mut State, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                 SetCursor(s.cursor);
                 Some(1)
             }
+            // `lParam` is the window that takes the capture. It is this one when it asks again for a capture it holds,
+            // and Windows says so all the same: only another window ends a drag.
             WM_CAPTURECHANGED => {
-                s.drag = None;
-                s.held = 0;
+                if lp as HWND != hwnd {
+                    s.drag = None;
+                    s.held = 0;
+                }
                 None
             }
             WM_MOUSEMOVE => {
@@ -765,7 +815,9 @@ unsafe fn handle(s: &mut State, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                     TrackMouseEvent(&mut t);
                     s.tracking = true;
                 }
-                if s.takes(x, y) {
+                // A held button keeps the pointer, over the shadow or off the window too (Wayland's implicit grab): a
+                // selection, a pane's boundary or a row dragged past the edge goes on following it.
+                if s.held != 0 || s.takes(x, y) {
                     s.inside = true;
                     s.events.push_back(Event::PointerMove { x: x as f32, y: y as f32 });
                 } else if s.inside {
@@ -1044,6 +1096,14 @@ pub fn process_alive(pid: u32) -> bool {
         CloseHandle(h);
         ok
     }
+}
+
+/// Where the pointer is on the screen.
+pub fn cursor_pos() -> (i32, i32) {
+    let mut p = POINT { x: 0, y: 0 };
+    // SAFETY: a POINT to fill.
+    unsafe { GetCursorPos(&mut p) };
+    (p.x, p.y)
 }
 
 /// The CPU time this process has used so far (kernel and user), in milliseconds: the self-test's idle check.

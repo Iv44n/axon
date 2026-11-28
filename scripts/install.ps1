@@ -36,7 +36,7 @@ if ($Uninstall) {
     Remove-Item -Force -ErrorAction SilentlyContinue $Shortcut
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $UninstallKey
     # This script may be the one running from the prefix: the files go once it is over.
-    foreach ($f in 'axon.exe', 'axon.ico', 'config.example') { Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $Prefix $f) }
+    foreach ($f in 'axon.exe', 'axon.exe.*.old', 'axon.ico', 'config.example') { Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $Prefix $f) }
     if ($PSCommandPath -and (Split-Path $PSCommandPath) -ieq $Prefix.TrimEnd('\')) {
         Start-Process -WindowStyle Hidden -FilePath ([Environment]::GetEnvironmentVariable('ComSpec')) -ArgumentList '/c', "ping -n 3 127.0.0.1 >nul & del /q `"$PSCommandPath`" & rmdir `"$Prefix`""
     } else {
@@ -62,12 +62,22 @@ if (-not (Test-Path (Join-Path $src 'axon.exe'))) {
 if (-not [IO.Path]::IsPathRooted($Prefix)) { throw "axon: -Prefix must be an absolute path" }
 
 New-Item -ItemType Directory -Force $Prefix | Out-Null
-# A running axon holds its exe: the new one goes beside it and takes its place when it can.
+# A running axon holds its exe (`axon upgrade` runs from it): Windows does not let it be overwritten but lets it be
+# renamed, so it is moved aside and the new one takes its name. The old ones go at the next install or the uninstall,
+# once nothing runs them. Run from the prefix itself, the exe there is already the one to install.
 $exe = Join-Path $Prefix 'axon.exe'
-try {
-    Copy-Item -Force (Join-Path $src 'axon.exe') $exe
-} catch {
-    throw "axon: could not write $exe (is axon running? close its windows and run this again): $($_.Exception.Message)"
+Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $Prefix 'axon.exe.*.old')
+if (-not (Same-Dir $src $Prefix)) {
+    try {
+        Copy-Item -Force (Join-Path $src 'axon.exe') $exe
+    } catch {
+        try {
+            Move-Item -Force $exe (Join-Path $Prefix ('axon.exe.' + [Guid]::NewGuid().ToString('N').Substring(0, 8) + '.old'))
+            Copy-Item -Force (Join-Path $src 'axon.exe') $exe
+        } catch {
+            throw "axon: could not write ${exe}: $($_.Exception.Message)"
+        }
+    }
 }
 foreach ($f in 'axon.ico', 'config.example') {
     $from = Join-Path $assets $f
