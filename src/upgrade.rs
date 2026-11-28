@@ -20,6 +20,11 @@ const USAGE: &str = "usage: axon upgrade [VERSION]
 Installs the latest release (or VERSION, such as v0.3.0) over this axon, where it is installed, with the installer
 of https://iv44n.github.io/axon. Open windows keep the version they started with until axon is started again.";
 
+/// Where PowerShell looks for its modules. `axon upgrade` typed in PowerShell 7 inherits 7's list, and the Windows
+/// PowerShell 5.1 it starts would load 7's modules from it, which 5.1 cannot run (`Get-FileHash`, `Invoke-WebRequest`:
+/// "not recognized"). Without it each PowerShell makes its own from the system's.
+const PS_MODULES: &str = "PSModulePath";
+
 /// The installer's name on the website, and how it is run with the prefix and the release.
 #[cfg(not(windows))]
 const INSTALLER: &str = "install.sh";
@@ -75,14 +80,21 @@ pub fn run(args: &[String]) -> i32 {
 
     let site = std::env::var("AXON_SITE").unwrap_or_else(|_| SITE.into());
     let url = format!("{}/{INSTALLER}", site.trim_end_matches('/'));
-    let script = std::env::temp_dir().join(format!("axon-upgrade-{}-{INSTALLER}", std::process::id()));
+    let dir = match private_dir(&std::env::temp_dir()) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("axon: cannot make a folder for the installer in {}: {e}", std::env::temp_dir().display());
+            return 1;
+        }
+    };
+    let script = dir.join(INSTALLER);
     if !fetch(&url, &script) {
         eprintln!("axon: could not download the installer ({url})");
-        let _ = std::fs::remove_file(&script);
+        let _ = std::fs::remove_dir_all(&dir);
         return 1;
     }
     let status = installer(&script, &prefix, target.as_deref()).status();
-    let _ = std::fs::remove_file(&script);
+    let _ = std::fs::remove_dir_all(&dir);
     match status {
         Ok(s) if s.success() => {
             println!("axon: upgraded; start axon again to run the new version");
@@ -97,6 +109,31 @@ pub fn run(args: &[String]) -> i32 {
             1
         }
     }
+}
+
+/// A new folder in `base` for the downloaded installer, only ours to read and write (0700 on Unix; on Windows the temp
+/// folder is the user's own). It is made, never taken: one that is there already (another user's, made in advance with
+/// the name guessed) is skipped, so nobody else can put the script there or change it between the download and its run,
+/// which would run their code as us (and with the `sudo` a system prefix asks for).
+fn private_dir(base: &Path) -> std::io::Result<PathBuf> {
+    #[cfg(unix)]
+    let b = {
+        let mut b = std::fs::DirBuilder::new();
+        std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+        b
+    };
+    #[cfg(not(unix))]
+    let b = std::fs::DirBuilder::new();
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+    for n in 0..100u32 {
+        let dir = base.join(format!("axon-upgrade-{}-{:08x}", std::process::id(), nanos.wrapping_add(n.wrapping_mul(0x9e37_79b9))));
+        match b.create(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::ErrorKind::AlreadyExists.into())
 }
 
 /// `v0.3.0`, `0.3.0` -> `(0, 3, 0)`; anything else (`0.4.0-dev` too) is none.
@@ -152,7 +189,7 @@ fn fetch(url: &str, to: &Path) -> bool {
         &[("curl", &["-fsSL", "--retry", "3", "-o", &to, url]), ("wget", &["-q", "--tries=3", "-O", &to, url])]
     };
     for (program, args) in tries {
-        match Command::new(program).args(*args).status() {
+        match Command::new(program).args(*args).env_remove(PS_MODULES).status() {
             Ok(s) => return s.success(),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(_) => return false,
@@ -183,7 +220,7 @@ fn installer(script: &Path, prefix: &Path, version: Option<&str>) -> Command {
         c
     };
     // The installer reads these too: the prefix and release are said here, not left to what the environment says.
-    c.env_remove("AXON_PREFIX").env_remove("AXON_VERSION");
+    c.env_remove("AXON_PREFIX").env_remove("AXON_VERSION").env_remove(PS_MODULES);
     c
 }
 
@@ -201,6 +238,23 @@ mod tests {
         }
         // A release that cannot be read is never "newer" than this one: `None` sorts first.
         assert!(parse("nonsense") <= parse(VERSION));
+    }
+
+    #[test]
+    fn the_installer_goes_in_a_new_folder_of_its_own() {
+        let base = std::env::temp_dir().join(format!("axon-upgrade-base-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let a = private_dir(&base).unwrap();
+        let b = private_dir(&base).unwrap();
+        assert_ne!(a, b, "a folder that is there already is never taken");
+        assert!(a.starts_with(&base) && a.is_dir() && std::fs::read_dir(&a).unwrap().next().is_none());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&a).unwrap().permissions().mode() & 0o777, 0o700);
+        }
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

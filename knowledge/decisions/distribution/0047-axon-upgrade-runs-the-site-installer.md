@@ -1,7 +1,7 @@
 ---
 type: decision
 status: accepted
-updated: 2026-11-26
+updated: 2026-11-28
 related: [0035-release-bundles-web-installer-site.md, 0040-windows-bundle-installer-site.md]
 ---
 # 0047 · `axon upgrade` runs the website's installer for the prefix it is installed in
@@ -10,7 +10,7 @@ related: [0035-release-bundles-web-installer-site.md, 0040-windows-bundle-instal
 path and what the installer leaves there (`<prefix>/bin/axon` + `share/doc/axon/config.example`; `<prefix>\axon.exe` +
 `install.ps1`), and refuses anything else (a build in `target/`, a copied binary). With no version it asks GitHub which release is
 the latest (curl follows `releases/latest` to `.../tag/vX.Y.Z`) and stops when that is not newer than itself. Otherwise it downloads
-the installer the website serves (`install.sh` = `scripts/get.sh`, `install.ps1` = `scripts/get.ps1`) to a temp file and runs it with
+the installer the website serves (`install.sh` = `scripts/get.sh`, `install.ps1` = `scripts/get.ps1`) into a new folder only it can write to (0700, never one already there: another user could change the script before it runs) and runs it with
 the prefix and the version, so downloading, the SHA-256 check, sudo for a system prefix and the install stay the installers'.
 `AXON_SITE` replaces the website as `AXON_RELEASES` replaces the releases (a mirror, `file://` for tests). On Windows a running
 axon holds its exe, and `axon upgrade` runs from it: `install.ps1` now moves the exe in use aside (`axon.exe.<id>.old`, which Windows
