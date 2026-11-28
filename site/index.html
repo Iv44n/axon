@@ -488,7 +488,7 @@ footer nav { font-size: 13.5px; }
         <div class="step">
           <div data-i18n="st1.n" class="n">01 · Released binary</div>
           <h3 data-i18n="st1.h">The one-liner</h3>
-          <p data-i18n="st1.p">Installs the latest release under <code>~/.local</code>. Add options after <code>sh -s --</code>.</p>
+          <p data-i18n="st1.p">Installs the latest release under <code>~/.local</code>. Add options after <code>sh -s --</code>. Later, <code>axon upgrade</code> brings it up to date.</p>
 <pre class="code"><span class="p">$ </span>curl -fsSL https://iv44n.github.io/axon/install.sh | sh</pre>
         </div>
         <div class="step">
@@ -512,7 +512,7 @@ footer nav { font-size: 13.5px; }
         <div class="step">
           <div data-i18n="st1.n" class="n">01 · Released binary</div>
           <h3 data-i18n="st1.h">The one-liner</h3>
-          <p data-i18n="st1w.p">Installs the latest release under <code>%LOCALAPPDATA%\Programs\axon</code>, no administrator needed. Run it in PowerShell.</p>
+          <p data-i18n="st1w.p">Installs the latest release under <code>%LOCALAPPDATA%\Programs\axon</code>, no administrator needed. Run it in PowerShell. Later, <code>axon upgrade</code> brings it up to date.</p>
 <pre class="code"><span class="p">PS&gt; </span>irm https://iv44n.github.io/axon/install.ps1 | iex</pre>
         </div>
         <div class="step">
@@ -700,8 +700,8 @@ footer nav { font-size: 13.5px; }
   "inst.lede.win": "El instalador descarga la release de GitHub, comprueba su SHA-256 e instala para ti el exe y el icono, con un acceso directo en el menú Inicio, una entrada en Configuración › Aplicaciones y la carpeta en tu PATH; al desinstalar se quita todo.",
   "st1.n": "01 · Binario publicado",
   "st1.h": "El one-liner",
-  "st1.p": "Instala la última release en <code>~/.local</code>. Añade opciones después de <code>sh -s --</code>.",
-  "st1w.p": "Instala la última release en <code>%LOCALAPPDATA%\\Programs\\axon</code>, sin necesitar administrador. Ejecútalo en PowerShell.",
+  "st1.p": "Instala la última release en <code>~/.local</code>. Añade opciones después de <code>sh -s --</code>. Después, <code>axon upgrade</code> la pone al día.",
+  "st1w.p": "Instala la última release en <code>%LOCALAPPDATA%\\Programs\\axon</code>, sin necesitar administrador. Ejecútalo en PowerShell. Después, <code>axon upgrade</code> la pone al día.",
   "st2.n": "02 · A mano",
   "st2.h": "Desde la página de releases",
   "st2.p": "Descarga <code>axon-x86_64-linux.tar.gz</code> (o <code>aarch64</code>) desde <a href=\"https://github.com/Iv44n/axon/releases/latest\">Releases</a>; el paquete se instala solo.",

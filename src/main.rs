@@ -1,6 +1,6 @@
 //! axon — minimalist terminal.
 // A Windows build is a window program: no console flashes up when it is started from a shortcut. The commands that print
-// (`axon --version`, `axon config show`) attach to the console they were typed in (`win::attach_console`).
+// (`axon --version`, `axon config show`, `axon upgrade`) attach to the console they were typed in (`win::attach_console`).
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod agent;
 mod bar;
@@ -47,6 +47,7 @@ mod ssh;
 mod toast;
 #[cfg(target_os = "linux")]
 mod tz;
+mod upgrade;
 mod view;
 #[cfg(windows)]
 mod win;

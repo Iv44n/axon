@@ -1,6 +1,7 @@
 //! `AXON_SELFTEST=<folder>` (ADR 0039): the app tests itself, for CI, where nobody is there to look. It runs the real
 //! window and shell: types a command through the same path a key takes, waits for what the shell prints, moves to
-//! another directory, puts text on the clipboard and reads it back, maximizes and restores the window, lets it idle
+//! another directory, puts text on the clipboard and reads it back, maximizes and restores the window, on Windows drags
+//! it by a corner and by its title bar with the system's own mouse, lets it idle
 //! and counts the CPU it uses and the memory it holds, then writes
 //! `selftest.txt` (what happened, and `RESULT: ok` or `RESULT: FAILED`) and `frame.argb` (the window's pixels: the
 //! width and the height as two little-endian `u32`, then each pixel's `u32`) into the folder and exits with 0 or 1.
@@ -58,6 +59,32 @@ const IDLE_CPU_MAX_MS: u64 = 150;
 /// How long the whole run may take before it is a failure.
 const LIMIT: Duration = Duration::from_secs(60);
 const STEP: Duration = Duration::from_millis(200);
+/// How long a dragged window may take to be where the pointer took it.
+#[cfg(windows)]
+const DRAG_WAIT: Duration = Duration::from_secs(2);
+
+/// What the window is pulled by: its bottom right corner (`win.rs` resizes it) or its title bar (it moves).
+#[cfg(windows)]
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Grip {
+    Corner,
+    Title,
+}
+
+/// The drags, in order, and how far the pointer goes in each: the corner inwards first (the window gets smaller, so the
+/// move that follows keeps it on a small screen). Windows only: on Wayland the compositor moves and resizes the window,
+/// which a test inside it cannot hold.
+#[cfg(windows)]
+const DRAGS: [(Grip, i32, i32); 2] = [(Grip::Corner, -120, -80), (Grip::Title, 60, 40)];
+
+/// A drag under way: the window's rectangle before it, where the button went down and where the pointer then was.
+#[cfg(windows)]
+#[derive(Clone, Copy, Default)]
+struct Pull {
+    rect: [i32; 4],
+    at: (i32, i32),
+    cursor: (i32, i32),
+}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Phase {
@@ -67,6 +94,16 @@ enum Phase {
     WaitDir,
     WaitMaximized,
     WaitRestored,
+    /// The button goes down on the grip of drag `n` (`DRAGS`), the pointer moves, the button comes up, and the window is
+    /// looked at.
+    #[cfg(windows)]
+    DragPress(usize),
+    #[cfg(windows)]
+    DragMove(usize),
+    #[cfg(windows)]
+    DragRelease(usize),
+    #[cfg(windows)]
+    WaitDragged(usize),
     /// Nothing happens for `SETTLE`, then the CPU time is noted ...
     Settle,
     /// ... and nothing happens for `IDLE`, then it is noted again.
@@ -82,6 +119,8 @@ pub struct Run {
     phase_at: Instant,
     /// The process's CPU time (ms) when the idle count started.
     cpu0: u64,
+    #[cfg(windows)]
+    pull: Pull,
     log: String,
 }
 
@@ -90,7 +129,17 @@ impl Run {
     pub fn from_env() -> Option<Run> {
         let dir = std::env::var_os("AXON_SELFTEST").filter(|d| !d.is_empty())?;
         let now = Instant::now();
-        Some(Run { dir: PathBuf::from(dir), start: now, next: now + Duration::from_secs(2), phase: Phase::Start, phase_at: now, cpu0: 0, log: String::new() })
+        Some(Run {
+            dir: PathBuf::from(dir),
+            start: now,
+            next: now + Duration::from_secs(2),
+            phase: Phase::Start,
+            phase_at: now,
+            cpu0: 0,
+            #[cfg(windows)]
+            pull: Pull::default(),
+            log: String::new(),
+        })
     }
 }
 
@@ -109,6 +158,27 @@ impl App {
             self.handle_key(&Key { sym: c as u32, text: c.to_string(), mods: Mods::default() });
         }
         self.handle_key(&Key { sym: 0xff0d, text: "\r".into(), mods: Mods::default() });
+    }
+
+    /// Where to press to pull the window by `grip`, in buffer pixels: the bottom right corner, or a point of the title
+    /// bar with nothing on it.
+    #[cfg(windows)]
+    fn selftest_grip(&self, grip: Grip) -> Option<(i32, i32)> {
+        let (ml, mt, _) = chrome::margins(self.ui.maximized);
+        let at = |x: f32, y: f32| chrome::hit(x, y, self.w, self.h, self.ui.maximized, self.ui.side != 0);
+        let (x, y) = match grip {
+            Grip::Corner => {
+                let (x, y) = (self.w as f32 - 2.0, self.h as f32 - 2.0);
+                (at(x, y) == Hit::Edge(EDGE_BOTTOM | EDGE_RIGHT)).then_some((x, y))?
+            }
+            Grip::Title => {
+                let y = chrome::TITLE_H as f32 / 2.0;
+                // From the middle outwards, in eighths of the width.
+                let x = [4, 3, 5, 2, 6, 1, 7].map(|k| (self.w * k / 8) as f32).into_iter().find(|&x| at(x, y) == Hit::Title && self.side_part_at(x, y).is_none())?;
+                (x, y)
+            }
+        };
+        Some((x as i32 + ml as i32, y as i32 + mt as i32))
     }
 
     /// One step of the run: called by the loop whenever `Run::next` is due.
@@ -153,7 +223,64 @@ impl App {
             }
             Phase::WaitRestored if !self.ui.maximized => {
                 let _ = writeln!(run.log, "restore: back to {}x{} after {} ms", self.w, self.h, ms(run.phase_at));
-                (run.phase, run.phase_at, run.next) = (Phase::Settle, now, now + SETTLE);
+                #[cfg(windows)]
+                {
+                    (run.phase, run.phase_at) = (Phase::DragPress(0), now);
+                }
+                #[cfg(not(windows))]
+                {
+                    (run.phase, run.phase_at, run.next) = (Phase::Settle, now, now + SETTLE);
+                }
+            }
+            #[cfg(windows)]
+            Phase::DragPress(n) => {
+                let grip = DRAGS[n].0;
+                let Some((x, y)) = self.selftest_grip(grip) else {
+                    return self.selftest_end(run, Some(format!("drag: no {grip:?} to take the window by in {}x{}", self.w, self.h)));
+                };
+                let rect = self.plat.screen_rect();
+                let at = (rect[0] + x, rect[1] + y);
+                run.pull = Pull { rect, at, cursor: at };
+                if !self.plat.selftest_mouse(at.0, at.1, Some(true)) {
+                    return self.selftest_end(run, Some("drag: the system refused the mouse input (SendInput)".into()));
+                }
+                (run.phase, run.phase_at) = (Phase::DragMove(n), now);
+            }
+            #[cfg(windows)]
+            Phase::DragMove(n) => {
+                // Where the press really put the pointer: the window follows it from there.
+                run.pull.cursor = crate::win::cursor_pos();
+                let (_, dx, dy) = DRAGS[n];
+                self.plat.selftest_mouse(run.pull.at.0 + dx, run.pull.at.1 + dy, None);
+                run.phase = Phase::DragRelease(n);
+            }
+            #[cfg(windows)]
+            Phase::DragRelease(n) => {
+                let (_, dx, dy) = DRAGS[n];
+                self.plat.selftest_mouse(run.pull.at.0 + dx, run.pull.at.1 + dy, Some(false));
+                (run.phase, run.phase_at) = (Phase::WaitDragged(n), now);
+            }
+            #[cfg(windows)]
+            Phase::WaitDragged(n) => {
+                let grip = DRAGS[n].0;
+                let (r0, r) = (run.pull.rect, self.plat.screen_rect());
+                let c = crate::win::cursor_pos();
+                let (dx, dy) = (c.0 - run.pull.cursor.0, c.1 - run.pull.cursor.1);
+                let want = match grip {
+                    Grip::Corner => [r0[0], r0[1], r0[2] + dx, r0[3] + dy],
+                    Grip::Title => [r0[0] + dx, r0[1] + dy, r0[2] + dx, r0[3] + dy],
+                };
+                if r == want && (dx, dy) != (0, 0) {
+                    let _ = writeln!(run.log, "drag by the {grip:?}: the pointer went ({dx}, {dy}) and the window followed, {r0:?} -> {r:?} (now {}x{})", self.w, self.h);
+                    if n + 1 < DRAGS.len() {
+                        (run.phase, run.phase_at) = (Phase::DragPress(n + 1), now);
+                    } else {
+                        (run.phase, run.phase_at, run.next) = (Phase::Settle, now, now + SETTLE);
+                    }
+                } else if now.duration_since(run.phase_at) > DRAG_WAIT {
+                    let what = format!("drag by the {grip:?}: the pointer went ({dx}, {dy}) from {:?}, the window {r0:?} -> {r:?}, wanted {want:?}", run.pull.cursor);
+                    return self.selftest_end(run, Some(what));
+                }
             }
             Phase::Settle => {
                 run.cpu0 = cpu_ms();

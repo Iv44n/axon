@@ -1,7 +1,7 @@
 ---
 type: decision
 status: accepted
-updated: 2026-11-25
+updated: 2026-11-26
 related: [0010-own-implementations.md, 0011-software-render-wl-shm.md, 0013-wayland-default-xkb-dlopen.md, ../distribution/0040-windows-bundle-installer-site.md]
 ---
 # 0039 · Windows runs on the same app through an own Win32 window layer
@@ -25,7 +25,8 @@ feature Linux has, not a subset. A layered window with per-pixel alpha is the on
 transparency and no GPU. It cannot be run here: `cargo check --target x86_64-pc-windows-msvc` proves it compiles, and
 `.github/workflows/windows.yml` runs it for real on `windows-latest` with `AXON_SELFTEST=<dir>` (`wlapp/selftest.rs`): the app
 types a command into a real PowerShell, reads its output, moves the shell's directory, round-trips the clipboard, maximizes and
-restores, idles 3 s (it fails above 150 ms of CPU) and writes a report and a picture of its own window.
+restores, drags the window by its corner and by its title bar with the system's own mouse (`SendInput`: the capture and
+`GetKeyState` see a hand), idles 3 s (it fails above 150 ms of CPU) and writes a report and a picture of its own window.
 
 **Measured** (the runner, 1024x768, release build, 2026-11-25): the self-test passes; idle CPU 0 ms in 3 s; working set 30 MB.
 
