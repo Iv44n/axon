@@ -1,7 +1,7 @@
 ---
 type: task
 status: in-progress
-updated: 2026-11-22
+updated: 2026-12-01
 related: [next-steps.md, own-implementations.md, ../decisions/core/0011-software-render-wl-shm.md, ../performance/measurements.md]
 ---
 # Software renderer and own Wayland client (task 15)
@@ -33,7 +33,7 @@ alive until stage E, so the app never stops working.
   `xdg_surface`, `xdg_toplevel`, `wl_surface` frame callbacks. The window shows the `Soft` framebuffer
   from a `memfd`; a second buffer only exists if the compositor keeps the first one until the next attach.
 - **Loop:** `wlapp.rs` runs the session, `View`, `Soft` and `Wl` in one blocking `poll` on the socket
-  and an `eventfd` the PTY thread signals; frames are drawn on the frame callback (if it or a buffer release has not come in 250 ms, `STALL` in `wlapp.rs`, the loop assumes it was lost and draws anyway: Mutter dropped them across a laptop suspend and the window froze, 2026-11-24). Select it with
+  and an `eventfd` the PTY thread signals; frames are drawn on the frame callback (if it or a buffer release has not come in 250 ms, `STALL` in `wlapp.rs`, the loop assumes it was lost and draws anyway: Mutter dropped them across a laptop suspend and the window froze, 2026-11-24). Across the same suspend the seat loses and regains the keyboard and the pointer (NVIDIA's sleep hook switches the console and Mutter lets go of every device): `Wl::seat_caps` releases the dead objects and asks for new ones; keeping the old ones left the window deaf to input until it was restarted, 2026-12-01. Select it with
   `AXON_BACKEND=wl`; `winit` stays the default until stage E.
 - **Also done:** `view.rs` (grid -> cells for any `Backend`) and `session.rs` (Term + PTY, grid size),
   tasks 4 and 5 in next-steps; the GPU output stayed byte-identical.

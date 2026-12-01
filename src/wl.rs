@@ -258,18 +258,10 @@ pub struct Wl {
 }
 
 impl Wl {
-    /// Connects, binds the globals the window needs and creates the toplevel (not yet mapped: the
-    /// first `Event::Configure` says when to draw).
-    pub fn connect(title: &str, app_id: &str) -> io::Result<Wl> {
-        let name = std::env::var("WAYLAND_DISPLAY").unwrap_or_else(|_| "wayland-0".into());
-        let path = if name.starts_with('/') {
-            PathBuf::from(name)
-        } else {
-            let dir = std::env::var("XDG_RUNTIME_DIR").map_err(|_| io::Error::other("XDG_RUNTIME_DIR is not set"))?;
-            PathBuf::from(dir).join(name)
-        };
-        let mut wl = Wl {
-            sock: UnixStream::connect(path)?.into(),
+    /// The client over `sock`, before anything is asked of the compositor.
+    fn new(sock: OwnedFd) -> Wl {
+        Wl {
+            sock,
             out: Vec::with_capacity(4096),
             out_fds: Vec::new(),
             inb: Vec::with_capacity(8192),
@@ -316,7 +308,20 @@ impl Wl {
             sync_done: false,
             error: None,
             debug: std::env::var_os("AXON_WL_DEBUG").is_some(),
+        }
+    }
+
+    /// Connects, binds the globals the window needs and creates the toplevel (not yet mapped: the
+    /// first `Event::Configure` says when to draw).
+    pub fn connect(title: &str, app_id: &str) -> io::Result<Wl> {
+        let name = std::env::var("WAYLAND_DISPLAY").unwrap_or_else(|_| "wayland-0".into());
+        let path = if name.starts_with('/') {
+            PathBuf::from(name)
+        } else {
+            let dir = std::env::var("XDG_RUNTIME_DIR").map_err(|_| io::Error::other("XDG_RUNTIME_DIR is not set"))?;
+            PathBuf::from(dir).join(name)
         };
+        let mut wl = Wl::new(UnixStream::connect(path)?.into());
 
         wl.registry = wl.new_obj(Kind::Registry);
         wl.send(DISPLAY, 1, [Arg::U(wl.registry)]); // wl_display.get_registry
@@ -778,22 +783,7 @@ impl Wl {
                     self.events.push_back(Event::Focus(activated));
                 }
             }
-            (Kind::Seat, 0) => {
-                // wl_seat.capabilities: bit 0 is the pointer, bit 1 the keyboard.
-                let caps = a.u32();
-                if caps & 2 != 0 && self.keyboard == 0 {
-                    self.keyboard = self.new_obj(Kind::Keyboard);
-                    self.send(self.seat, 1, [Arg::U(self.keyboard)]); // get_keyboard
-                }
-                if caps & 1 != 0 && self.pointer == 0 {
-                    self.pointer = self.new_obj(Kind::Pointer);
-                    self.send(self.seat, 0, [Arg::U(self.pointer)]); // get_pointer
-                    if self.cursor_manager != 0 {
-                        self.cursor_device = self.new_obj(Kind::CursorShapeDevice);
-                        self.send(self.cursor_manager, 1, [Arg::U(self.cursor_device), Arg::U(self.pointer)]);
-                    }
-                }
-            }
+            (Kind::Seat, 0) => self.seat_caps(a.u32()),
             (Kind::Pointer, 0) => {
                 let (serial, _surface, x, y) = (a.u32(), a.u32(), a.i32(), a.i32());
                 self.serial = serial;
@@ -892,6 +882,50 @@ impl Wl {
                 self.events.push_back(Event::PointerButton { button, pressed: state == 1, time });
             }
             _ => {}
+        }
+    }
+
+    /// `wl_seat.capabilities`, the whole set each time: bit 0 is the pointer, bit 1 the keyboard. A
+    /// device that goes takes its object with it, and one that comes back needs a new object: an old
+    /// one never hears another event (wayland.xml, `wl_seat.capabilities`). They go and come back
+    /// across a suspend: NVIDIA's sleep hook switches the console, and Mutter lets go of every input
+    /// device while the session is not in front. Keeping the old objects left the window deaf to the
+    /// keyboard and the pointer after the laptop woke up.
+    fn seat_caps(&mut self, caps: u32) {
+        // `release` came with wl_seat 3; before it, a dead object can only be left alone.
+        let release = self.seat_version >= 3;
+        if caps & 2 == 0 && self.keyboard != 0 {
+            if release {
+                self.send(self.keyboard, 0, []); // wl_keyboard.release
+            }
+            self.keyboard = 0;
+            self.events.push_back(Event::KeyboardLeave); // a held key stops repeating
+        }
+        if caps & 1 == 0 && self.pointer != 0 {
+            if self.cursor_device != 0 {
+                self.send(self.cursor_device, 0, []); // wp_cursor_shape_device_v1.destroy, before its pointer
+                self.cursor_device = 0;
+            }
+            if release {
+                self.send(self.pointer, 1, []); // wl_pointer.release
+            }
+            self.pointer = 0;
+            self.axis = (0.0, 0);
+            self.events.push_back(Event::PointerLeave);
+        }
+        // The released ids keep their kind until the compositor's `delete_id`: an event already on the
+        // way to them is read as theirs (a keymap's file descriptor is taken, not left for the next one).
+        if caps & 2 != 0 && self.keyboard == 0 {
+            self.keyboard = self.new_obj(Kind::Keyboard);
+            self.send(self.seat, 1, [Arg::U(self.keyboard)]); // get_keyboard
+        }
+        if caps & 1 != 0 && self.pointer == 0 {
+            self.pointer = self.new_obj(Kind::Pointer);
+            self.send(self.seat, 0, [Arg::U(self.pointer)]); // get_pointer
+            if self.cursor_manager != 0 {
+                self.cursor_device = self.new_obj(Kind::CursorShapeDevice);
+                self.send(self.cursor_manager, 1, [Arg::U(self.cursor_device), Arg::U(self.pointer)]);
+            }
         }
     }
 
@@ -1022,6 +1056,65 @@ mod tests {
         assert_eq!(a.i32(), -3);
         assert_eq!(a.str(), "hello");
         assert_eq!(a.array(), &[1, 2, 3, 4]);
+    }
+
+    /// What `send` queued, as (object, opcode, the arguments in words); the queue is emptied.
+    fn sent(w: &mut Wl) -> Vec<(u32, u16, Vec<u32>)> {
+        let out = std::mem::take(&mut w.out);
+        let word = |i: usize| u32::from_ne_bytes(out[i..i + 4].try_into().unwrap());
+        let (mut reqs, mut p) = (Vec::new(), 0);
+        while p < out.len() {
+            let (obj, head) = (word(p), word(p + 4));
+            let size = (head >> 16) as usize;
+            reqs.push((obj, (head & 0xffff) as u16, (p + 8..p + size).step_by(4).map(word).collect()));
+            p += size;
+        }
+        reqs
+    }
+
+    #[test]
+    fn a_keyboard_and_pointer_that_come_back_after_a_suspend_get_new_objects() {
+        let (sock, _compositor) = UnixStream::pair().unwrap();
+        let mut w = Wl::new(sock.into());
+        w.seat_version = 5;
+        w.seat = w.new_obj(Kind::Seat);
+        w.cursor_manager = w.new_obj(Kind::CursorShapeManager);
+        let (seat, cm) = (w.seat, w.cursor_manager);
+        let ev = |w: &mut Wl, id: u32, op: u16, words: &[u32]| {
+            let b: Vec<u8> = words.iter().flat_map(|x| x.to_ne_bytes()).collect();
+            w.event(id, op, &mut Args { b: &b, p: 0 });
+        };
+        let key = |w: &mut Wl, id: u32| {
+            w.events.clear();
+            ev(w, id, 3, &[7, 0, 30, 1]); // wl_keyboard.key: serial, time, KEY_A, pressed
+            matches!(w.events.pop_front(), Some(Event::Key { key: 30, pressed: true }))
+        };
+
+        ev(&mut w, seat, 0, &[3]);
+        let (k1, p1, d1) = (w.keyboard, w.pointer, w.cursor_device);
+        assert_eq!(sent(&mut w), [(seat, 1, vec![k1]), (seat, 0, vec![p1]), (cm, 1, vec![d1, p1])]);
+        assert!(key(&mut w, k1));
+
+        // The console switches away: Mutter lets go of every device.
+        w.events.clear();
+        ev(&mut w, seat, 0, &[0]);
+        assert_eq!(sent(&mut w), [(k1, 0, vec![]), (d1, 0, vec![]), (p1, 1, vec![])], "released, the shape device before its pointer");
+        assert_eq!((w.keyboard, w.pointer, w.cursor_device), (0, 0, 0));
+        assert!(matches!(w.events.make_contiguous(), [Event::KeyboardLeave, Event::PointerLeave]));
+
+        // It comes back: new objects, which are the ones that hear the keys.
+        ev(&mut w, seat, 0, &[3]);
+        let (k2, p2, d2) = (w.keyboard, w.pointer, w.cursor_device);
+        assert!(k2 != k1 && p2 != p1 && d2 != d1, "an id is reused only after the compositor's delete_id");
+        assert_eq!(sent(&mut w), [(seat, 1, vec![k2]), (seat, 0, vec![p2]), (cm, 1, vec![d2, p2])]);
+        assert!(key(&mut w, k2));
+
+        // The same set again (a touch screen came, say) asks for nothing.
+        ev(&mut w, seat, 0, &[7]);
+        assert_eq!(sent(&mut w), []);
+        // The compositor is done with the old keyboard: its id is free again.
+        ev(&mut w, DISPLAY, 1, &[k1]);
+        assert!(matches!(w.kinds[k1 as usize], Kind::None) && w.free.contains(&k1));
     }
 
     #[test]
