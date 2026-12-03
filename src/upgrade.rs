@@ -224,6 +224,82 @@ fn installer(script: &Path, prefix: &Path, version: Option<&str>) -> Command {
     c
 }
 
+// ------------------------------------------------------------------ in the background --
+
+/// What the background check came to: a release installed (it runs the next time axon starts), or one that is out but that
+/// axon cannot install by itself (a prefix that is not the user's).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Found {
+    Installed(String),
+    Available(String),
+}
+
+/// How long after axon starts the first check waits (the shell comes first), and how long between checks.
+const FIRST_CHECK: std::time::Duration = std::time::Duration::from_secs(30);
+const EVERY: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
+
+/// Starts the thread that checks for a newer release now and then (`[update] auto`, ADR 0051) and calls `notify` after it
+/// has put a finding in `found`. The thread sleeps between checks: nothing runs while axon is idle. A release is told once
+/// (installed or available), not at every check.
+pub fn spawn_checker(found: std::sync::Arc<std::sync::Mutex<Option<Found>>>, notify: impl Fn() + Send + 'static) {
+    let _ = std::thread::Builder::new().name("update".into()).spawn(move || {
+        let mut told = None;
+        std::thread::sleep(FIRST_CHECK);
+        loop {
+            if let Some(f) = check(&mut told) {
+                *found.lock().unwrap() = Some(f);
+                notify();
+            }
+            std::thread::sleep(EVERY);
+        }
+    });
+}
+
+/// One check: the latest release against this one and against what was told already; where axon sits in a folder the
+/// user can write, the installer runs (its output nowhere: there is no terminal to read it).
+fn check(told: &mut Option<String>) -> Option<Found> {
+    // A mirror or a test folder has no "latest" to ask about; a build from source is not installed anywhere.
+    if std::env::var_os("AXON_RELEASES").is_some() {
+        return None;
+    }
+    let exe = std::env::current_exe().and_then(|p| p.canonicalize()).ok()?;
+    let prefix = prefix_of(&exe)?;
+    let tag = latest()?;
+    if parse(&tag) <= parse(VERSION) || told.as_deref() == Some(&tag) {
+        return None;
+    }
+    if !writable(&prefix) {
+        *told = Some(tag.clone());
+        return Some(Found::Available(tag));
+    }
+    let site = std::env::var("AXON_SITE").unwrap_or_else(|_| SITE.into());
+    let url = format!("{}/{INSTALLER}", site.trim_end_matches('/'));
+    let dir = private_dir(&std::env::temp_dir()).ok()?;
+    let script = dir.join(INSTALLER);
+    let ok = fetch(&url, &script) && {
+        let mut c = installer(&script, &prefix, Some(&tag));
+        c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // CREATE_NO_WINDOW
+        c.status().is_ok_and(|s| s.success())
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    // A failure is tried again at the next check.
+    ok.then(|| {
+        *told = Some(tag.clone());
+        Found::Installed(tag)
+    })
+}
+
+/// Whether the installer can write in `prefix` without `sudo`: a file made in the folder that holds the binary and removed.
+fn writable(prefix: &Path) -> bool {
+    let dir = if cfg!(windows) { prefix.to_path_buf() } else { prefix.join("bin") };
+    let probe = dir.join(format!(".axon-update-probe-{}", std::process::id()));
+    let made = std::fs::OpenOptions::new().write(true).create_new(true).open(&probe).is_ok();
+    let _ = std::fs::remove_file(&probe);
+    made
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -272,5 +348,16 @@ mod tests {
         std::fs::write(&mark, "").unwrap();
         assert_eq!(prefix_of(&exe).as_deref(), Some(dir.as_path()));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_folder_is_writable_when_a_file_can_be_made_in_it() {
+        let base = std::env::temp_dir().join(format!("axon-writable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("bin")).unwrap();
+        assert!(writable(&base));
+        assert!(std::fs::read_dir(base.join("bin")).unwrap().next().is_none(), "the probe is removed");
+        assert!(!writable(&base.join("missing")));
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

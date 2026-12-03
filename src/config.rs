@@ -197,7 +197,7 @@ impl Default for WindowsCfg {
 pub const SIDE_W: (f32, f32) = (160.0, 320.0);
 
 /// Every field's default is its type's (the status bar is off, as in the reference).
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     pub font: FontCfg,
     pub input: InputCfg,
@@ -211,6 +211,15 @@ pub struct Config {
     pub status_bar: bool,
     /// The language of the interface (`[ui] language`): the system's, English or Spanish.
     pub lang: crate::i18n::Setting,
+    /// Look for a newer release in the background and install it by itself where axon is installed (`[update] auto`,
+    /// `upgrade::spawn_checker`, ADR 0051): the running windows keep their version and a toast says to restart.
+    pub auto_update: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config { font: FontCfg::default(), input: InputCfg::default(), windows: WindowsCfg::default(), opacity: None, blur: false, status_bar: false, lang: Default::default(), auto_update: true }
+    }
 }
 
 /// Where the file is expected, whether it exists or not.
@@ -370,7 +379,7 @@ fn describe(c: &Config) -> String {
     format!(
         "[font]\n{family}\nsize = {}\nweight = {}\nbold = {}\nletter_spacing = {}\nline_height = {}\nsmoothing = {:?}\nhinting = {}\n\n[window]\n{opacity}\nblur = {}\nstatus_bar = {}\n\n[ui]\nlanguage = {:?}\n\n\
          [input]\nmode = {:?}\nclock = {:?}\ncursor = {:?}\nautosuggest = {}\nchips = {}\n\n\
-         [windows]\ntabs = {:?}\nside = {}\nside_width = {}\nscope = {}\nrestore = {}\n",
+         [windows]\ntabs = {:?}\nside = {}\nside_width = {}\nscope = {}\nrestore = {}\n\n[update]\nauto = {}\n",
         f.size,
         f.weight,
         f.bold,
@@ -391,6 +400,7 @@ fn describe(c: &Config) -> String {
         c.windows.side_w,
         c.windows.scope,
         c.windows.restore,
+        c.auto_update,
     )
 }
 
@@ -660,6 +670,7 @@ fn apply(cfg: &mut Config, key: &str, v: &str) -> Result<(), String> {
         "windows.side_width" => cfg.windows.side_w = number(v, SIDE_W)?.round() as u32,
         "windows.scope" => cfg.windows.scope = boolean(v)?,
         "windows.restore" => cfg.windows.restore = boolean(v)?,
+        "update.auto" => cfg.auto_update = boolean(v)?,
         _ => return Err("unknown setting".into()),
     }
     Ok(())
@@ -705,6 +716,7 @@ mod tests {
                 blur: false,
                 status_bar: false,
                 lang: Default::default(),
+                auto_update: true,
             }
         );
     }
@@ -899,7 +911,7 @@ mod tests {
         let every = parsed(
             "[font]\nsmoothing = \"gray\"\nhinting = false\nbold = false\n[window]\nblur = true\nstatus_bar = false\n[ui]\nlanguage = \"es\"\n\
              [input]\nmode = \"chips\"\nclock = \"24h\"\ncursor = \"underline\"\nautosuggest = false\nchips = [\"dir\", \"kube\"]\n\
-             [windows]\ntabs = \"top\"\nside = false\nside_width = 300\nscope = false\nrestore = false\n",
+             [windows]\ntabs = \"top\"\nside = false\nside_width = 300\nscope = false\nrestore = false\n[update]\nauto = false\n",
         )
         .0;
         assert_ne!(every.windows, WindowsCfg::default());
@@ -952,7 +964,7 @@ mod tests {
             ("font", "smoothing", "\"bgr\""), ("font", "hinting", "false"),
             ("window", "opacity", "0.7"), ("window", "blur", "true"), ("window", "status_bar", "false"), ("ui", "language", "\"es\""), ("input", "cursor", "\"bar\""), ("input", "mode", "\"chips\""), ("input", "clock", "\"24h\""),
             ("input", "chips", "[\"dir\", \"time\"]"), ("input", "autosuggest", "false"),
-            ("windows", "tabs", "\"right\""), ("windows", "side", "false"), ("windows", "side_width", "260"), ("windows", "scope", "false"), ("windows", "restore", "false"),
+            ("windows", "tabs", "\"right\""), ("windows", "side", "false"), ("windows", "side_width", "260"), ("windows", "scope", "false"), ("windows", "restore", "false"), ("update", "auto", "false"),
         ] {
             text = set_key(&text, sec, key, Some(v));
         }
@@ -968,6 +980,7 @@ mod tests {
                 blur: true,
                 status_bar: false,
                 lang: crate::i18n::Setting::Es,
+                auto_update: false,
             }
         );
     }

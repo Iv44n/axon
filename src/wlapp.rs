@@ -109,6 +109,9 @@ fn cursor_for(hit: Hit) -> u32 {
 struct Proxy {
     wake: Arc<Wake>,
     pending: Arc<AtomicBool>,
+    /// The terminal printed (or the hook spoke) since the loop last looked at the chips. Apart from `pending`, which
+    /// each frame clears: an output that lands while a frame is drawn would otherwise never ask for a refresh.
+    printed: Arc<AtomicBool>,
     queue: Arc<Mutex<VecDeque<TermEvent>>>,
     /// What the shell's hook said, with the moment the PTY thread read it: commands are timed there.
     hooks: Arc<Mutex<VecDeque<(Instant, Hook)>>>,
@@ -125,6 +128,7 @@ impl EventListener for Proxy {
         match e {
             // Coalesce: at most one wake in flight, even if the PTY spews megabytes.
             TermEvent::Wakeup => {
+                self.printed.store(true, Ordering::Release);
                 if !self.pending.swap(true, Ordering::AcqRel) {
                     self.wake();
                 }
@@ -133,6 +137,7 @@ impl EventListener for Proxy {
             TermEvent::Title(t) if history::parse(&t).is_some() => {
                 if let Some(h) = history::parse(&t) {
                     self.hooks.lock().unwrap().push_back((Instant::now(), h));
+                    self.printed.store(true, Ordering::Release);
                     self.wake();
                 }
             }
@@ -354,6 +359,8 @@ struct App {
     press_repeats: bool,
     /// `AXON_SELFTEST`: the app testing itself for CI (`selftest.rs`).
     selftest: Option<selftest::Run>,
+    /// What the background update check found, until the loop says so in a toast (`upgrade::spawn_checker`, ADR 0051).
+    update: Arc<Mutex<Option<crate::upgrade::Found>>>,
     ui: Ui,
     hover: Hit,
     /// Window size in pixels, the grid of a window with one pane, cell size.
@@ -722,7 +729,7 @@ impl Pane {
     /// A new pane with its own shell. `n` numbers it for the files it reports through.
     /// `scope` starts its shell in a scope of its own (`App::scope_for_new`).
     fn spawn(wake: &Arc<Wake>, n: u64, (cols, rows, cw, ch): (usize, usize, u32, u32), cursor: config::CursorKind, chips: bool, dir: Option<PathBuf>, scope: bool) -> Pane {
-        let proxy = Proxy { wake: wake.clone(), pending: Arc::new(AtomicBool::new(false)), queue: Arc::default(), hooks: Arc::default() };
+        let proxy = Proxy { wake: wake.clone(), pending: Arc::new(AtomicBool::new(false)), printed: Arc::new(AtomicBool::new(false)), queue: Arc::default(), hooks: Arc::default() };
         // The files the shell and axon talk through (`context.rs`): what the shell reports, and the flag
         // that says the prompt chips are on.
         let (report, flag) = (context::report_path(std::process::id(), n), context::flag_path(std::process::id(), n));
@@ -862,6 +869,7 @@ impl App {
             xkb,
             press_repeats: false,
             selftest: selftest::Run::from_env(),
+            update: Arc::default(),
             ui,
             hover: Hit::Client,
             w,
@@ -921,6 +929,11 @@ impl App {
         }
         // This axon owns the session from now on (the file says whose it is).
         app.note_session();
+        // Look for a newer release now and then and install it where axon is installed (`[update] auto`, ADR 0051).
+        if app.cfg.auto_update && !keep::aids() {
+            let wake = app.wake.clone();
+            crate::upgrade::spawn_checker(app.update.clone(), move || wake.signal());
+        }
         // A debugging aid: start with this many windows (screenshots, memory measurements).
         for _ in 1..std::env::var("AXON_WINDOWS").ok().and_then(|n| n.parse::<usize>().ok()).unwrap_or(1).min(9) {
             app.new_win();
@@ -992,10 +1005,18 @@ impl App {
             if wake_ready {
                 wake.clear();
                 self.dirty = true;
+                let found = self.update.lock().unwrap().take();
+                if let Some(found) = found {
+                    let (key, tag) = match found {
+                        crate::upgrade::Found::Installed(t) => (Str::ToastUpdated, t),
+                        crate::upgrade::Found::Available(t) => (Str::ToastUpdateOut, t),
+                    };
+                    self.toast(&groups::fill(tr(key), &[tag.trim_start_matches('v')]));
+                }
                 // A terminal printed something: the directory or the branch may have changed.
                 let now = Instant::now();
                 for pi in 0..self.shown().n {
-                    if self.pane(pi).proxy.pending.load(Ordering::Acquire) {
+                    if self.pane(pi).proxy.printed.swap(false, Ordering::AcqRel) {
                         self.context_due(pi, now);
                     }
                 }
@@ -1446,16 +1467,33 @@ impl App {
             None => (1, panes::Kind::Single, 0, panes::Tracks::EVEN),
         };
         let next = panes::after_split(kind, n, dir);
-        // Columns that were resized stay so: the new window takes half of the one it splits (ADR 0045).
-        match (kind, next) {
-            (panes::Kind::Cols, panes::Kind::Cols) => tracks.split(panes::Axis::Cols, n, focus),
-            (panes::Kind::Rows, panes::Kind::Rows) => tracks.split(panes::Axis::Rows, n, focus),
-            _ => {}
-        }
         let ws = self.soft.workspace(self.w, self.h);
         let (min_w, min_h) = self.soft.min_pane(panes::MIN_COLS, panes::MIN_ROWS);
+        if n + 1 > panes::MAX_LEAVES {
+            self.toast(tr(Str::ToastNoRoom));
+            return;
+        }
+        // The pane on screen is split the way asked (ADR 0050): a tree of its own. `Ctrl+Space` goes to the right at
+        // first and then follows the default grid until somebody has shaped the split; after that it splits the pane
+        // along its longer side.
+        let axis = match dir {
+            panes::Dir::Cols => Some(panes::Axis::Cols),
+            panes::Dir::Rows => Some(panes::Axis::Rows),
+            panes::Dir::Auto if n <= 1 => Some(panes::Axis::Cols),
+            panes::Dir::Auto if tracks.uneven() => {
+                let r = panes::rect(kind, n, focus, ws, &tracks);
+                Some(if r.w >= r.h { panes::Axis::Cols } else { panes::Axis::Rows })
+            }
+            panes::Dir::Auto => None,
+        };
+        let built = axis.is_some_and(|a| tracks.split(kind, n, focus, a));
+        if built {
+            tracks.normalize(next, n + 1);
+        } else {
+            tracks = panes::Tracks::EVEN;
+        }
         if !panes::fits(next, n + 1, ws, &tracks, min_w, min_h) {
-            // Half of a narrow window may be too little where an even split is not.
+            // Half of a narrow pane may be too little where the default is not.
             if !panes::fits(next, n + 1, ws, &panes::Tracks::EVEN, min_w, min_h) {
                 self.toast(tr(Str::ToastNoRoom));
                 return;
@@ -1629,8 +1667,7 @@ impl App {
         let Some(g) = sh.group else { return };
         if self.edge_click != 0 && time.wrapping_sub(self.edge_click) < DOUBLE_CLICK_MS {
             self.edge_click = 0;
-            if self.groups[g].tracks.n[e.axis as usize] != 0 {
-                self.groups[g].tracks.even(e.axis);
+            if self.groups[g].tracks.even_edge(sh.kind, sh.n, e) {
                 self.split_resized();
             }
             return;
@@ -1675,7 +1712,8 @@ impl App {
         if let Some(g) = self.shown().group
             && self.groups[g].tracks.uneven()
         {
-            self.groups[g].tracks = panes::Tracks::EVEN;
+            let sh = self.shown();
+            self.groups[g].tracks.even_all(sh.kind, sh.n);
             self.split_resized();
         }
     }
@@ -2685,7 +2723,7 @@ impl App {
         let wins: Vec<commands::WinInfo> = self.wins.iter().map(|w| commands::WinInfo { id: w.id, title: win_title(w).to_string(), place: win_place(w).to_string(), group: w.group }).collect();
         let groups = group_items(&self.groups, &self.wins);
         let sh = self.shown();
-        let split = if self.split_on_screen() { panes::dims(sh.kind, sh.n) } else { (1, 1) };
+        let split = if self.split_on_screen() { panes::dims_of(sh.kind, sh.n, &sh.tracks) } else { (1, 1) };
         let hosts = self.host_infos();
         let state = commands::State { wins: &wins, hosts: &hosts, groups: &groups, cur: self.cur, panes: sh.n, split, overview: true };
         let list = commands::build(&state);

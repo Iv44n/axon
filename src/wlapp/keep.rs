@@ -43,8 +43,13 @@ pub(super) struct Plan {
 
 /// Decides what to do with the session: nothing when `[windows] restore` is off or an aid is in use or another axon that
 /// still runs owns it (`restore::claims`); else read it and keep it.
+/// Whether a debugging aid is in use (a screenshot, a measurement, the self-test): such a run keeps and updates nothing.
+pub(super) fn aids() -> bool {
+    AIDS.iter().any(|k| std::env::var_os(k).is_some())
+}
+
 pub(super) fn plan(cfg: &Config) -> Plan {
-    let aids = AIDS.iter().any(|k| std::env::var_os(k).is_some());
+    let aids = aids();
     if !cfg.windows.restore || aids || restore::path().is_none() {
         return Plan { keep: false, saved: None };
     }

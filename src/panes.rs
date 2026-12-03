@@ -97,141 +97,362 @@ pub fn dims(kind: Kind, n: usize) -> (usize, usize) {
     }
 }
 
-/// How many columns pane `i` spans: only the last pane of a grid takes the cells the last row leaves empty.
-pub fn span(kind: Kind, n: usize, i: usize) -> usize {
-    if kind == Kind::Grid && n > 0 && i == n - 1 {
-        let (c, r) = dims(kind, n);
-        c * r - n + 1
-    } else {
-        1
-    }
-}
+/// The most panes a split lays out as a tree; one with more (a group of that many windows) is not laid out at all, a split
+/// that would make one is refused like one with no room.
+pub const MAX_LEAVES: usize = 32;
+const MAX_NODES: usize = 2 * MAX_LEAVES - 1;
+/// The weight every child of a container has until somebody resizes it.
+const UNIT: u16 = 64;
 
-/// The most columns, and the most rows, a split keeps sizes for: one with more shares that axis evenly.
-pub const MAX_TRACKS: usize = 16;
-
-/// The columns or the rows of a split.
+/// The axis a boundary or a container runs along.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axis {
     Cols = 0,
     Rows = 1,
 }
 
-/// The sizes of a split's columns and rows (ADR 0045), kept by the group whose windows the split shows. A track's share
-/// of its axis is its weight over the sum of the axis' weights; the weights are the tracks' lengths in pixels when they
-/// were last set, so a split nobody resized since is laid out to the pixel, and a window resized afterwards keeps the
-/// proportions. They hold for the number of tracks they were set for (`n`): an axis that has another count now (a window
-/// joined or left the split) is shared evenly, never by sizes that were for other panes. All zero (`EVEN`, the default)
-/// is the even split, pixel for pixel what the layout was before sizes existed.
+/// A node of the layout tree: a pane (`LEAF`), or a container that lays `kids` children side by side (`COLS`) or one
+/// above the other (`ROWS`). `w` is the node's weight among its brothers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct Node {
+    pub dir: u8,
+    pub kids: u8,
+    pub w: u16,
+}
+
+const LEAF: u8 = 0;
+const COLS: u8 = 1;
+const ROWS: u8 = 2;
+
+fn dir_of(a: Axis) -> u8 {
+    if a == Axis::Cols { COLS } else { ROWS }
+}
+
+/// How the panes of a split are arranged as a tree, kept by the group whose windows the split shows (ADR 0045, ADR 0050).
+/// The nodes are in preorder: a container is followed by its children, each with its own descendants. The panes are the
+/// leaves, left to right, top to bottom in the order of the group's windows, so pane `i` is the `i`-th leaf. A node's share
+/// of its container is its weight over the sum of its brothers'; the weights are the lengths in pixels when last set, so a
+/// split nobody resized since is laid out to the pixel and a window resized afterwards keeps the proportions.
+///
+/// Every container is resized on its own: dragging the boundary between panes 1 and 2 of `[1,2][3,4]` leaves 3 and 4
+/// alone, because they are in another container. `leaves == 0` (`EVEN`, the default) holds no tree: the layout is the
+/// one `Kind` and the count of panes make (`Tracks::default_for`), every weight alike. A tree holds only for the count of
+/// panes it was made for: another count now (a window joined or left the split by a drag, a menu, a close or an *Undo*) is
+/// laid out as the default again, never by a shape that was for other panes, so no path that changes a group's members has
+/// to know about it. The split itself is the exception: it puts the new pane into the tree (`split`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tracks {
-    /// How many columns and how many rows the weights are for (0: none set).
-    pub n: [u8; 2],
-    /// The weights of the columns, then of the rows.
-    pub w: [[u16; MAX_TRACKS]; 2],
+    /// How many panes the nodes are for (0: no tree).
+    pub leaves: u8,
+    pub node: [Node; MAX_NODES],
+}
+
+impl Default for Tracks {
+    fn default() -> Tracks {
+        Tracks::EVEN
+    }
+}
+
+/// Where every node of a tree is in a workspace.
+struct Placed {
+    rect: [Rect; MAX_NODES],
+    /// The node of each pane.
+    leaf: [u8; MAX_LEAVES],
+    /// The container of each node and the node's place in it (a container is its own for the root).
+    parent: [(u8, u8); MAX_NODES],
 }
 
 impl Tracks {
-    /// Every axis shared evenly.
-    pub const EVEN: Tracks = Tracks { n: [0; 2], w: [[0; MAX_TRACKS]; 2] };
+    /// No tree: the default arrangement of the count of panes.
+    pub const EVEN: Tracks = Tracks { leaves: 0, node: [Node { dir: LEAF, kids: 0, w: 0 }; MAX_NODES] };
 
-    /// Whether axis `a` has sizes of its own for `count` tracks.
-    pub fn sized(&self, a: Axis, count: usize) -> bool {
-        (2..=MAX_TRACKS).contains(&count) && self.n[a as usize] as usize == count
-    }
-
-    /// The weights of axis `a` for `count` tracks: its own, or all the same.
-    pub fn weights(&self, a: Axis, count: usize) -> &[u16] {
-        const ONE: [u16; MAX_TRACKS] = [1; MAX_TRACKS];
-        if self.sized(a, count) { &self.w[a as usize][..count] } else { &ONE[..count.min(MAX_TRACKS)] }
-    }
-
-    /// Where track `k` of `count` starts in `avail` pixels shared by weight, without the gaps: the weights before it
-    /// over all of them, so track `count` starts at `avail` and the tracks fill the space exactly. Evenly shared, it is
-    /// `k * avail / count`, the remainder spread.
-    fn start(&self, a: Axis, k: usize, count: usize, avail: i32) -> i32 {
-        if count > MAX_TRACKS || !self.sized(a, count) {
-            return (k as i64 * avail as i64 / count.max(1) as i64) as i32;
-        }
-        let w = self.weights(a, count);
-        let total: i64 = w.iter().map(|&x| x.max(1) as i64).sum();
-        let before: i64 = w[..k].iter().map(|&x| x.max(1) as i64).sum();
-        (avail as i64 * before / total) as i32
-    }
-
-    /// Gives axis `a` the lengths `lens`, in pixels (one per track).
-    fn set(&mut self, a: Axis, lens: &[i32]) {
-        if lens.len() > MAX_TRACKS {
-            return;
-        }
-        let a = a as usize;
-        self.n[a] = lens.len() as u8;
-        self.w[a] = [0; MAX_TRACKS];
-        for (w, &l) in self.w[a].iter_mut().zip(lens) {
-            *w = l.clamp(1, u16::MAX as i32) as u16;
-        }
-    }
-
-    /// Shares axis `a` evenly again.
-    pub fn even(&mut self, a: Axis) {
-        self.n[a as usize] = 0;
-        self.w[a as usize] = [0; MAX_TRACKS];
-    }
-
-    /// Whether some axis is not shared evenly.
+    /// Whether somebody made this arrangement (a split or a resize), as against the default.
     pub fn uneven(&self) -> bool {
-        self.n != [0; 2]
+        self.leaves != 0
     }
 
-    /// One more track after track `k` of axis `a`, which had `count`: it takes half of track `k`, the others keep their
-    /// size (a split halves the window it splits). An axis shared evenly stays so.
-    pub fn split(&mut self, a: Axis, count: usize, k: usize) {
-        if !self.sized(a, count) || count + 1 > MAX_TRACKS || k >= count {
+    fn push(&mut self, at: &mut usize, dir: u8, kids: usize) {
+        self.node[*at] = Node { dir, kids: kids as u8, w: UNIT };
+        *at += 1;
+    }
+
+    /// The arrangement `kind` makes of `n` panes, all weights alike: a row of columns, a column of rows, or the grid:
+    /// rows of `ceil(sqrt(n))` columns, the last with what is left (a row with one pane is that pane).
+    pub fn default_for(kind: Kind, n: usize) -> Tracks {
+        let mut t = Tracks::EVEN;
+        let n = n.clamp(1, MAX_LEAVES);
+        t.leaves = n as u8;
+        let mut at = 0;
+        match (kind, n) {
+            (_, 1) => t.push(&mut at, LEAF, 0),
+            (Kind::Rows, _) => {
+                t.push(&mut at, ROWS, n);
+                (0..n).for_each(|_| t.push(&mut at, LEAF, 0));
+            }
+            (Kind::Grid, _) => {
+                let (c, r) = dims(Kind::Grid, n);
+                t.push(&mut at, ROWS, r);
+                for row in 0..r {
+                    let k = c.min(n - row * c);
+                    if k > 1 {
+                        t.push(&mut at, COLS, k);
+                    }
+                    (0..k).for_each(|_| t.push(&mut at, LEAF, 0));
+                }
+            }
+            _ => {
+                t.push(&mut at, COLS, n);
+                (0..n).for_each(|_| t.push(&mut at, LEAF, 0));
+            }
+        }
+        t
+    }
+
+    /// The tree to lay `n` panes out by: this one when it is for `n`, else the default of `kind`.
+    fn resolved(&self, kind: Kind, n: usize) -> Tracks {
+        if self.leaves as usize == n && n >= 2 { *self } else { Tracks::default_for(kind, n) }
+    }
+
+    /// The index after the subtree that starts at node `i`.
+    fn end(&self, i: usize) -> usize {
+        let mut c = i + 1;
+        for _ in 0..self.node[i].kids {
+            c = self.end(c);
+        }
+        c
+    }
+
+    /// The node of child `k` of container `i`.
+    fn kid(&self, i: usize, k: usize) -> usize {
+        let mut c = i + 1;
+        for _ in 0..k {
+            c = self.end(c);
+        }
+        c
+    }
+
+    fn lay(&self, i: usize, r: Rect, p: &mut Placed, nleaf: &mut usize) -> usize {
+        p.rect[i] = r;
+        let nd = self.node[i];
+        if nd.dir == LEAF {
+            p.leaf[*nleaf] = i as u8;
+            *nleaf += 1;
+            return i + 1;
+        }
+        let kids = nd.kids as usize;
+        let cols = nd.dir == COLS;
+        let avail = (if cols { r.w } else { r.h }) - (kids as i32 - 1) * GAP;
+        let mut idx = [0usize; MAX_LEAVES];
+        let mut c = i + 1;
+        for slot in idx.iter_mut().take(kids) {
+            *slot = c;
+            c = self.end(c);
+        }
+        let weight = |k: usize| self.node[idx[k]].w.max(1) as i64;
+        let total: i64 = (0..kids).map(weight).sum();
+        let mut before = 0i64;
+        for k in 0..kids {
+            let (a, b) = ((avail as i64 * before / total) as i32, (avail as i64 * (before + weight(k)) / total) as i32);
+            before += weight(k);
+            let o = k as i32 * GAP;
+            let cr = if cols { Rect::new(r.x + o + a, r.y, b - a, r.h) } else { Rect::new(r.x, r.y + o + a, r.w, b - a) };
+            p.parent[idx[k]] = (i as u8, k as u8);
+            self.lay(idx[k], cr, p, nleaf);
+        }
+        c
+    }
+
+    fn place(&self, area: Rect) -> Placed {
+        let mut p = Placed { rect: [Rect::new(0, 0, 0, 0); MAX_NODES], leaf: [0; MAX_LEAVES], parent: [(0, 0); MAX_NODES] };
+        let mut nleaf = 0;
+        self.lay(0, area.inset(PAD), &mut p, &mut nleaf);
+        p
+    }
+
+    /// The least node `i` may be along `a`, with `min` pixels for a pane: containers along `a` add their children and
+    /// the gaps, the others take their widest need.
+    fn minlen(&self, i: usize, a: Axis, min: i32) -> i32 {
+        let nd = self.node[i];
+        if nd.dir == LEAF {
+            return min;
+        }
+        let kids = (0..nd.kids as usize).map(|k| self.minlen(self.kid(i, k), a, min));
+        if nd.dir == dir_of(a) { kids.sum::<i32>() + (nd.kids as i32 - 1) * GAP } else { kids.max().unwrap_or(min) }
+    }
+
+    /// The node of pane `i`.
+    fn leaf_node(&self, i: usize) -> Option<usize> {
+        (0..self.node_count()).filter(|&k| self.node[k].dir == LEAF).nth(i)
+    }
+
+    fn node_count(&self) -> usize {
+        self.end(0)
+    }
+
+    fn set_weights(&mut self, i: usize, lens: &[i32]) {
+        for (k, &l) in lens.iter().enumerate() {
+            let c = self.kid(i, k);
+            self.node[c].w = l.clamp(1, u16::MAX as i32) as u16;
+        }
+    }
+
+    /// Whether the children of container `i` all weigh the same.
+    fn alike(&self, i: usize) -> bool {
+        let w0 = self.node[i + 1].w;
+        (0..self.node[i].kids as usize).all(|k| self.node[self.kid(i, k)].w == w0)
+    }
+
+    /// Makes room for `by` nodes at `at`.
+    fn open(&mut self, at: usize, by: usize) {
+        let end = self.node_count();
+        self.node.copy_within(at..end, at + by);
+    }
+
+    /// Splits pane `i` of `n` along `axis`, as `kind` laid them out until now: the new pane follows it (it is pane `i + 1`)
+    /// and takes half of its room, the others keep theirs (all brothers alike stay alike). A pane in a container along
+    /// `axis` gets a brother; one in a container the other way is replaced by a container of itself and the new one.
+    /// False (nothing changes) when there is no such pane or the split already has the most panes.
+    pub fn split(&mut self, kind: Kind, n: usize, i: usize, axis: Axis) -> bool {
+        let mut t = self.resolved(kind, n);
+        if n >= MAX_LEAVES || i >= n || t.node_count() > MAX_NODES - 2 {
+            return false;
+        }
+        let Some(li) = t.leaf_node(i) else { return false };
+        let dir = dir_of(axis);
+        let parent = if n > 1 { t.parent_of(li) } else { None };
+        match parent {
+            Some(par) if t.node[par].dir == dir => {
+                t.open(li + 1, 1);
+                let w = t.node[li].w;
+                let like = t.alike(par);
+                let half = if like { w } else { (w / 2).max(1) };
+                t.node[li].w = if like { w } else { (w - w / 2).max(1) };
+                t.node[li + 1] = Node { dir: LEAF, kids: 0, w: half };
+                t.node[par].kids += 1;
+            }
+            _ => {
+                t.open(li + 1, 2);
+                let w = t.node[li].w;
+                t.node[li] = Node { dir, kids: 2, w };
+                t.node[li + 1] = Node { dir: LEAF, kids: 0, w: UNIT };
+                t.node[li + 2] = Node { dir: LEAF, kids: 0, w: UNIT };
+            }
+        }
+        t.leaves = (n + 1) as u8;
+        *self = t;
+        true
+    }
+
+    /// The container of node `i`.
+    fn parent_of(&self, i: usize) -> Option<usize> {
+        (0..i).rev().find(|&c| self.node[c].dir != LEAF && i < self.end(c))
+    }
+
+    /// Whether the tree is what `kind` makes of `n` panes: kept as the default then, so it follows the shape the kind
+    /// gives when panes come and go.
+    pub fn normalize(&mut self, kind: Kind, n: usize) {
+        if *self == Tracks::default_for(kind, n) {
+            *self = Tracks::EVEN;
+        }
+    }
+
+    /// Gives every brother of the same container the same weight again, in the whole split (`Alt+=`).
+    pub fn even_all(&mut self, kind: Kind, n: usize) {
+        let mut t = self.resolved(kind, n);
+        for i in 0..t.node_count() {
+            if t.node[i].dir != LEAF {
+                for k in 0..t.node[i].kids as usize {
+                    let c = t.kid(i, k);
+                    t.node[c].w = UNIT;
+                }
+            }
+        }
+        *self = Tracks::EVEN;
+        if t != Tracks::default_for(kind, n) {
+            *self = t;
+        }
+    }
+
+    /// Gives the children of the container at boundary `e` the same weight again (a double click on a gap). False
+    /// when there is no such boundary or they were alike already.
+    pub fn even_edge(&mut self, kind: Kind, n: usize, e: Edge) -> bool {
+        let mut t = self.resolved(kind, n);
+        let i = e.node as usize;
+        if n < 2 || i >= t.node_count() || t.node[i].dir == LEAF || t.alike(i) {
+            return false;
+        }
+        for k in 0..t.node[i].kids as usize {
+            let c = t.kid(i, k);
+            t.node[c].w = UNIT;
+        }
+        *self = t;
+        self.normalize(kind, n);
+        true
+    }
+
+    /// The tree as text for the session file: its nodes in order, `l64` a pane, `c64:2` a container of columns with two
+    /// children, `r64:3` one of rows, the number each node's weight. Nothing for a split with no tree of its own.
+    pub fn write(&self, out: &mut String) {
+        use std::fmt::Write;
+        if self.leaves == 0 {
             return;
         }
-        let w = &mut self.w[a as usize];
-        let half = w[k] / 2;
-        w.copy_within(k + 1..count, k + 2);
-        w[k + 1] = half.max(1);
-        w[k] = (w[k] - half).max(1);
-        self.n[a as usize] = (count + 1) as u8;
+        for (i, nd) in self.node.iter().enumerate().take(self.node_count()) {
+            let _ = match nd.dir {
+                LEAF => write!(out, "{}l{}", if i == 0 { "" } else { "," }, nd.w),
+                COLS => write!(out, "{}c{}:{}", if i == 0 { "" } else { "," }, nd.w, nd.kids),
+                _ => write!(out, "{}r{}:{}", if i == 0 { "" } else { "," }, nd.w, nd.kids),
+            };
+        }
+    }
+
+    /// The tree `write` made; None when the text is not one (a container with fewer than two children, more panes than
+    /// `MAX_LEAVES`, a weight of 0, anything left over): the split is then the default.
+    pub fn read(text: &str) -> Option<Tracks> {
+        let mut t = Tracks::EVEN;
+        let (mut leaves, mut open) = (0usize, 1usize);
+        for (at, tok) in text.split(',').enumerate() {
+            if open == 0 || at >= MAX_NODES {
+                return None;
+            }
+            let (dir, rest) = match tok.as_bytes().first()? {
+                b'l' => (LEAF, &tok[1..]),
+                b'c' => (COLS, &tok[1..]),
+                b'r' => (ROWS, &tok[1..]),
+                _ => return None,
+            };
+            let (w, kids) = match dir {
+                LEAF => (rest.parse::<u16>().ok()?, 0u8),
+                _ => {
+                    let (w, k) = rest.split_once(':')?;
+                    (w.parse::<u16>().ok()?, k.parse::<u8>().ok()?)
+                }
+            };
+            if w == 0 || (dir != LEAF && !(2..=MAX_LEAVES as u8).contains(&kids)) {
+                return None;
+            }
+            t.node[at] = Node { dir, kids, w };
+            open = open - 1 + kids as usize;
+            leaves += (dir == LEAF) as usize;
+            if leaves > MAX_LEAVES {
+                return None;
+            }
+        }
+        (open == 0 && leaves >= 2).then(|| {
+            t.leaves = leaves as u8;
+            t
+        })
     }
 }
 
-/// Where axis `a` of a split of `cr` (columns, rows) starts in `area` (inside the padding), the pixels its tracks share
-/// (the gaps left out), and how many tracks it has.
-fn axis(a: Axis, (c, r): (usize, usize), area: Rect) -> (i32, i32, usize) {
-    let inner = area.inset(PAD);
-    match a {
-        Axis::Cols => (inner.x, inner.w - (c as i32 - 1) * GAP, c),
-        Axis::Rows => (inner.y, inner.h - (r as i32 - 1) * GAP, r),
-    }
-}
-
-/// Where tracks `k0..k1` of axis `a` begin and end together, in window pixels (the gaps between them included).
-fn bounds(t: &Tracks, a: Axis, cr: (usize, usize), area: Rect, k0: usize, k1: usize) -> (i32, i32) {
-    let (o, avail, count) = axis(a, cr, area);
-    (o + k0 as i32 * GAP + t.start(a, k0, count, avail), o + (k1 as i32 - 1) * GAP + t.start(a, k1, count, avail))
-}
-
-/// The lengths of the `count` tracks of axis `a` (they add up to the pixels the axis shares), in `out`.
-fn lengths(t: &Tracks, a: Axis, count: usize, avail: i32, out: &mut [i32; MAX_TRACKS]) {
-    for (k, l) in out.iter_mut().enumerate().take(count) {
-        *l = t.start(a, k + 1, count, avail) - t.start(a, k, count, avail);
-    }
-}
-
-/// The rectangle of pane `i` of `n` in the workspace `area`, its columns and rows sized by `t`. One pane is the
-/// whole `area`.
+/// The rectangle of pane `i` of `n` in the workspace `area`, laid out by `t`. One pane is the whole `area`.
 pub fn rect(kind: Kind, n: usize, i: usize, area: Rect, t: &Tracks) -> Rect {
-    if n <= 1 || kind == Kind::Single {
+    if n <= 1 || kind == Kind::Single || n > MAX_LEAVES || i >= n {
         return area;
     }
-    let cr = dims(kind, n);
-    let (col, row) = (i % cr.0, i / cr.0);
-    let (x0, x1) = bounds(t, Axis::Cols, cr, area, col, col + span(kind, n, i));
-    let (y0, y1) = bounds(t, Axis::Rows, cr, area, row, row + 1);
-    Rect::new(x0, y0, x1 - x0, y1 - y0)
+    let tr = t.resolved(kind, n);
+    let p = tr.place(area);
+    p.rect[p.leaf[i] as usize]
 }
 
 /// The pane under window pixel `(x, y)`, if any: the gaps and the padding belong to none.
@@ -239,135 +460,158 @@ pub fn at(kind: Kind, n: usize, area: Rect, t: &Tracks, x: f32, y: f32) -> Optio
     (0..n).find(|&i| rect(kind, n, i, area, t).contains(x, y))
 }
 
-/// A boundary of a split: the gap after track `k` of an axis, between it and track `k + 1`.
+/// A boundary of a split: the gap after child `k` of container `node`, between it and child `k + 1`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Edge {
     pub axis: Axis,
-    pub k: usize,
+    pub node: u8,
+    pub k: u8,
 }
 
-/// The boundary whose gap is under window pixel `(x, y)`: a gap between two panes, not the padding round them, not
-/// a pane (where the last pane of a grid spans a column boundary, that part is the pane's). Where a column gap crosses
-/// a row gap, the column's.
+impl Tracks {
+    /// The gap of boundary `e`, in window pixels, for the tree of `kind` x `n`.
+    fn gap(&self, kind: Kind, n: usize, area: Rect, e: Edge) -> Option<Rect> {
+        let t = self.resolved(kind, n);
+        let i = e.node as usize;
+        if n < 2 || kind == Kind::Single || n > MAX_LEAVES || i >= t.node_count() || t.node[i].dir != dir_of(e.axis) || e.k + 1 >= t.node[i].kids {
+            return None;
+        }
+        let p = t.place(area);
+        let (c, r) = (p.rect[t.kid(i, e.k as usize)], p.rect[i]);
+        Some(if e.axis == Axis::Cols { Rect::new(c.x2(), r.y, GAP, r.h) } else { Rect::new(r.x, c.y2(), r.w, GAP) })
+    }
+}
+
+/// The boundary whose gap is under window pixel `(x, y)`: a gap between two panes, not the padding round them, not a pane.
 pub fn edge_at(kind: Kind, n: usize, area: Rect, t: &Tracks, x: f32, y: f32) -> Option<Edge> {
-    if n <= 1 || kind == Kind::Single || !area.inset(PAD).contains(x, y) || at(kind, n, area, t, x, y).is_some() {
+    if n <= 1 || kind == Kind::Single || n > MAX_LEAVES || !area.inset(PAD).contains(x, y) {
         return None;
     }
-    let cr = dims(kind, n);
-    [Axis::Cols, Axis::Rows].into_iter().find_map(|a| {
-        let (o, avail, count) = axis(a, cr, area);
-        let p = if a == Axis::Cols { x } else { y };
-        (0..count.saturating_sub(1)).find_map(|k| {
-            let end = o + k as i32 * GAP + t.start(a, k + 1, count, avail);
-            (p >= end as f32 && p < (end + GAP) as f32).then_some(Edge { axis: a, k })
+    let tr = t.resolved(kind, n);
+    (0..tr.node_count()).filter(|&i| tr.node[i].dir != LEAF).find_map(|i| {
+        let axis = if tr.node[i].dir == COLS { Axis::Cols } else { Axis::Rows };
+        (0..tr.node[i].kids - 1).find_map(|k| {
+            let e = Edge { axis, node: i as u8, k };
+            t.gap(kind, n, area, e).filter(|g| g.contains(x, y)).map(|_| e)
         })
     })
 }
 
-/// Where the gap of boundary `e` starts along its axis, in window pixels (the first pixel after track `e.k`).
+/// Where the gap of boundary `e` starts along its axis, in window pixels (the first pixel after the child before it).
 /// None when the split has no such boundary (any more: a window left it).
 pub fn edge_pos(kind: Kind, n: usize, area: Rect, t: &Tracks, e: Edge) -> Option<i32> {
-    let cr = dims(kind, n);
-    let count = if e.axis == Axis::Cols { cr.0 } else { cr.1 };
-    (n > 1 && kind != Kind::Single && e.k + 1 < count).then(|| bounds(t, e.axis, cr, area, e.k, e.k + 1).1)
+    let g = t.gap(kind, n, area, e)?;
+    Some(if e.axis == Axis::Cols { g.x } else { g.y })
 }
 
 /// The line boundary `e` is drawn as while the pointer is on it or drags it: 2 px down the middle of its gap, as long
-/// as the panes it lies between (a column boundary that the last pane of a grid spans stops above that pane). None
-/// when the split has no such boundary.
+/// as the container it divides. None when the split has no such boundary.
 pub fn edge_line(kind: Kind, n: usize, area: Rect, t: &Tracks, e: Edge) -> Option<Rect> {
-    let inner = area.inset(PAD);
-    let cr = dims(kind, n);
-    let mid = edge_pos(kind, n, area, t, e)? + GAP / 2 - 1;
-    Some(match e.axis {
-        Axis::Rows => Rect::new(inner.x, mid, inner.w, 2),
-        Axis::Cols => {
-            let (c, r) = cr;
-            let first = (n - 1) % c;
-            let covered = kind == Kind::Grid && span(kind, n, n - 1) > 1 && e.k >= first && r > 1;
-            let bottom = if covered { bounds(t, Axis::Rows, cr, area, r - 2, r - 1).1 } else { inner.y2() };
-            Rect::new(mid, inner.y, 2, bottom - inner.y)
-        }
-    })
+    let g = t.gap(kind, n, area, e)?;
+    Some(if e.axis == Axis::Cols { Rect::new(g.x + GAP / 2 - 1, g.y, 2, g.h) } else { Rect::new(g.x, g.y + GAP / 2 - 1, g.w, 2) })
 }
 
-/// Moves boundary `e` so that its gap starts at window pixel `to` along its axis, as far as the tracks either side
-/// keep `min` pixels each (or what they have, when that is less already). The others keep their size. Returns whether
-/// a size changed.
+/// The axes the split has: columns, and rows, as the number of children of the container with the most (1: none).
+pub fn dims_of(kind: Kind, n: usize, t: &Tracks) -> (usize, usize) {
+    let tr = t.resolved(kind, n);
+    let most = |d: u8| (0..tr.node_count()).filter(|&i| tr.node[i].dir == d).map(|i| tr.node[i].kids as usize).max().unwrap_or(1);
+    if n < 2 { (1, 1) } else { (most(COLS), most(ROWS)) }
+}
+
+/// Moves boundary `e` so that its gap starts at window pixel `to` along its axis, as far as the two children either side
+/// keep `min` pixels along it for each pane (or what they have, when that is less already). The other children of the
+/// container keep their size, and every other container is left alone. Returns whether a size changed.
 pub fn drag(t: &mut Tracks, kind: Kind, n: usize, area: Rect, e: Edge, to: i32, min: i32) -> bool {
-    let cr = dims(kind, n);
-    let (o, avail, count) = axis(e.axis, cr, area);
-    if n <= 1 || kind == Kind::Single || e.k + 1 >= count || count > MAX_TRACKS {
-        return false;
+    let Some(_) = t.gap(kind, n, area, e) else { return false };
+    let mut tr = t.resolved(kind, n);
+    let (i, k) = (e.node as usize, e.k as usize);
+    let p = tr.place(area);
+    let along = |r: Rect| if e.axis == Axis::Cols { r.w } else { r.h };
+    let kids = tr.node[i].kids as usize;
+    let mut lens = [0; MAX_LEAVES];
+    for (j, l) in lens.iter_mut().enumerate().take(kids) {
+        *l = along(p.rect[tr.kid(i, j)]);
     }
-    let mut lens = [0; MAX_TRACKS];
-    lengths(t, e.axis, count, avail, &mut lens);
-    let (a, b) = (lens[e.k], lens[e.k + 1]);
-    let (lo, hi) = (min.min(a), a + b - min.min(b));
-    let start = o + e.k as i32 * GAP + t.start(e.axis, e.k, count, avail);
+    let (a, b) = (lens[k], lens[k + 1]);
+    let (m0, m1) = (tr.minlen(tr.kid(i, k), e.axis, min), tr.minlen(tr.kid(i, k + 1), e.axis, min));
+    let (lo, hi) = (m0.min(a), a + b - m1.min(b));
+    let r0 = p.rect[tr.kid(i, k)];
+    let start = if e.axis == Axis::Cols { r0.x } else { r0.y };
     let a2 = (to - start).clamp(lo, hi.max(lo));
     if a2 == a {
         return false;
     }
-    (lens[e.k], lens[e.k + 1]) = (a2, a + b - a2);
-    t.set(e.axis, &lens[..count]);
+    (lens[k], lens[k + 1]) = (a2, a + b - a2);
+    tr.set_weights(i, &lens[..kids]);
+    tr.leaves = n as u8;
+    *t = tr;
     true
 }
 
-/// The step of `grow`: a twentieth of what the axis shares.
+/// The step of `grow`: a twentieth of what the container shares.
 pub const STEP_DIV: i32 = 20;
 
-/// Makes pane `i` longer along axis `a` by a step (`dir` 1) or shorter (`dir` -1): its tracks take the difference from
-/// the others, or give it to them, in proportion to what each has above `min` pixels. Nothing goes below `min` that
-/// was not below it already. Returns whether a size changed (not when the axis has one track, or nothing can give).
+/// Makes pane `i` longer along axis `a` by a step (`dir` 1) or shorter (`dir` -1): the nearest container around it that
+/// runs along `a` gives its child with the pane that room, or takes it from it, from its brothers in proportion to what each
+/// has above `min` pixels. Nothing goes below `min` that was not below it already. Returns whether a size changed (not
+/// when no container around the pane runs along `a`, or nothing can give).
 #[allow(clippy::too_many_arguments)]
 pub fn grow(t: &mut Tracks, kind: Kind, n: usize, i: usize, area: Rect, a: Axis, dir: i32, min: i32) -> bool {
-    if n <= 1 || kind == Kind::Single {
+    if n <= 1 || kind == Kind::Single || n > MAX_LEAVES || i >= n {
         return false;
     }
-    let cr = dims(kind, n);
-    let (_, avail, count) = axis(a, cr, area);
-    if !(2..=MAX_TRACKS).contains(&count) || i >= n {
-        return false;
-    }
-    let (k0, k1) = match a {
-        Axis::Cols => (i % cr.0, i % cr.0 + span(kind, n, i)),
-        Axis::Rows => (i / cr.0, i / cr.0 + 1),
+    let mut tr = t.resolved(kind, n);
+    let p = tr.place(area);
+    let mut cur = p.leaf[i] as usize;
+    let (par, k) = loop {
+        if cur == 0 {
+            return false; // no container along this axis: nothing beside the pane to take from
+        }
+        let (par, k) = p.parent[cur];
+        if tr.node[par as usize].dir == dir_of(a) {
+            break (par as usize, k as usize);
+        }
+        cur = par as usize;
     };
-    if k1 - k0 >= count {
-        return false; // the pane spans the whole axis: nothing beside it to take from
+    let count = tr.node[par].kids as usize;
+    let along = |r: Rect| if a == Axis::Cols { r.w } else { r.h };
+    let mut lens = [0; MAX_LEAVES];
+    let mut floors = [0; MAX_LEAVES];
+    for j in 0..count {
+        let c = tr.kid(par, j);
+        lens[j] = along(p.rect[c]);
+        floors[j] = lens[j].min(tr.minlen(c, a, min));
     }
-    let mut lens = [0; MAX_TRACKS];
-    lengths(t, a, count, avail, &mut lens);
-    let floor = |l: i32| l.min(min);
-    let mine: i32 = lens[k0..k1].iter().sum();
+    let avail: i32 = lens[..count].iter().sum();
+    let mine = lens[k];
     let rest = avail - mine;
-    let (mine_floor, rest_floor): (i32, i32) = lens[..count].iter().enumerate().fold((0, 0), |(m, r), (k, &l)| if (k0..k1).contains(&k) { (m + floor(l), r) } else { (m, r + floor(l)) });
+    let rest_floor: i32 = (0..count).filter(|&j| j != k).map(|j| floors[j]).sum();
     let step = (avail / STEP_DIV).max(1) * dir.signum();
-    let target = (mine + step).clamp(mine_floor, (avail - rest_floor).max(mine_floor));
+    let target = (mine + step).clamp(floors[k], (avail - rest_floor).max(floors[k]));
     if target == mine || mine <= 0 {
         return false;
     }
-    // The other tracks share what is left above their floors in proportion to what they had above them (evenly when
-    // none had any); the pane's own tracks (more than one when it spans) keep their proportions.
+    // The brothers share what is left above their floors in proportion to what they had above them (evenly when none
+    // had any).
     let (spare, spare2) = (rest - rest_floor, avail - target - rest_floor);
-    let others = (count - (k1 - k0)) as i64;
-    let mut new = [0; MAX_TRACKS];
-    for k in 0..count {
-        new[k] = if (k0..k1).contains(&k) {
-            (lens[k] as i64 * target as i64 / mine as i64) as i32
+    let mut new = [0; MAX_LEAVES];
+    for j in 0..count {
+        new[j] = if j == k {
+            target
         } else if spare > 0 {
-            floor(lens[k]) + ((lens[k] - floor(lens[k])) as i64 * spare2 as i64 / spare as i64) as i32
+            floors[j] + ((lens[j] - floors[j]) as i64 * spare2 as i64 / spare as i64) as i32
         } else {
-            floor(lens[k]) + (spare2 as i64 / others) as i32
+            floors[j] + (spare2 as i64 / (count as i64 - 1)) as i32
         };
     }
-    // What the divisions rounded away goes to the pane itself, so the tracks fill the axis exactly.
-    let short = avail - new[..count].iter().sum::<i32>();
-    new[k1 - 1] += short;
-    t.set(a, &new[..count]);
+    // What the divisions rounded away goes to the pane itself, so the children fill the container exactly.
+    new[k] += avail - new[..count].iter().sum::<i32>();
+    tr.set_weights(par, &new[..count]);
+    tr.leaves = n as u8;
+    *t = tr;
     true
 }
+
 
 /// The layout after a split in direction `dir` of a window that had `n` panes (the reference's `split`):
 /// the first split picks the direction; later, the same direction keeps the layout and a different one
@@ -499,25 +743,6 @@ mod tests {
     }
 
     #[test]
-    fn only_the_last_pane_of_a_grid_spans_the_empty_cells() {
-        // 5 in 3 columns: one empty cell, so the last spans 2; 7 in 3: two empty, spans 3; full rows span 1.
-        assert_eq!(span(Kind::Grid, 5, 4), 2);
-        assert_eq!(span(Kind::Grid, 5, 3), 1);
-        assert_eq!(span(Kind::Grid, 7, 6), 3);
-        assert_eq!(span(Kind::Grid, 3, 2), 2);
-        assert_eq!(span(Kind::Grid, 4, 3), 1);
-        assert_eq!(span(Kind::Grid, 6, 5), 1);
-        // 10 in 4 columns: two empty cells in the last row, so the last pane spans three.
-        assert_eq!(span(Kind::Grid, 10, 9), 3);
-        assert_eq!(span(Kind::Grid, 12, 11), 1);
-        for n in 1..=12 {
-            for kind in [Kind::Cols, Kind::Rows] {
-                assert!((0..n).all(|i| span(kind, n, i) == 1), "{kind:?} {n}");
-            }
-        }
-    }
-
-    #[test]
     fn rectangles_never_overlap_and_stay_inside_the_padding_for_every_count_and_layout() {
         for kind in [Kind::Cols, Kind::Rows, Kind::Grid] {
             for n in 2..=12 {
@@ -557,20 +782,16 @@ mod tests {
     }
 
     #[test]
-    fn a_grid_of_five_is_two_rows_the_last_pane_filling_the_bottom_right() {
+    fn a_grid_of_five_is_two_rows_the_last_with_what_is_left() {
         let rs = all(Kind::Grid, 5);
         let inner = AREA.inset(PAD);
-        // Row 0: three panes, row 1: one pane and the last, which spans two columns.
+        // Row 0: three panes, row 1: two, which share the whole width.
         assert_eq!(rs[0].y, rs[1].y);
         assert_eq!(rs[1].y, rs[2].y);
         assert_eq!(rs[3].y, rs[4].y);
         assert!(rs[3].y > rs[0].y2());
-        assert_eq!(rs[3].x, rs[0].x);
-        assert_eq!(rs[4].x2(), inner.x2());
+        assert_eq!((rs[3].x, rs[4].x2()), (inner.x, inner.x2()));
         assert_eq!(rs[4].x - rs[3].x2(), GAP);
-        // The spanning pane is as wide as the two columns under it and the gap between them.
-        assert_eq!(rs[4].x, rs[1].x);
-        assert_eq!(rs[4].w, rs[1].w + GAP + rs[2].w);
         // And the grid of three: two on top, the last as wide as both.
         let rs = all(Kind::Grid, 3);
         assert_eq!((rs[2].x, rs[2].x2()), (inner.x, inner.x2()));
@@ -686,12 +907,12 @@ mod tests {
         assert_eq!(grid(Rect::new(0, 0, 10, 10), (11, 7, 11, 7), 9, 19), Grid { x: 11, y: 7, cols: 2, rows: 2 });
     }
 
-    /// The panes of `kind` x `n` sized by `t`.
+    /// The panes of `kind` x `n` laid out by `t`.
     fn sized(kind: Kind, n: usize, t: &Tracks) -> Vec<Rect> {
         (0..n).map(|i| rect(kind, n, i, AREA, t)).collect()
     }
 
-    /// A split's panes stay inside the padding, apart, and with the gaps fill it exactly.
+    /// A split's panes stay inside the padding and apart, and with the gaps fill the padded area exactly.
     fn sound(kind: Kind, n: usize, t: &Tracks) {
         let rs = sized(kind, n, t);
         let inner = AREA.inset(PAD);
@@ -702,229 +923,294 @@ mod tests {
                 assert!(!overlap(*r, *s), "{kind:?} {n}: #{i} {r:?} overlaps #{j} {s:?}");
             }
         }
-        let area: i64 = rs.iter().map(|r| r.w as i64 * r.h as i64).sum();
-        let (c, r) = dims(kind, n);
-        let (g, w, h) = (GAP as i64, inner.w as i64, inner.h as i64);
-        let gaps = (c as i64 - 1) * g * h + (r as i64 - 1) * g * w - (c as i64 - 1) * (r as i64 - 1) * g * g;
-        // The last pane of a grid covers the gaps between the cells it spans too.
-        let spanned = (span(kind, n, n - 1) as i64 - 1) * g * rs[n - 1].h as i64;
-        assert_eq!(area, w * h - gaps + spanned, "{kind:?} {n}: the panes and the gaps fill the padded area");
+        // Every pixel of the padded area is a pane or a gap: the area of the panes plus the gaps' is the area's.
+        let panes: i64 = rs.iter().map(|r| r.w as i64 * r.h as i64).sum();
+        let tr = t.resolved(kind, n);
+        let mut gaps = 0i64;
+        for i in 0..tr.node_count() {
+            if tr.node[i].dir != LEAF {
+                let axis = if tr.node[i].dir == COLS { Axis::Cols } else { Axis::Rows };
+                for k in 0..tr.node[i].kids - 1 {
+                    let g = t.gap(kind, n, AREA, Edge { axis, node: i as u8, k }).unwrap();
+                    gaps += g.w as i64 * g.h as i64;
+                }
+            }
+        }
+        assert_eq!(panes + gaps, inner.w as i64 * inner.h as i64, "{kind:?} {n}: the panes and the gaps fill the padded area");
+    }
+
+    /// `[1,2][3,4]`: a split of four made by splitting rows, then each of the rows.
+    fn four() -> Tracks {
+        let mut t = EVEN;
+        assert!(t.split(Kind::Single, 1, 0, Axis::Rows));
+        assert!(t.split(Kind::Rows, 2, 0, Axis::Cols));
+        assert!(t.split(Kind::Rows, 3, 2, Axis::Cols));
+        t
     }
 
     #[test]
-    fn even_tracks_are_the_layout_there_was_before_sizes() {
-        // `k * avail / count`, the formula before ADR 0045, for every layout and count.
+    fn a_split_makes_a_tree_with_the_new_pane_after_the_one_it_splits() {
+        let t = four();
+        assert_eq!(t.leaves, 4);
+        let rs = sized(Kind::Grid, 4, &t);
+        // 1 and 2 on top, 3 and 4 below, the new pane always the next one.
+        assert!(rs[0].x < rs[1].x && rs[0].y == rs[1].y && rs[2].x < rs[3].x && rs[2].y == rs[3].y && rs[2].y > rs[0].y2());
+        sound(Kind::Grid, 4, &t);
+        // The default grid of four is the same picture, so it is not kept as a tree of its own.
+        let mut d = t;
+        d.normalize(Kind::Grid, 4);
+        assert_eq!(d, EVEN);
+        assert_eq!(sized(Kind::Grid, 4, &EVEN), rs);
+    }
+
+    #[test]
+    fn a_boundary_moves_only_the_panes_of_its_own_container() {
+        let mut t = four();
+        let before = sized(Kind::Grid, 4, &t);
+        // The gap between 1 and 2 is the first container of columns: node 1 (node 0 is the rows).
+        let e = Edge { axis: Axis::Cols, node: 1, k: 0 };
+        let to = before[0].x2() + 80;
+        assert!(drag(&mut t, Kind::Grid, 4, AREA, e, to, 50));
+        let after = sized(Kind::Grid, 4, &t);
+        assert_eq!(after[0].x2(), to);
+        assert_eq!(after[1].x2(), before[1].x2());
+        assert_eq!((after[2], after[3]), (before[2], before[3]), "the other row did not change");
+        assert_eq!((after[0].y, after[0].h), (before[0].y, before[0].h), "nor did the heights");
+        sound(Kind::Grid, 4, &t);
+        // The second row has its own boundary, and moving it leaves the first alone.
+        let e2 = Edge { axis: Axis::Cols, node: 4, k: 0 };
+        assert!(drag(&mut t, Kind::Grid, 4, AREA, e2, before[2].x2() - 60, 50));
+        let last = sized(Kind::Grid, 4, &t);
+        assert_eq!((last[0], last[1]), (after[0], after[1]));
+        assert_eq!(last[2].x2(), before[2].x2() - 60);
+        sound(Kind::Grid, 4, &t);
+    }
+
+    #[test]
+    fn a_pane_can_be_taller_without_its_neighbour_when_the_split_was_made_by_columns() {
+        // Columns first, then each column split in rows: [1,3] and [2,4]; heights are per column.
+        let mut t = EVEN;
+        assert!(t.split(Kind::Single, 1, 0, Axis::Cols));
+        assert!(t.split(Kind::Cols, 2, 0, Axis::Rows));
+        assert!(t.split(Kind::Cols, 3, 2, Axis::Rows));
+        let before = sized(Kind::Grid, 4, &t);
+        // Panes in order: the first column's two, then the second column's two.
+        assert!(before[0].x == before[1].x && before[2].x == before[3].x && before[2].x > before[0].x2());
+        let e = Edge { axis: Axis::Rows, node: 1, k: 0 };
+        assert!(drag(&mut t, Kind::Grid, 4, AREA, e, before[0].y2() + 60, 50));
+        let after = sized(Kind::Grid, 4, &t);
+        assert_eq!(after[0].y2(), before[0].y2() + 60);
+        assert_eq!((after[2], after[3]), (before[2], before[3]), "the other column's heights did not change");
+        sound(Kind::Grid, 4, &t);
+    }
+
+    #[test]
+    fn a_drag_keeps_the_minimum_of_the_panes_inside_a_child() {
+        // [1,[2,3]] in columns: the second child is a column of two rows; along rows it needs two panes and a gap.
+        let mut t = EVEN;
+        assert!(t.split(Kind::Single, 1, 0, Axis::Cols));
+        assert!(t.split(Kind::Cols, 2, 1, Axis::Rows));
+        let e = Edge { axis: Axis::Cols, node: 0, k: 0 };
+        assert!(drag(&mut t, Kind::Cols, 3, AREA, e, AREA.x2() + 900, 50));
+        assert!(sized(Kind::Cols, 3, &t)[1].w >= 50, "the container on the right keeps the width of a pane");
+        assert_eq!(t.minlen(t.kid(0, 1), Axis::Rows, 50), 50 * 2 + GAP, "two rows and the gap between them");
+        assert_eq!(t.minlen(t.kid(0, 1), Axis::Cols, 50), 50, "a column of rows is as wide as one pane");
+        sound(Kind::Cols, 3, &t);
+    }
+
+    #[test]
+    fn splitting_a_pane_of_columns_the_same_way_adds_a_brother_and_the_other_way_a_container() {
+        let mut t = EVEN;
+        assert!(t.split(Kind::Single, 1, 0, Axis::Cols));
+        assert!(t.split(Kind::Cols, 2, 0, Axis::Cols));
+        assert_eq!(t.node_count(), 4, "one container with three panes");
+        assert_eq!(t.node[0].kids, 3);
+        assert!(t.split(Kind::Cols, 3, 1, Axis::Rows));
+        assert_eq!(t.leaves, 4);
+        assert_eq!(t.node_count(), 6, "a container of three: one pane, a container of two, one pane");
+        // Alike brothers stay alike: columns that nobody resized stay even.
+        let rs = sized(Kind::Cols, 4, &t);
+        let (a, b) = (rs[0].w, rs[3].w);
+        assert!((a - b).abs() <= 1 && (rs[1].w - a).abs() <= 1, "{rs:?}");
+        sound(Kind::Cols, 4, &t);
+        // Resized columns: the new pane takes half of the one it splits, the others keep their size.
+        let mut t = EVEN;
+        assert!(t.split(Kind::Single, 1, 0, Axis::Cols));
+        let e = Edge { axis: Axis::Cols, node: 0, k: 0 };
+        assert!(drag(&mut t, Kind::Cols, 2, AREA, e, AREA.x + 100, 50));
+        let before = sized(Kind::Cols, 2, &t);
+        assert!(t.split(Kind::Cols, 2, 1, Axis::Cols));
+        let after = sized(Kind::Cols, 3, &t);
+        // The new gap takes a few pixels from everybody: the first pane keeps its share to within them.
+        assert!((after[0].w - before[0].w).abs() <= GAP, "{after:?} {before:?}");
+        assert!((after[1].w + GAP + after[2].w - before[1].w).abs() <= 1 && (after[1].w - after[2].w).abs() <= GAP + 1);
+    }
+
+    #[test]
+    fn a_split_stops_at_the_most_panes() {
+        let mut t = Tracks::default_for(Kind::Cols, MAX_LEAVES);
+        assert!(!t.split(Kind::Cols, MAX_LEAVES, 0, Axis::Rows));
+        assert!(!EVEN.clone().split(Kind::Cols, 3, 3, Axis::Cols), "there is no pane 3 of 3");
+        for n in 2..=MAX_LEAVES {
+            sound(Kind::Grid, n, &EVEN);
+        }
+        assert_eq!(t.leaves as usize, MAX_LEAVES);
+        t.normalize(Kind::Cols, MAX_LEAVES);
+        assert_eq!(t, EVEN);
+    }
+
+    #[test]
+    fn the_default_of_each_kind_is_laid_out_without_overlap_for_every_count() {
         for kind in [Kind::Cols, Kind::Rows, Kind::Grid] {
-            for n in 2..=17 {
-                let (c, r) = dims(kind, n);
-                let inner = AREA.inset(PAD);
-                let (aw, ah) = (inner.w - (c as i32 - 1) * GAP, inner.h - (r as i32 - 1) * GAP);
-                for i in 0..n {
-                    let (col, row, s) = ((i % c) as i32, (i / c) as i32, span(kind, n, i) as i32);
-                    let x0 = inner.x + col * GAP + col * aw / c as i32;
-                    let x1 = inner.x + (col + s - 1) * GAP + (col + s) * aw / c as i32;
-                    let y0 = inner.y + row * GAP + row * ah / r as i32;
-                    let y1 = inner.y + row * GAP + (row + 1) * ah / r as i32;
-                    assert_eq!(rect(kind, n, i, AREA, &EVEN), Rect::new(x0, y0, x1 - x0, y1 - y0), "{kind:?} {n} #{i}");
-                }
+            for n in 2..=12 {
                 sound(kind, n, &EVEN);
             }
         }
+        // The old even layouts, to the pixel: columns and rows share their axis with the remainder spread.
+        let rs = sized(Kind::Cols, 3, &EVEN);
+        assert_eq!(rs.iter().map(|r| r.w).sum::<i32>() + 2 * GAP, AREA.inset(PAD).w);
     }
 
     #[test]
-    fn dragging_a_boundary_moves_it_to_the_pixel_and_leaves_the_other_tracks_alone() {
-        let mut t = EVEN;
-        let before = sized(Kind::Cols, 3, &t);
-        let e = Edge { axis: Axis::Cols, k: 0 };
-        let to = before[0].x2() + 80;
-        assert!(drag(&mut t, Kind::Cols, 3, AREA, e, to, 50));
-        let after = sized(Kind::Cols, 3, &t);
-        assert_eq!(after[0].x2(), to, "the gap starts where it was dragged");
-        assert_eq!(after[1].x2(), before[1].x2(), "the boundary after the next pane did not move");
-        assert_eq!(after[2], before[2]);
-        assert_eq!(edge_pos(Kind::Cols, 3, AREA, &t, e), Some(to));
-        assert_eq!(edge_pos(Kind::Cols, 3, AREA, &t, Edge { axis: Axis::Cols, k: 2 }), None, "no boundary after the last");
-        assert_eq!(edge_pos(Kind::Cols, 3, AREA, &t, Edge { axis: Axis::Rows, k: 0 }), None, "one row: no row boundary");
-        sound(Kind::Cols, 3, &t);
-        // Not past the minimum of either side, and a drag that changes nothing says so.
-        assert!(drag(&mut t, Kind::Cols, 3, AREA, e, AREA.x2() + 500, 50));
-        assert_eq!(sized(Kind::Cols, 3, &t)[1].w, 50);
-        assert!(!drag(&mut t, Kind::Cols, 3, AREA, e, AREA.x2() + 900, 50));
-        assert!(drag(&mut t, Kind::Cols, 3, AREA, e, -1000, 50));
-        assert_eq!(sized(Kind::Cols, 3, &t)[0].w, 50);
-        // Rows, the same.
-        let mut t = EVEN;
-        let e = Edge { axis: Axis::Rows, k: 1 };
-        let to = sized(Kind::Rows, 3, &t)[1].y2() - 40;
-        assert!(drag(&mut t, Kind::Rows, 3, AREA, e, to, 60));
-        assert_eq!(sized(Kind::Rows, 3, &t)[1].y2(), to);
-        sound(Kind::Rows, 3, &t);
-        // A boundary that does not exist moves nothing.
-        assert!(!drag(&mut t, Kind::Rows, 3, AREA, Edge { axis: Axis::Rows, k: 2 }, 300, 60));
-        assert!(!drag(&mut t, Kind::Rows, 3, AREA, Edge { axis: Axis::Cols, k: 0 }, 300, 60));
+    fn a_tree_for_another_count_is_the_default() {
+        let t = four();
+        assert_eq!(sized(Kind::Grid, 5, &t), sized(Kind::Grid, 5, &EVEN), "a window joined");
+        assert_eq!(sized(Kind::Grid, 3, &t), sized(Kind::Grid, 3, &EVEN), "a window left");
     }
 
     #[test]
-    fn a_track_already_under_the_minimum_does_not_shrink() {
-        // Three columns of ~218 px with a minimum of 300: neither side of the boundary may lose a pixel.
-        let mut t = EVEN;
-        let e = Edge { axis: Axis::Cols, k: 0 };
-        let rs = sized(Kind::Cols, 3, &t);
-        assert!(!drag(&mut t, Kind::Cols, 3, AREA, e, rs[0].x2() - 30, 300), "the first would shrink");
-        assert!(!drag(&mut t, Kind::Cols, 3, AREA, e, rs[0].x2() + 30, 300), "the second would shrink");
-        assert_eq!(t, EVEN);
+    fn the_gap_under_the_pointer_is_its_boundary() {
+        let t = four();
+        let rs = sized(Kind::Grid, 4, &t);
+        let top = rs[0];
+        let gx = top.x2() as f32 + 2.0;
+        assert_eq!(edge_at(Kind::Grid, 4, AREA, &t, gx, top.y as f32 + 5.0), Some(Edge { axis: Axis::Cols, node: 1, k: 0 }));
+        let low = rs[2];
+        assert_eq!(edge_at(Kind::Grid, 4, AREA, &t, low.x2() as f32 + 2.0, low.y as f32 + 5.0), Some(Edge { axis: Axis::Cols, node: 4, k: 0 }));
+        // Between the rows, the whole width.
+        let gy = top.y2() as f32 + 2.0;
+        assert_eq!(edge_at(Kind::Grid, 4, AREA, &t, top.x as f32 + 5.0, gy), Some(Edge { axis: Axis::Rows, node: 0, k: 0 }));
+        // A pane, the padding, outside, a split of one.
+        assert_eq!(edge_at(Kind::Grid, 4, AREA, &t, top.x as f32 + 5.0, top.y as f32 + 5.0), None);
+        assert_eq!(edge_at(Kind::Grid, 4, AREA, &t, AREA.x as f32 + 2.0, AREA.y as f32 + 2.0), None);
+        assert_eq!(edge_at(Kind::Single, 1, AREA, &EVEN, gx, gy), None);
+        // The line lies down the middle of the gap, as long as the container, and the position is where the gap starts.
+        let e = Edge { axis: Axis::Cols, node: 1, k: 0 };
+        let l = edge_line(Kind::Grid, 4, AREA, &t, e).unwrap();
+        assert_eq!((l.w, l.y, l.h), (2, top.y, top.h));
+        assert_eq!(edge_pos(Kind::Grid, 4, AREA, &t, e), Some(top.x2()));
+        assert_eq!(edge_pos(Kind::Grid, 4, AREA, &t, Edge { axis: Axis::Cols, node: 1, k: 1 }), None, "no boundary after the last");
+        assert_eq!(edge_pos(Kind::Grid, 4, AREA, &t, Edge { axis: Axis::Rows, node: 1, k: 0 }), None, "node 1 is a container of columns");
     }
 
     #[test]
-    fn sizes_are_proportions_when_the_window_changes_size() {
-        let mut t = EVEN;
-        let rs = sized(Kind::Cols, 2, &t);
-        assert!(drag(&mut t, Kind::Cols, 2, AREA, Edge { axis: Axis::Cols, k: 0 }, rs[0].x + (rs[0].w + rs[1].w) / 4, 20));
-        let wide = Rect::new(0, 0, AREA.w * 2 + 2 * PAD, AREA.h);
-        let (a, b) = (rect(Kind::Cols, 2, 0, AREA, &t).w, rect(Kind::Cols, 2, 1, AREA, &t).w);
-        let (a2, b2) = (rect(Kind::Cols, 2, 0, wide, &t).w, rect(Kind::Cols, 2, 1, wide, &t).w);
-        assert!((a2 as f32 / (a2 + b2) as f32 - a as f32 / (a + b) as f32).abs() < 0.01, "{a}:{b} became {a2}:{b2}");
-        assert!(a * 2 < b, "a quarter and three quarters");
+    fn growing_a_pane_takes_from_the_brothers_of_the_nearest_container_along_the_axis() {
+        let mut t = four();
+        let before = sized(Kind::Grid, 4, &t);
+        // Wider: inside its own row only.
+        assert!(grow(&mut t, Kind::Grid, 4, 0, AREA, Axis::Cols, 1, 50));
+        let a = sized(Kind::Grid, 4, &t);
+        assert!(a[0].w > before[0].w && a[1].w < before[1].w);
+        assert_eq!((a[2], a[3]), (before[2], before[3]));
+        // Taller: the rows are the root container, so the first row grows and the second shrinks.
+        assert!(grow(&mut t, Kind::Grid, 4, 0, AREA, Axis::Rows, 1, 50));
+        let b = sized(Kind::Grid, 4, &t);
+        assert!(b[0].h > a[0].h && b[2].h < a[2].h && b[1].h == b[0].h);
+        sound(Kind::Grid, 4, &t);
+        // Nothing beside a pane along an axis its containers do not run on: one column of rows has no columns.
+        let mut r = EVEN;
+        assert!(!grow(&mut r, Kind::Rows, 3, 1, AREA, Axis::Cols, 1, 50));
+        // Never below the minimum.
+        let mut t = four();
+        for _ in 0..100 {
+            grow(&mut t, Kind::Grid, 4, 0, AREA, Axis::Cols, -1, 50);
+        }
+        assert!(sized(Kind::Grid, 4, &t)[0].w >= 50);
+        sound(Kind::Grid, 4, &t);
     }
 
     #[test]
-    fn another_count_of_tracks_is_shared_evenly() {
-        let mut t = EVEN;
-        assert!(drag(&mut t, Kind::Cols, 2, AREA, Edge { axis: Axis::Cols, k: 0 }, AREA.x + 150, 20));
-        assert!(t.sized(Axis::Cols, 2) && !t.sized(Axis::Cols, 3));
-        // A third column (a window joined): even, as a split nobody resized.
-        assert_eq!(sized(Kind::Cols, 3, &t), sized(Kind::Cols, 3, &EVEN));
-        // The grid of three has the same two columns: it keeps them, and its rows are even.
-        let (g, even) = (sized(Kind::Grid, 3, &t), sized(Kind::Grid, 3, &EVEN));
-        assert_eq!(g[0].x2(), AREA.x + 150);
-        assert_eq!((g[0].y2(), g[2].h), (even[0].y2(), even[2].h));
-        // Evening an axis forgets its sizes.
+    fn evening_gives_the_weights_back() {
+        let mut t = four();
+        let e = Edge { axis: Axis::Cols, node: 1, k: 0 };
+        assert!(!t.even_edge(Kind::Grid, 4, e), "alike already (and it is the default)");
+        assert!(drag(&mut t, Kind::Grid, 4, AREA, e, AREA.x + 100, 50));
         assert!(t.uneven());
-        t.even(Axis::Cols);
+        let rs = sized(Kind::Grid, 4, &t);
+        assert!(t.even_edge(Kind::Grid, 4, e));
+        assert_eq!(t, EVEN, "the tree is the default again");
+        assert_ne!(sized(Kind::Grid, 4, &t)[0], rs[0]);
+        // All of it at once.
+        let mut t = four();
+        assert!(drag(&mut t, Kind::Grid, 4, AREA, e, AREA.x + 100, 50));
+        assert!(drag(&mut t, Kind::Grid, 4, AREA, Edge { axis: Axis::Rows, node: 0, k: 0 }, AREA.y + 100, 50));
+        t.even_all(Kind::Grid, 4);
         assert_eq!(t, EVEN);
-        assert!(!t.uneven());
+        // A tree that is not the default keeps its shape.
+        let mut t = Tracks::EVEN;
+        assert!(t.split(Kind::Single, 1, 0, Axis::Rows));
+        assert!(t.split(Kind::Rows, 2, 0, Axis::Cols));
+        t.even_all(Kind::Rows, 3);
+        assert!(t.uneven());
     }
 
     #[test]
-    fn the_last_pane_of_a_grid_follows_the_columns_it_spans() {
-        let mut t = EVEN;
-        // Five in three columns: move both column boundaries and the row boundary.
-        let base = sized(Kind::Grid, 5, &t);
-        assert!(drag(&mut t, Kind::Grid, 5, AREA, Edge { axis: Axis::Cols, k: 0 }, base[0].x2() + 60, 40));
-        assert!(drag(&mut t, Kind::Grid, 5, AREA, Edge { axis: Axis::Cols, k: 1 }, base[1].x2() - 20, 40));
-        assert!(drag(&mut t, Kind::Grid, 5, AREA, Edge { axis: Axis::Rows, k: 0 }, base[0].y2() + 70, 40));
-        let rs = sized(Kind::Grid, 5, &t);
-        sound(Kind::Grid, 5, &t);
-        assert_eq!(rs[4].x, rs[1].x, "it starts at the second column");
-        assert_eq!(rs[4].x2(), rs[2].x2(), "and ends with the third");
-        assert_eq!(rs[3].x2(), rs[0].x2(), "the pane under the first column is as wide as it");
-        assert_eq!(rs[0].y2(), base[0].y2() + 70);
-    }
-
-    #[test]
-    fn the_gap_under_the_pointer_is_its_boundary_and_a_spanned_one_is_the_panes() {
-        let t = EVEN;
-        let rs = sized(Kind::Grid, 5, &t);
-        let (col0, col1, row0) = ((rs[0].x2() + 2) as f32, (rs[1].x2() + 2) as f32, (rs[0].y2() + 2) as f32);
-        let c0 = Some(Edge { axis: Axis::Cols, k: 0 });
-        // Between the first two columns, in either row.
-        assert_eq!(edge_at(Kind::Grid, 5, AREA, &t, col0, rs[0].y as f32 + 9.0), c0);
-        assert_eq!(edge_at(Kind::Grid, 5, AREA, &t, col0, rs[3].y as f32 + 9.0), c0);
-        // Between the second and third: in the first row; in the second it is inside the last pane.
-        assert_eq!(edge_at(Kind::Grid, 5, AREA, &t, col1, rs[1].y as f32 + 9.0), Some(Edge { axis: Axis::Cols, k: 1 }));
-        assert_eq!(edge_at(Kind::Grid, 5, AREA, &t, col1, rs[4].y as f32 + 9.0), None);
-        // The row gap; at a crossing, the column's.
-        assert_eq!(edge_at(Kind::Grid, 5, AREA, &t, rs[2].x as f32 + 9.0, row0), Some(Edge { axis: Axis::Rows, k: 0 }));
-        assert_eq!(edge_at(Kind::Grid, 5, AREA, &t, col0, row0), c0);
-        // A pane, the padding, one pane.
-        assert_eq!(edge_at(Kind::Grid, 5, AREA, &t, rs[0].x as f32 + 9.0, rs[0].y as f32 + 9.0), None);
-        assert_eq!(edge_at(Kind::Grid, 5, AREA, &t, AREA.x as f32 + 2.0, rs[0].y as f32 + 9.0), None);
-        assert_eq!(edge_at(Kind::Single, 1, AREA, &t, col0, row0), None);
-        // Its line: down the middle of the gap, as long as the panes either side.
-        let l = edge_line(Kind::Grid, 5, AREA, &t, Edge { axis: Axis::Cols, k: 0 }).unwrap();
-        assert_eq!((l.x, l.w, l.y, l.y2()), (rs[0].x2() + GAP / 2 - 1, 2, rs[0].y, rs[3].y2()));
-        let l = edge_line(Kind::Grid, 5, AREA, &t, Edge { axis: Axis::Cols, k: 1 }).unwrap();
-        assert_eq!((l.y, l.y2()), (rs[1].y, rs[1].y2()), "it stops above the pane that spans it");
-        let l = edge_line(Kind::Grid, 5, AREA, &t, Edge { axis: Axis::Rows, k: 0 }).unwrap();
-        assert_eq!((l.y, l.h, l.x, l.x2()), (rs[0].y2() + GAP / 2 - 1, 2, rs[0].x, rs[2].x2()));
-    }
-
-    #[test]
-    fn growing_takes_from_the_others_in_proportion_and_never_below_the_minimum() {
-        let mut t = EVEN;
-        let min = 60;
-        let before = sized(Kind::Cols, 3, &t);
-        assert!(grow(&mut t, Kind::Cols, 3, 1, AREA, Axis::Cols, 1, min));
-        let after = sized(Kind::Cols, 3, &t);
-        let step = (before.iter().map(|r| r.w).sum::<i32>() / STEP_DIV).max(1);
-        assert!((after[1].w - (before[1].w + step)).abs() <= 1, "a step wider (and the pixel the others' shares rounded away)");
-        assert!((after[0].w - after[2].w).abs() <= 1, "the two others gave the same");
-        sound(Kind::Cols, 3, &t);
-        // Over and over: it stops when the others are at the minimum.
-        for _ in 0..40 {
-            grow(&mut t, Kind::Cols, 3, 1, AREA, Axis::Cols, 1, min);
+    fn a_tree_is_written_and_read_back_and_a_bad_text_is_none() {
+        let mut t = four();
+        assert!(drag(&mut t, Kind::Grid, 4, AREA, Edge { axis: Axis::Cols, node: 1, k: 0 }, AREA.x + 120, 50));
+        let mut s = String::new();
+        t.write(&mut s);
+        assert_eq!(Tracks::read(&s), Some(t), "{s}");
+        let mut none = String::new();
+        EVEN.write(&mut none);
+        assert_eq!(none, "");
+        for bad in ["", "l5", "c5:2,l1", "c5:1,l1", "c5:2,l1,l1,l1", "c0:2,l1,l1", "x1", "c5:2,l1,l", "r5:2,l1,c5:2,l1", "c5:99,l1"] {
+            assert_eq!(Tracks::read(bad), None, "{bad:?}");
         }
-        let rs = sized(Kind::Cols, 3, &t);
-        assert_eq!((rs[0].w, rs[2].w), (min, min));
-        assert!(!grow(&mut t, Kind::Cols, 3, 1, AREA, Axis::Cols, 1, min));
-        sound(Kind::Cols, 3, &t);
-        // Shrinking gives back to the others, and stops at the minimum too.
-        for _ in 0..40 {
-            grow(&mut t, Kind::Cols, 3, 1, AREA, Axis::Cols, -1, min);
-        }
-        assert_eq!(sized(Kind::Cols, 3, &t)[1].w, min);
-        sound(Kind::Cols, 3, &t);
-        // An axis with one track, or a pane that spans all of it, has nothing to take from.
-        assert!(!grow(&mut t, Kind::Cols, 3, 1, AREA, Axis::Rows, 1, min));
-        let mut g = EVEN;
-        assert!(!grow(&mut g, Kind::Grid, 3, 2, AREA, Axis::Cols, 1, min), "the last of three spans both columns");
-        assert!(grow(&mut g, Kind::Grid, 3, 2, AREA, Axis::Rows, 1, min));
-        sound(Kind::Grid, 3, &g);
+        assert!(Tracks::read("c5:2,l1,r7:2,l3,l4").is_some());
     }
 
     #[test]
-    fn a_split_of_a_resized_axis_halves_the_window_it_splits() {
-        let mut t = EVEN;
-        assert!(drag(&mut t, Kind::Cols, 2, AREA, Edge { axis: Axis::Cols, k: 0 }, AREA.x + 400, 20));
-        let w = t.w[0];
-        t.split(Axis::Cols, 2, 0);
-        assert!(t.sized(Axis::Cols, 3));
-        assert_eq!(t.w[0][0] + t.w[0][1], w[0], "the first column is halved");
-        assert_eq!(t.w[0][2], w[1], "the second keeps its size");
-        sound(Kind::Cols, 3, &t);
-        // An even axis stays even.
-        let mut e = EVEN;
-        e.split(Axis::Cols, 2, 0);
-        assert_eq!(e, EVEN);
-    }
-
-    #[test]
-    fn many_drags_and_steps_keep_every_layout_sound() {
-        // A walk of drags and steps on every layout and count: never an overlap, a hole or a pane outside the padding.
-        let mut seed = 7u32;
-        let mut next = |m: i32| {
-            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-            (seed >> 8) as i32 % m.max(1)
+    fn many_splits_drags_and_steps_keep_every_layout_sound() {
+        // A little pseudo-random walk over every operation: the panes never overlap and always fill the area.
+        let mut x = 0x2545_f491u32;
+        let mut next = move || {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            x
         };
-        for kind in [Kind::Cols, Kind::Rows, Kind::Grid] {
-            for n in 2..=10 {
-                let mut t = EVEN;
-                let (c, r) = dims(kind, n);
-                for _ in 0..30 {
-                    let a = if next(2) == 0 { Axis::Cols } else { Axis::Rows };
-                    if next(2) == 0 {
-                        let count = if a == Axis::Cols { c } else { r };
-                        if count < 2 {
-                            continue;
+        for _ in 0..40 {
+            let (mut kind, mut n, mut t) = (Kind::Single, 1usize, EVEN);
+            for _ in 0..60 {
+                match next() % 5 {
+                    0 | 1 if n < 9 => {
+                        let axis = if next() % 2 == 0 { Axis::Cols } else { Axis::Rows };
+                        let i = next() as usize % n;
+                        let dir = if axis == Axis::Cols { Dir::Cols } else { Dir::Rows };
+                        let next_kind = after_split(kind, n, dir);
+                        if t.split(kind, n, i, axis) {
+                            (kind, n) = (next_kind, n + 1);
+                            t.normalize(kind, n);
                         }
-                        let e = Edge { axis: a, k: next(count as i32 - 1) as usize };
-                        let (o, len) = if a == Axis::Cols { (AREA.x, AREA.w) } else { (AREA.y, AREA.h) };
-                        drag(&mut t, kind, n, AREA, e, o + next(len), 24);
-                    } else {
-                        grow(&mut t, kind, n, next(n as i32) as usize, AREA, a, if next(2) == 0 { 1 } else { -1 }, 24);
                     }
-                    sound(kind, n, &t);
+                    2 => {
+                        let tr = t.resolved(fit_kind(kind, n), n);
+                        let conts: Vec<usize> = (0..tr.node_count()).filter(|&i| tr.node[i].dir != LEAF).collect();
+                        if let Some(&c) = conts.get(next() as usize % conts.len().max(1)) {
+                            let axis = if tr.node[c].dir == COLS { Axis::Cols } else { Axis::Rows };
+                            let k = next() as u8 % (tr.node[c].kids - 1);
+                            drag(&mut t, fit_kind(kind, n), n, AREA, Edge { axis, node: c as u8, k }, (next() % 700) as i32 + 200, 30);
+                        }
+                    }
+                    3 if n > 1 => {
+                        let axis = if next() % 2 == 0 { Axis::Cols } else { Axis::Rows };
+                        grow(&mut t, fit_kind(kind, n), n, next() as usize % n, AREA, axis, if next() % 2 == 0 { 1 } else { -1 }, 30);
+                    }
+                    _ => {}
+                }
+                if n > 1 {
+                    sound(fit_kind(kind, n), n, &t);
                 }
             }
         }

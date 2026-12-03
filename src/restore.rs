@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 
 use crate::{
     groups::COLORS,
-    panes::{Axis, Kind, MAX_TRACKS, Tracks},
+    panes::{Kind, Tracks},
 };
 
 /// The file's first line: what it is and which format.
@@ -108,45 +108,18 @@ fn layout_of(name: &str) -> Kind {
     }
 }
 
-/// The names the sizes of a split's columns and rows go by in a `group` line.
-const AXES: [(Axis, &str); 2] = [(Axis::Cols, "cols="), (Axis::Rows, "rows=")];
-
-/// The sizes of the axes of `t` that have their own, as ` cols=612,400`, ` rows=...`.
+/// The tree of a split as a ` tree=...` field (`Tracks::write`), only for a split that has one of its own.
 fn write_tracks(t: &Tracks, out: &mut String) {
-    use std::fmt::Write;
-    for (a, name) in AXES {
-        let n = t.n[a as usize] as usize;
-        if t.sized(a, n) {
-            out.push(' ');
-            out.push_str(name);
-            for (k, w) in t.weights(a, n).iter().enumerate() {
-                let _ = write!(out, "{}{w}", if k == 0 { "" } else { "," });
-            }
-        }
+    if t.uneven() {
+        out.push_str(" tree=");
+        t.write(out);
     }
 }
 
-/// The sizes the fields `f` (after a group's layout) give; an axis that is not there, or not well formed, is even.
+/// The tree the fields `f` (after a group's layout) give; none, or one that is not well formed, is the default. The
+/// `cols=` and `rows=` sizes of before the tree (ADR 0045) are skipped like any field this axon does not know.
 fn read_tracks<'a>(f: impl Iterator<Item = &'a str>) -> Tracks {
-    let mut t = Tracks::EVEN;
-    for field in f {
-        let Some((a, list)) = AXES.iter().find_map(|&(a, name)| field.strip_prefix(name).map(|l| (a, l))) else { continue };
-        let mut w = [0u16; MAX_TRACKS];
-        let mut n = 0;
-        for v in list.split(',') {
-            match v.parse::<u16>() {
-                Ok(x) if x > 0 && n < MAX_TRACKS => (w[n], n) = (x, n + 1),
-                _ => {
-                    n = 0;
-                    break;
-                }
-            }
-        }
-        if n >= 2 {
-            (t.n[a as usize], t.w[a as usize]) = (n as u8, w);
-        }
-    }
-    t
+    f.filter_map(|field| field.strip_prefix("tree=")).find_map(Tracks::read).unwrap_or(Tracks::EVEN)
 }
 
 /// `s` with what would break a line or a field written as `\\`, `\t`, `\n`, `\r`.
@@ -288,12 +261,9 @@ pub fn claims(owner: u32, me: u32, alive: impl Fn(u32) -> bool) -> bool {
 mod tests {
     use super::*;
 
-    /// Sizes for a split of two columns (612 and 400 px when set) and three rows.
+    /// A split of three: two columns, the first cut in two rows, the first column's width resized.
     fn resized() -> Tracks {
-        let mut t = Tracks { n: [2, 3], ..Tracks::EVEN };
-        t.w[0][..2].copy_from_slice(&[612, 400]);
-        t.w[1][..3].copy_from_slice(&[100, 250, 120]);
-        t
+        Tracks::read("c64:2,r500:2,l64,l64,l300").unwrap()
     }
 
     fn sample() -> Saved {
@@ -352,24 +322,26 @@ mod tests {
     }
 
     #[test]
-    fn the_sizes_of_a_split_are_extra_fields_an_older_axon_skips() {
+    fn the_tree_of_a_split_is_an_extra_field_an_older_axon_skips() {
         let text = encode(&sample());
-        assert!(text.contains("group 3 0 grid cols=612,400 rows=100,250,120\taxon\n"), "{text}");
-        assert!(text.contains("group 0 1 single\tdocs and notes\n"), "an even split writes nothing");
-        // A file from before the sizes: even.
+        assert!(text.contains("group 3 0 grid tree=c64:2,r500:2,l64,l64,l300\taxon\n"), "{text}");
+        assert!(text.contains("group 0 1 single\tdocs and notes\n"), "a default split writes nothing");
+        assert_eq!(decode(&text).unwrap().groups[0].tracks, resized());
+        // A file from before the tree (even, or with the sizes of ADR 0045): the default.
         let old = decode("axon-session 1\ngroup 1 0 cols\tg\nwin 0\t/a\t\n").unwrap();
+        assert_eq!(old.groups[0].tracks, Tracks::EVEN);
+        let old = decode("axon-session 1\ngroup 1 0 cols cols=612,400\tg\nwin 0\t/a\t\n").unwrap();
         assert_eq!(old.groups[0].tracks, Tracks::EVEN);
         // What an older axon reads of the line is the same three fields, the name after the tab.
         let head = text.lines().find(|l| l.starts_with("group 3")).unwrap().split_once('\t').unwrap().0;
         assert_eq!(head.split(' ').take(4).collect::<Vec<_>>(), ["group", "3", "0", "grid"]);
-        // Damaged sizes are even; one good axis is kept without the other; an unknown field is skipped.
-        for bad in ["cols=1", "cols=0,5", "cols=a,b", "cols=", "cols=70000,1", "cols=1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17"] {
+        // A damaged tree is the default; an unknown field is skipped.
+        for bad in ["tree=", "tree=l5", "tree=c5:2,l1", "tree=c0:2,l1,l1", "tree=zz", "tree=c5:2,l1,l1,l1"] {
             let s = decode(&format!("axon-session 1\ngroup 1 0 cols {bad}\tg\nwin 0\t/a\t\n")).unwrap();
             assert_eq!(s.groups[0].tracks, Tracks::EVEN, "{bad}");
         }
-        let s = decode("axon-session 1\ngroup 1 0 grid later=9 rows=5,7 cols=x\tg\nwin 0\t/a\t\n").unwrap();
-        assert!(s.groups[0].tracks.sized(Axis::Rows, 2) && !s.groups[0].tracks.sized(Axis::Cols, 2));
-        assert_eq!(s.groups[0].tracks.weights(Axis::Rows, 2), [5, 7]);
+        let s = decode("axon-session 1\ngroup 1 0 grid later=9 tree=r5:2,l7,l3\tg\nwin 0\t/a\t\n").unwrap();
+        assert_eq!(s.groups[0].tracks.leaves, 2);
     }
 
     #[test]

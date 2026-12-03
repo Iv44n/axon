@@ -123,8 +123,9 @@ struct PaneScene {
     kind: panes::Kind,
     focus: usize,
     cross: Option<(usize, bool)>,
-    resize: &'static [(panes::Axis, usize, f32)],
-    edge: Option<(panes::Axis, usize, bool)>,
+    /// Drags: the axis, the container's node, the boundary after its child `k`, and where it goes as a share of the workspace.
+    resize: &'static [(panes::Axis, u8, u8, f32)],
+    edge: Option<(panes::Axis, u8, u8, bool)>,
 }
 
 impl PaneScene {
@@ -132,9 +133,9 @@ impl PaneScene {
     fn tracks(&self, ws: panes::Rect, soft: &Soft) -> panes::Tracks {
         let mut t = panes::Tracks::EVEN;
         let (min_w, min_h) = soft.min_pane(panes::MIN_COLS, panes::MIN_ROWS);
-        for &(axis, k, share) in self.resize {
+        for &(axis, node, k, share) in self.resize {
             let (o, len, min) = if axis == panes::Axis::Cols { (ws.x, ws.w, min_w) } else { (ws.y, ws.h, min_h) };
-            panes::drag(&mut t, self.kind, self.n, ws, panes::Edge { axis, k }, o + (len as f32 * share) as i32, min);
+            panes::drag(&mut t, self.kind, self.n, ws, panes::Edge { axis, node, k }, o + (len as f32 * share) as i32, min);
         }
         t
     }
@@ -430,19 +431,20 @@ fn scenes() -> Vec<Scene> {
         Scene { side: Some((TabsPos::Top, Some(crate::side::Part::Close(2)))), bar: bar(&[Chip::Time, Chip::Dir, Chip::Branch]), input: hooked, ..base("tabs-top-close", "Tabs, pointer over a cross, chips on", "windows", Ui { side: 0, ..Ui::IDLE }) },
         base("side-btn-hover", "Pointer over the panel button, panel hidden", "windows", Ui { side: 1, hover: 5, ..Ui::IDLE }),
         Scene { panes: split(2, panes::Kind::Cols, 1, None), side: Some((TabsPos::Left, None)), bar: chips3(), ..base("panes-2", "Two windows of a group in columns (Alt+\\ or Ctrl+Space on a window in no group makes the group): the one on screen has the accent border and its ring, the other is dimmer with a hollow cursor; the panel lists both under the group", "panes", side_ui) },
-        Scene { panes: split(3, panes::Kind::Grid, 2, None), side: Some((TabsPos::Left, None)), bar: chips3(), ..base("panes-3", "Three windows in a group (Ctrl+Space twice): the last spans both columns of the second row", "panes", side_ui) },
+        Scene { panes: split(3, panes::Kind::Grid, 2, None), side: Some((TabsPos::Left, None)), bar: chips3(), ..base("panes-3", "Three windows in a group (Ctrl+Space twice): the last takes the whole second row", "panes", side_ui) },
         Scene { panes: split(4, panes::Kind::Grid, 3, None), side: Some((TabsPos::Left, None)), bar: chips3(), ..base("panes-4", "Four windows in a group: a grid of two by two", "panes", side_ui) },
-        Scene { panes: split(5, panes::Kind::Grid, 4, None), side: Some((TabsPos::Left, Some(crate::side::Part::Row(2)))), bar: chips3(), ..base("panes-5", "Five windows in a group: three columns, the last pane spans the two cells the second row leaves empty; pointer over a window's row in the panel; the rows' status icons (running, failed)", "panes", side_ui) },
+        Scene { panes: split(5, panes::Kind::Grid, 4, None), side: Some((TabsPos::Left, Some(crate::side::Part::Row(2)))), bar: chips3(), ..base("panes-5", "Five windows in a group: three columns on top, the two below share the width; pointer over a window's row in the panel; the rows' status icons (running, failed)", "panes", side_ui) },
         Scene { panes: split(6, panes::Kind::Grid, 0, None), side: Some((TabsPos::Left, Some(crate::side::Part::Close(3)))), bar: chips3(), ..base("panes-6", "Six windows in a group, the first on screen; pointer over the cross of a window's row", "panes", side_ui) },
         Scene { panes: split(3, panes::Kind::Rows, 1, Some((1, false))), side: Some((TabsPos::Left, None)), bar: chips3(), ..base("panes-rows", "Three windows in rows (Alt+-): the cross at the corner of the pane under the pointer", "panes", side_ui) },
         Scene { panes: split(4, panes::Kind::Grid, 0, Some((1, true))), side: Some((TabsPos::Left, None)), bar: chips3(), ..base("panes-cross-hot", "The pointer is on a pane's cross (it closes that window, with the Undo toast; Alt+Shift+W closes the one on screen)", "panes", side_ui) },
         Scene { panes: split(4, panes::Kind::Cols, 2, None), side: Some((TabsPos::Top, Some(crate::side::Part::Row(0)))), list: ListScene { grouped_tabs: true, ..NO_LIST }, bar: chips3(), ..base("panes-tabs-top", "A split in the tabs at the top: the group's chip and a tab for each of its windows, the one on screen lit", "panes", Ui { side: 0, ..Ui::IDLE }) },
         Scene { panes: split(3, panes::Kind::Grid, 1, None), side: Some((TabsPos::Left, None)), bar: chips3(), lang: Lang::Es, ..base("panes-es", "A split in Spanish", "panes", side_ui) },
         Scene { panes: split(2, panes::Kind::Cols, 0, None), bar: chips3(), ..base("panes-no-panel", "Two windows of a group with the panel hidden (Alt+B)", "panes", Ui { side: 1, ..Ui::IDLE }) },
-        Scene { panes: resized(3, panes::Kind::Cols, 0, &[(Cols, 0, 0.37)], Some((Cols, 0, false))), bar: chips3(), ..base("panes-resized-cols", "Columns of other sizes (ADR 0045): the first window was made wider by dragging the gap after it, the second gave the room and the third kept its size; the pointer is on that gap, which is lit and shows the column-resize pointer (a double click evens the columns again)", "panes", Ui { side: 1, ..Ui::IDLE }) },
-        Scene { panes: resized(2, panes::Kind::Rows, 1, &[(Rows, 0, 0.3)], Some((Rows, 0, true))), side: Some((TabsPos::Left, None)), bar: chips3(), ..base("panes-resized-rows", "Rows being resized: the gap above the window on screen is dragged up (lit stronger while it drags); the shells hear their new size as the boundary crosses a cell", "panes", side_ui) },
-        Scene { panes: resized(3, panes::Kind::Grid, 2, &[(Cols, 0, 0.6), (Rows, 0, 0.62)], Some((Cols, 0, false))), side: Some((TabsPos::Left, None)), bar: chips3(), ..base("panes-resized-grid", "A grid of three resized: a column and a row are shared by the panes in them, and the last pane still spans both columns; the lit gap between the columns stops above it", "panes", side_ui) },
-        Scene { panes: resized(2, panes::Kind::Cols, 0, &[(Cols, 0, 0.97)], None), bar: chips3(), ..base("panes-resized-min", "A gap dragged as far as it goes: the window beside it keeps 20 columns (Alt+Shift+arrows stop at the same place)", "panes", Ui { side: 1, ..Ui::IDLE }) },
+        Scene { panes: resized(3, panes::Kind::Cols, 0, &[(Cols, 0, 0, 0.37)], Some((Cols, 0, 0, false))), bar: chips3(), ..base("panes-resized-cols", "Columns of other sizes (ADR 0045): the first window was made wider by dragging the gap after it, the second gave the room and the third kept its size; the pointer is on that gap, which is lit and shows the column-resize pointer (a double click evens the columns again)", "panes", Ui { side: 1, ..Ui::IDLE }) },
+        Scene { panes: resized(2, panes::Kind::Rows, 1, &[(Rows, 0, 0, 0.3)], Some((Rows, 0, 0, true))), side: Some((TabsPos::Left, None)), bar: chips3(), ..base("panes-resized-rows", "Rows being resized: the gap above the window on screen is dragged up (lit stronger while it drags); the shells hear their new size as the boundary crosses a cell", "panes", side_ui) },
+        Scene { panes: resized(3, panes::Kind::Grid, 2, &[(Cols, 1, 0, 0.6), (Rows, 0, 0, 0.62)], Some((Cols, 1, 0, false))), side: Some((TabsPos::Left, None)), bar: chips3(), ..base("panes-resized-grid", "A grid of three resized: the gap between the two on top and the one between the rows are moved on their own; the last pane takes the whole width of its row", "panes", side_ui) },
+        Scene { panes: resized(4, panes::Kind::Grid, 0, &[(Cols, 1, 0, 0.62), (Cols, 4, 0, 0.4)], Some((Cols, 1, 0, false))), side: Some((TabsPos::Left, None)), bar: chips3(), ..base("panes-resized-tree", "Four windows, [1,2] over [3,4] (ADR 0050): each row has its own gap between its two panes, so the first row's is moved right and the second row's left, and neither touches the other row; the pointer is on the first row's gap", "panes", side_ui) },
+        Scene { panes: resized(2, panes::Kind::Cols, 0, &[(Cols, 0, 0, 0.97)], None), bar: chips3(), ..base("panes-resized-min", "A gap dragged as far as it goes: the window beside it keeps 20 columns (Alt+Shift+arrows stop at the same place)", "panes", Ui { side: 1, ..Ui::IDLE }) },
         Scene { side: Some((TabsPos::Left, None)), list: ListScene { status: BUSY, ..NO_LIST }, ..base("status-side", "Status icons in the panel: the prompt (idle), a ring that turns (a command runs), a red dot (the last command failed); the cyan dot is output that came while it was hidden", "status", side_ui) },
         Scene { side: Some((TabsPos::Left, None)), list: ListScene { status: BUSY, phase: 0.6, ..NO_LIST }, ..base("status-side-turned", "The same a little later: the ring's bright quarter has gone round", "status", side_ui) },
         Scene { side: Some((TabsPos::Left, None)), list: ListScene { status: AGENTS, ..NO_LIST }, ..base("status-agents-side", "A window that runs an AI agent shows its mark instead of a ring: Claude at work, faint (arcton), Claude waiting for the user, with an amber dot (servidor), Codex (pruebas), Antigravity (~); the ring is for a command that will end (notas); nothing turns for an agent, so no timer runs for it", "status", side_ui) },
@@ -516,7 +518,7 @@ fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
         let t = ps.tracks(ws, &soft);
         let slots: Vec<Slot> = (0..ps.n).map(|i| Slot { rect: panes::rect(ps.kind, ps.n, i, ws, &t), focus: i == ps.focus, framed: ps.n > 1 }).collect();
         soft.set_layout(&slots);
-        soft.set_handle(ps.edge.and_then(|(axis, k, drags)| Some((panes::edge_line(ps.kind, ps.n, ws, &t, panes::Edge { axis, k })?, drags))));
+        soft.set_handle(ps.edge.and_then(|(axis, node, k, drags)| Some((panes::edge_line(ps.kind, ps.n, ws, &t, panes::Edge { axis, node, k })?, drags))));
         let grids: Vec<panes::Grid> = slots.iter().map(|sl| soft.grid(sl.rect, sl.framed)).collect();
         soft.set_status("zsh", "main", grids[ps.focus].cols, grids[ps.focus].rows);
         for (i, g) in grids.iter().enumerate() {
