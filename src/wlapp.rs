@@ -304,6 +304,9 @@ impl Drop for Pane {
         for f in [&self.report, &self.flag].into_iter().flatten() {
             let _ = std::fs::remove_file(f);
         }
+        if let Some(r) = &self.report {
+            let _ = std::fs::remove_file(context::tty_path(r));
+        }
         let _ = self.pty.0.send(alacritty_terminal::event_loop::Msg::Shutdown);
     }
 }
@@ -737,6 +740,9 @@ impl Pane {
         let inherited = std::env::var("PROMPT_COMMAND").ok();
         let env = context::shell_env(&shell_path, report.as_deref(), flag.as_deref(), inherited.as_deref()).into_iter().collect();
         let (term, pty, shell) = session::spawn(proxy.clone(), cols, rows, cw, ch, n, env, cursor, dir, scope);
+        if let Some(r) = &report {
+            context::write_tty(r, shell);
+        }
         let mut pane = Pane {
             term,
             pty,
