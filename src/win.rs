@@ -41,8 +41,7 @@ use windows_sys::{
 };
 
 use crate::{
-    chrome,
-    geom::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP},
+    geom::{self, EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP},
     os::windows::wide,
     plat::{Event, Key, Mods, cursor},
 };
@@ -175,7 +174,7 @@ impl State {
             return;
         }
         self.client = (cw, ch);
-        let (ml, mt, mb) = chrome::margins(self.maximized);
+        let (ml, mt, mb) = geom::margins(self.maximized);
         self.events.push_back(Event::Configure { w: cw - 2 * ml as i32, h: ch - (mt + mb) as i32, square: self.maximized });
     }
 
@@ -265,7 +264,7 @@ impl Win {
             let st = Box::into_raw(Box::new(State::new()));
             (*st).cursor = LoadCursorW(null_mut(), IDC_ARROW);
 
-            let (ml, mt, mb) = chrome::margins(false);
+            let (ml, mt, mb) = geom::margins(false);
             let (w, h) = (FIRST_SIZE.0 + 2 * ml as i32, FIRST_SIZE.1 + (mt + mb) as i32);
             let mut work: RECT = zeroed();
             SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut work as *mut RECT as *mut c_void, 0);
@@ -733,7 +732,7 @@ unsafe fn handle(s: &mut State, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                 Some(0)
             }
             WM_GETMINMAXINFO => {
-                let (ml, mt, mb) = chrome::margins(false);
+                let (ml, mt, mb) = geom::margins(false);
                 let mi = lp as *mut MINMAXINFO;
                 (*mi).ptMinTrackSize = POINT { x: MIN_SIZE.0 + 2 * ml as i32, y: MIN_SIZE.1 + (mt + mb) as i32 };
                 Some(0)
@@ -892,7 +891,7 @@ fn drag_to(s: &mut State) {
                 SetWindowPos(hwnd, null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             }
             Some(Drag::Resize { edges, cursor, rect }) => {
-                let (ml, mt, mb) = chrome::margins(false);
+                let (ml, mt, mb) = geom::margins(false);
                 let (min_w, min_h) = (MIN_SIZE.0 + 2 * ml as i32, MIN_SIZE.1 + (mt + mb) as i32);
                 let (dx, dy) = (p.x - cursor.x, p.y - cursor.y);
                 let (mut l, mut t, mut r, mut b) = (rect.left, rect.top, rect.right, rect.bottom);

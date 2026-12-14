@@ -1047,7 +1047,7 @@ impl App {
             return;
         }
         // The buffer is the window plus the margin its shadow is drawn in.
-        let (ml, mt, mb) = chrome::margins(self.ui.maximized);
+        let (ml, mt, mb) = geom::margins(self.ui.maximized);
         let (w, h) = (self.w as usize + 2 * ml, self.h as usize + mt + mb);
         let geo = self.geo();
         let chips_on = self.chips_on();
@@ -1975,7 +1975,7 @@ impl App {
     /// Tells the compositor where the window is inside the buffer: the shadow around it is not
     /// part of it (placement, tiling, maximizing) and only a thin band of it takes the pointer.
     fn set_geometry(&mut self) {
-        let (ml, mt, _) = chrome::margins(self.ui.maximized);
+        let (ml, mt, _) = geom::margins(self.ui.maximized);
         let grab = if self.ui.maximized { None } else { Some(chrome::EDGE_OUT as i32) };
         self.plat.set_geometry(ml as i32, mt as i32, self.w as i32, self.h as i32, grab);
         self.set_blur();
@@ -1986,7 +1986,7 @@ impl App {
         if !self.cfg.blur {
             return self.plat.set_blur(&[]);
         }
-        let (ml, mt, _) = chrome::margins(self.ui.maximized);
+        let (ml, mt, _) = geom::margins(self.ui.maximized);
         let radius = if self.ui.maximized { 0 } else { chrome::RADIUS as i32 };
         let (rects, n) = chrome::blur_strips(ml as i32, mt as i32, self.w as i32, self.h as i32, radius);
         self.plat.set_blur(&rects[..n]);
@@ -2913,7 +2913,7 @@ impl App {
 
     /// `(x, y)` is in surface pixels; everything else here is in window pixels.
     fn on_pointer_move(&mut self, x: f32, y: f32) {
-        let (ml, mt, _) = chrome::margins(self.ui.maximized);
+        let (ml, mt, _) = geom::margins(self.ui.maximized);
         let (x, y) = (x - ml as f32, y - mt as f32);
         self.mouse = (x, y);
         if self.rename_drag(x) {

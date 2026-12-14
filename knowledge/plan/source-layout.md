@@ -15,20 +15,23 @@ and `knowledge/performance/` updated. A commit only moves, splits or deletes com
 - [x] ADR 0050, this plan, the baseline frames and test count (2026-12-14)
 
 ## Phase 1: untangle the imports, no file moved
-- [ ] `cli.rs`: the command line out of `config::command`
-- [ ] `os.rs` + `os/windows.rs`: paths, a process's folder and life, locale, local time, the scope probe
-- [ ] `shell.rs`: the shell hooks out of `context.rs`
-- [ ] chip icon to `icons`, `group_color` to `palette`, `GroupItem` to `groups`, the dock width to `soft::Dock`
-- [ ] `geom.rs`: one `Rect`, `inside`, `ease`, `mix`, `dec` (arithmetic untouched)
-- [ ] an own `Rgb` and `palette::resolve` in `color.rs`; the renderer stops naming `vte`
-- [ ] `config::aids`: the `AXON_*` debugging aids read once
+- [x] `cli.rs`: the command line out of `config::command` (2026-12-14)
+- [x] `os.rs` + `os/windows.rs`: paths, a process's folder and life, locale, local time, the scope probe (2026-12-14)
+- [x] `shell.rs`: the shell hooks out of `context.rs` (2026-12-14)
+- [x] chip icon to `icons`, `group_color` to `palette`, `GroupItem` to `groups`, the dock width to `soft::Dock` (2026-12-14)
+- [x] `geom.rs`: one `Rect`, `inside`, `ease`, `mix`, the resize edges and the shadow's margins (arithmetic untouched; `dec` stays in `overlay`) (2026-12-14)
+- [x] `Backend` and `Fold` to `cell.rs`: the renderer no longer imports `view` (2026-12-14)
+- [x] an own `Rgb` and `palette::resolve` in `color.rs`; the renderer stops naming `vte` (2026-12-14)
+- [x] `config::aids`: the `AXON_*` debugging aids read once (2026-12-14)
   (the other `AXON_*` variables are each read once, by the module they are about: `AXON_BACKEND` in `main.rs`, `AXON_WL_DEBUG` in `wl.rs`, `AXON_SHELL` in `session.rs`, `AXON_SESSION` in `restore.rs`, `AXON_DECORATIONS` in `fallback.rs`, `AXON_SITE`/`AXON_RELEASES` in `upgrade.rs`, the font and opacity in `config.rs`)
 
 ## Phase 2: delete the comments
 One commit per future folder. A why that no ADR records goes to `knowledge/` first. `// SAFETY:` lines stay.
 
 ## Phase 3: folders, bottom up
-- [ ] `win.rs` still takes `chrome::margins` (the shadow's margins): the shadow's size goes down to `geom` before `win.rs` is in `platform/`
+Where the layers differ from the first tree (2026-12-14): `palette` and `panes` are in `base` (the terminal's colours and the
+renderer's slots need them, and both are pure); the `winit` + `wgpu` fallback is `x11/`, beside `app/` (it is a whole second
+app, deleted at stage E), not under `platform/`.
 `git mv` and `use` changes only, one folder per commit: `os`, `base`, `config`, `platform`, `term`, `render`, `ui`,
 `chips`, `workspace`, `commands`, `settings`, `hosts`, `debug`, `app` (renames `wlapp`). Paths in CLAUDE.md, the skills,
 `knowledge/`, `Cargo.toml` and ADR 0049 follow in the same commit.

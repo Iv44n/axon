@@ -14,17 +14,13 @@
 //!
 //! Coordinates: `pixel` works in buffer pixels (window plus shadow margin, see `margins`); `hit`
 //! works in window pixels, so it can be negative over the margin.
-use crate::geom::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP};
+use crate::geom::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, SHADOW_BLUR, SHADOW_DY, margins};
 
 /// Default alpha of the glass body (`AXON_OPACITY`). There is no compositor blur on GNOME, so what
 /// is behind shows through sharp: at 0.80 the text of a window behind was readable through ours.
 pub const OPACITY: f32 = 0.88;
 /// Corner radius of the window, in pixels (0 when maximized).
 pub const RADIUS: f32 = 14.0;
-/// The shadow: how far it spreads, and how far down it is cast. The margin around the window is
-/// exactly what it covers: `SHADOW_BLUR` left and right, `BLUR - DY` above and `BLUR + DY` below.
-pub const SHADOW_BLUR: usize = 26;
-pub const SHADOW_DY: usize = 8;
 const SHADOW_ALPHA: f32 = 0.55;
 /// The glass tint (premultiplied by the opacity: `#0b0b0c`) and the white of the 1 px outline: the
 /// same all around the window, so it reads as the glass's edge, not as a line of its own.
@@ -150,11 +146,6 @@ impl Ui {
 
 fn button_center(i: u8) -> (f32, f32) {
     (BTN_X0 + (i - 1) as f32 * BTN_DX, BTN_CY)
-}
-
-/// Space the shadow needs around the window: (left and right, top, bottom). None when square.
-pub fn margins(maximized: bool) -> (usize, usize, usize) {
-    if maximized { (0, 0, 0) } else { (SHADOW_BLUR, SHADOW_BLUR - SHADOW_DY, SHADOW_BLUR + SHADOW_DY) }
 }
 
 /// What is at `(x, y)` in a `w` x `h` window, in window pixels (negative over the shadow margin).

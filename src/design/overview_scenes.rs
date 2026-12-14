@@ -10,7 +10,7 @@ use crate::{
     chrome::{self, Ui},
     config::FontCfg,
     i18n::{self, Lang},
-    geom::Rect,
+    geom::{self, Rect},
     overlay::{Geo, Grid, Stack},
     overview::{self, Card, Group, Overview},
     paint::Paint,
@@ -113,7 +113,7 @@ impl Fake {
         let mut soft = Soft::new(&FontCfg::sized(PX), OPACITY);
         soft.set_ui(ui);
         // Only the framebuffer's size is wanted from the call; its picture is thrown away.
-        soft.begin_frame(&mut vec![0u32; w * h], w, h, 1, 1, &crate::view::Fold::default());
+        soft.begin_frame(&mut vec![0u32; w * h], w, h, 1, 1, &crate::cell::Fold::default());
         Fake { soft, scratch: Vec::new() }
     }
 }
@@ -220,7 +220,7 @@ fn build(def: &Def) -> Frame {
     let (mut fb, w, h) = render(&base);
     // The window's own render puts the language back; the overview is built and drawn in this one.
     i18n::set(def.lang);
-    let (ml, mt, _) = chrome::margins(false);
+    let (ml, mt, _) = geom::margins(false);
     let g = Geo { w: W as i32, h: H as i32, square: false };
     let (mut stack, t0) = (Stack::default(), Instant::now());
     stack.open(overview::TAG, Box::new((def.build)(def.around.area())));
@@ -249,7 +249,7 @@ fn every_overview_scene_paints_over_its_workspace_only() {
         let plain = render(&def.around.scene(def.lang));
         let f = build(&def);
         assert_eq!((f.w, f.h), (plain.1, plain.2));
-        let (ml, mt, _) = chrome::margins(false);
+        let (ml, mt, _) = geom::margins(false);
         let (ax, ay, aw, ah) = def.around.area();
         let (mut inside, mut outside) = (0, 0);
         for y in 0..f.h {

@@ -7,7 +7,7 @@ use winit::window::Window;
 use crate::config::FontCfg;
 use crate::cell::{Cell, Glyphs, MAX_TILES, T_BLANK, T_FIRST_GLYPH, pack};
 use crate::font::{Fonts, GlyphTable, special_tiles};
-use crate::view::Backend;
+use crate::cell::Backend;
 
 const ATLAS: u32 = 2048;
 
@@ -425,7 +425,7 @@ impl Glyphs for Gpu {
 }
 
 impl Backend for Gpu {
-    fn begin_frame(&mut self, rows: usize, cols: usize, _fold: &crate::view::Fold) -> bool {
+    fn begin_frame(&mut self, rows: usize, cols: usize, _fold: &crate::cell::Fold) -> bool {
         let full = self.stale || self.nrows != rows || self.cols != cols;
         if full {
             self.stale = false;

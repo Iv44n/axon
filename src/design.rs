@@ -24,6 +24,7 @@ use crate::{
     bar,
     chrome::{self, Ui},
     config::{Chip, FontCfg, Smoothing, TabsPos, WindowsCfg},
+    geom,
     context::Context,
     history::History,
     i18n::{self, Lang},
@@ -506,7 +507,7 @@ fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
         soft.set_tabs_top(tabs == TabsPos::Top);
     }
     let (cols, rows) = session::grid_size(W - side_w - prefs_w, H, cw, ch, soft.pad, soft.top, soft.bottom);
-    let (ml, mt, mb) = chrome::margins(s.ui.maximized);
+    let (ml, mt, mb) = geom::margins(s.ui.maximized);
     let (w, h) = (W as usize + 2 * ml, H as usize + mt + mb);
     let mut fb = vec![0u32; w * h];
     let (ctx, chips) = s.bar.clone().unwrap_or_default();
@@ -699,7 +700,7 @@ fn incremental_repaint_matches_a_full_one() {
     let mut input = String::new();
     for (n, (ui, title, out)) in steps.into_iter().enumerate() {
         input.push_str(out);
-        let (ml, mt, mb) = chrome::margins(ui.maximized);
+        let (ml, mt, mb) = geom::margins(ui.maximized);
         let (w, h) = (W as usize + 2 * ml, H as usize + mt + mb);
         if fb.len() != w * h {
             fb = vec![0xdead_beef; w * h]; // a new buffer holds garbage until painted
@@ -765,7 +766,7 @@ fn the_docked_panel_survives_the_grid_repainting_beside_it() {
         let term = Term::new(Config::default(), &session::Size { cols, rows }, VoidListener);
         (soft, term)
     };
-    let (ml, mt, mb) = chrome::margins(false);
+    let (ml, mt, mb) = geom::margins(false);
     let (w, h) = (W as usize + 2 * ml, H as usize + mt + mb);
     let panel = |soft: &Soft, page| {
         let mut p = Settings::new(&FontCfg::sized(PX), OPACITY, Vec::new());
@@ -807,7 +808,7 @@ fn a_toast_fading_over_the_window_repaints_only_its_box_like_a_full_frame() {
     use crate::overlay::{Extent, Geo, Stack};
 
     let g = Geo { w: W as i32, h: H as i32, square: false };
-    let (ml, mt, mb) = chrome::margins(false);
+    let (ml, mt, mb) = geom::margins(false);
     let (w, h) = (W as usize + 2 * ml, H as usize + mt + mb);
     let make = || {
         let mut soft = Soft::new(&FontCfg::sized(PX), OPACITY);
@@ -887,7 +888,7 @@ fn chips_repaint_incrementally_like_a_full_frame() {
     };
     let (mut soft, mut term) = make();
     let (mut view, mut chips_state, mut history) = (View::new(), bar::Chips::default(), History::default());
-    let (w, h) = (W as usize + 2 * chrome::margins(false).0, H as usize + chrome::margins(false).1 + chrome::margins(false).2);
+    let (w, h) = (W as usize + 2 * geom::margins(false).0, H as usize + geom::margins(false).1 + geom::margins(false).2);
     let mut fb = vec![0xdead_beefu32; w * h];
     let mut seen = String::new();
     let t0 = std::time::Instant::now();
@@ -932,7 +933,7 @@ fn panes_repaint_incrementally_like_a_full_frame() {
         soft.set_docks(Dock { w: 220, left: true }, Dock::default());
         soft
     };
-    let (ml, mt, mb) = chrome::margins(false);
+    let (ml, mt, mb) = geom::margins(false);
     let (w, h) = (W as usize + 2 * ml, H as usize + mt + mb);
     // One frame of the panes `n` in `kind` with the focus on `focus` and the cross on pane `cross`, from the
     // texts each pane has been given: `keep` panes carry their state over, the others are built from scratch.
@@ -1032,14 +1033,14 @@ fn frames() {
         let (fb, w, h) = render(&s);
         std::fs::write(dir.join(format!("{}.png", s.name)), png(&fb, w, h)).unwrap();
         // `ox`, `oy`: where the window starts in the frame (the shadow margin).
-        let (ox, oy, _) = chrome::margins(s.ui.maximized);
+        let (ox, oy, _) = geom::margins(s.ui.maximized);
         list += &format!(
             "    {{ name: {:?}, label: {:?}, group: {:?}, w: {w}, h: {h}, ox: {ox}, oy: {oy}, opacity: {} }},\n",
             s.name, s.label, s.group, s.opacity
         );
     }
     // The overlay kit's scenes (`design/overlay_scenes.rs`), over the same window.
-    let (ox, oy, _) = chrome::margins(false);
+    let (ox, oy, _) = geom::margins(false);
     for f in overlay_scenes::frames() {
         std::fs::write(dir.join(format!("{}.png", f.name)), png(&f.fb, f.w, f.h)).unwrap();
         list += &format!(
@@ -1083,11 +1084,11 @@ window.AXON_DESIGN = {{\n  stamp: {stamp:?},\n  window: {{ w: {W}, h: {H} }},\n 
         chrome::TITLE_H,
         soft.pad,
         soft.top,
-        chrome::SHADOW_BLUR,
-        chrome::SHADOW_DY,
-        chrome::margins(false).0,
-        chrome::margins(false).1,
-        chrome::margins(false).2,
+        geom::SHADOW_BLUR,
+        geom::SHADOW_DY,
+        geom::margins(false).0,
+        geom::margins(false).1,
+        geom::margins(false).2,
         hex(palette::FG),
         hex(palette::BG),
         hex(palette::CURSOR),
@@ -1285,7 +1286,7 @@ fn the_status_bar_takes_rows_and_draws_its_text_in_the_bottom_strip() {
     };
     let (with, w) = frame("status-bar");
     let (without, _) = frame("rest");
-    let (_, _, mb) = chrome::margins(false);
+    let (_, _, mb) = geom::margins(false);
     let h = with.len() / w;
     let strip = (h - mb - chrome::STATUS_H)..(h - mb);
     let diff = |rows: std::ops::Range<usize>| rows.flat_map(|y| (0..w).map(move |x| y * w + x)).filter(|&i| with[i] != without[i]).count();

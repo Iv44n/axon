@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use super::{H, W, Scene, render, scenes};
 use crate::{
-    chrome, commands,
+    chrome, commands, geom,
     i18n::{self, Lang, Str, tr},
     input::sym,
     overlay::{Geo, Overlay, Stack},
@@ -120,7 +120,7 @@ fn build(def: &Def) -> Frame {
     let (mut fb, w, h) = render(&base);
     // The window's own render puts the language back; the overlay is built and drawn in this one.
     i18n::set(def.lang);
-    let (ml, mt, _) = chrome::margins(false);
+    let (ml, mt, _) = geom::margins(false);
     let g = Geo { w: W as i32, h: H as i32, square: false };
     let (mut stack, t0) = (Stack::default(), Instant::now());
     match def.show {
@@ -142,7 +142,7 @@ pub fn frames() -> Vec<Frame> {
 /// that switched it would change what the tests running beside it draw.
 #[test]
 fn every_overlay_scene_paints_over_the_window_and_leaves_the_title_bar_alone() {
-    let (ml, mt, _) = chrome::margins(false);
+    let (ml, mt, _) = geom::margins(false);
     let plain = render(&scenes().remove(0));
     let mut names = std::collections::HashSet::new();
     for def in defs() {

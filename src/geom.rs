@@ -27,3 +27,13 @@ pub const EDGE_TOP: u32 = 1;
 pub const EDGE_BOTTOM: u32 = 2;
 pub const EDGE_LEFT: u32 = 4;
 pub const EDGE_RIGHT: u32 = 8;
+
+/// The shadow: how far it spreads, and how far down it is cast. The margin around the window is
+/// exactly what it covers: `SHADOW_BLUR` left and right, `BLUR - DY` above and `BLUR + DY` below.
+pub const SHADOW_BLUR: usize = 26;
+pub const SHADOW_DY: usize = 8;
+
+/// Space the shadow needs around the window: (left and right, top, bottom). None when square.
+pub fn margins(maximized: bool) -> (usize, usize, usize) {
+    if maximized { (0, 0, 0) } else { (SHADOW_BLUR, SHADOW_BLUR - SHADOW_DY, SHADOW_BLUR + SHADOW_DY) }
+}

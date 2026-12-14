@@ -138,7 +138,7 @@ impl App {
     /// bar with nothing on it.
     #[cfg(windows)]
     fn selftest_grip(&self, grip: Grip) -> Option<(i32, i32)> {
-        let (ml, mt, _) = chrome::margins(self.ui.maximized);
+        let (ml, mt, _) = geom::margins(self.ui.maximized);
         let at = |x: f32, y: f32| chrome::hit(x, y, self.w, self.h, self.ui.maximized, self.ui.side != 0);
         let (x, y) = match grip {
             Grip::Corner => {
@@ -277,7 +277,7 @@ impl App {
 
     /// Writes the report and the frame, and ends the process: 0 when `failure` is none.
     fn selftest_end(&mut self, mut run: Run, failure: Option<String>) {
-        let (ml, mt, mb) = chrome::margins(self.ui.maximized);
+        let (ml, mt, mb) = geom::margins(self.ui.maximized);
         let (w, h) = (self.w as usize + 2 * ml, self.h as usize + mt + mb);
         if let Some(fb) = self.plat.framebuffer(w, h) {
             let lit = fb.iter().filter(|&&p| p != 0).count();

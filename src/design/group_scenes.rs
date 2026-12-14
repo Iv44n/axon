@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use super::{H, W, Scene, render, scenes};
 use crate::{
-    chrome,
+    chrome, geom,
     config::TabsPos,
     ctxmenu::{self, GroupEntry},
     group_dialog::{self, Answer, GroupDialog, Init, WinRow, Zone},
@@ -112,7 +112,7 @@ fn build(def: &Def) -> Frame {
     let (mut fb, w, h) = render(&scene);
     // The window's own render puts the language back; the overlay is built and drawn in this one.
     i18n::set(def.lang);
-    let (ml, mt, _) = chrome::margins(false);
+    let (ml, mt, _) = geom::margins(false);
     let g = Geo { w: W as i32, h: H as i32, square: false };
     let (mut stack, t0) = (Stack::default(), Instant::now());
     match &def.show {
@@ -138,7 +138,7 @@ pub fn frames() -> Vec<Frame> {
 /// test that switched it would change what the tests running beside it draw.
 #[test]
 fn every_group_scene_paints_something_over_its_window_scene() {
-    let (ml, mt, _) = chrome::margins(false);
+    let (ml, mt, _) = geom::margins(false);
     let mut names = std::collections::HashSet::new();
     for def in defs() {
         assert!(names.insert(def.name), "{} twice", def.name);

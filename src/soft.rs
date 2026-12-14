@@ -14,7 +14,8 @@ use crate::rgb::Rgb;
 use crate::{config::Chip, i18n::{Str, tr}, palette, paint::{Paint, WHITE, seg}, panes::{self, Rect}};
 use crate::config::FontCfg;
 use crate::font::{Fonts, GlyphTable, UiFont, special_tiles};
-use crate::view::{Backend, Fold};
+use crate::cell::{Backend, Fold};
+use crate::geom;
 
 /// Where one pane of the window is and how its frame looks: its box in window pixels (the outer edge of
 /// its border), whether it has the focus, and whether it has a frame at all (a window with one pane has none).
@@ -716,9 +717,9 @@ impl Soft {
 
     // ------------------------------------------------------------ painting --
 
-    /// Where the window starts in the framebuffer: the shadow margin (`chrome::margins`).
+    /// Where the window starts in the framebuffer: the shadow margin (`geom::margins`).
     pub fn origin(&self) -> (usize, usize) {
-        let (ml, mt, _) = chrome::margins(self.ui.maximized);
+        let (ml, mt, _) = geom::margins(self.ui.maximized);
         (ml, mt)
     }
 
@@ -886,7 +887,7 @@ impl Soft {
 
     /// The window's size inside the framebuffer (without the shadow margin) of the last frame.
     pub fn window(&self) -> (usize, usize) {
-        let (ml, mt, mb) = chrome::margins(self.ui.maximized);
+        let (ml, mt, mb) = geom::margins(self.ui.maximized);
         (self.w.saturating_sub(2 * ml), self.h.saturating_sub(mt + mb))
     }
 
