@@ -66,7 +66,7 @@ pub fn process_cwd(pid: u32) -> Option<PathBuf> {
             if !read(buf, &mut raw) {
                 return None;
             }
-            let units: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_ne_bytes([c[0], c[1]])).collect();
+            let units: Vec<u16> = raw.as_chunks::<2>().0.iter().map(|&c| u16::from_ne_bytes(c)).collect();
             let mut s = String::from_utf16_lossy(&units);
             if s.len() > 3 && s.ends_with('\\') {
                 s.pop();

@@ -45,7 +45,8 @@ fn layer_of(rel: &str) -> &str {
 }
 
 fn without_tests(code: &str) -> &str {
-    code.find("#[cfg(test)]\nmod tests").map_or(code, |i| &code[..i])
+    let at = code.match_indices("#[cfg(test)]").find(|&(i, m)| code[i + m.len()..].trim_start().starts_with("mod tests"));
+    at.map_or(code, |(i, _)| &code[..i])
 }
 
 fn names_a_system(code: &str) -> bool {
@@ -177,6 +178,13 @@ fn each_scaffolding_crate_is_named_in_one_layer() {
         }
     }
     assert!(found.is_empty(), "scaffolding outside its layer (ADR 0050):\n{}", found.join("\n"));
+}
+
+#[test]
+fn the_tests_module_is_cut_whatever_the_line_ends() {
+    assert_eq!(without_tests("use a;\n#[cfg(test)]\nmod tests {}"), "use a;\n");
+    assert_eq!(without_tests("use a;\r\n#[cfg(test)]\r\nmod tests;"), "use a;\r\n");
+    assert_eq!(without_tests("#[cfg(test)]\nfn only_in_tests() {}"), "#[cfg(test)]\nfn only_in_tests() {}");
 }
 
 #[test]

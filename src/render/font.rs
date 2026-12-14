@@ -85,7 +85,7 @@ fn table(f: &mut std::fs::File, tag: &[u8; 4]) -> Option<(u64, usize)> {
     let n = be16(&head, 4)?.min(64);
     let mut dir = vec![0u8; n * 16];
     f.read_exact(&mut dir).ok()?;
-    dir.chunks_exact(16).find(|e| &e[..4] == tag).map(|e| (be32(e, 8).unwrap_or(0) as u64, be32(e, 12).unwrap_or(0)))
+    dir.as_chunks::<16>().0.iter().find(|e| &e[..4] == tag).map(|e| (be32(e, 8).unwrap_or(0) as u64, be32(e, 12).unwrap_or(0)))
 }
 
 fn is_monospaced(path: &Path) -> bool {
@@ -117,7 +117,7 @@ fn family_name(path: &Path) -> Option<String> {
         };
         let raw = t.get(strings + o..strings + o + n)?;
         let text = if platform == 3 {
-            String::from_utf16(&raw.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect::<Vec<_>>()).ok()?
+            String::from_utf16(&raw.as_chunks::<2>().0.iter().map(|&c| u16::from_be_bytes(c)).collect::<Vec<_>>()).ok()?
         } else {
             raw.iter().map(|&b| b as char).collect()
         };
@@ -300,7 +300,7 @@ impl Fonts {
     pub fn raster(&self, c: char, bold: bool, wide: bool) -> Vec<u8> {
         let mut buf = Vec::new();
         self.raster_with(&mut buf, &self.grid(), c, bold, wide, Smoothing::Gray);
-        buf.chunks_exact(3).map(|p| p[0]).collect()
+        buf.as_chunks::<3>().0.iter().map(|p| p[0]).collect()
     }
 
     pub fn grid(&self) -> Small {
