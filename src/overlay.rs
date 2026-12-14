@@ -463,7 +463,7 @@ impl Stack {
         let Stack { slots, text, .. } = self;
         let (Some(font), Some(top)) = (text.as_ref(), slots.last_mut()) else { return Reply::default() };
         let tag = top.tag;
-        let out = if k.sym == crate::input::sym::ESCAPE && !top.o.handles_escape() { Out::Close } else { top.o.key(k, &Cx { g, text: font }) };
+        let out = if k.sym == crate::term::input::sym::ESCAPE && !top.o.handles_escape() { Out::Close } else { top.o.key(k, &Cx { g, text: font }) };
         self.apply(out, tag, Some(clip), g)
     }
 
@@ -814,7 +814,7 @@ mod tests {
     use std::{cell::RefCell, rc::Rc};
 
     use super::*;
-    use crate::input::sym;
+    use crate::term::input::sym;
 
     #[test]
     fn the_frame_gives_back_what_the_overlays_painted_before_and_what_they_paint_now() {

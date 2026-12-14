@@ -9,7 +9,7 @@ use alacritty_terminal::{
 };
 
 use crate::base::cell::{Backend, Cell, F_BAR, F_BEAM, F_BOX, F_STRIKE, F_UNDER, Fold, Glyphs, T_BLANK, pack};
-use crate::{color, base::palette};
+use crate::{term::color, base::palette};
 
 pub fn fold<L: EventListener>(term: &Term<L>, dock: bool) -> Fold {
     let grid = term.grid();
@@ -323,7 +323,7 @@ mod tests {
         vte::ansi::{Processor, StdSyncHandler},
     };
 
-    use crate::session::Size;
+    use crate::term::session::Size;
 
     const MARK: &str = "\x1b[8m \x1b[0m";
 

@@ -21,7 +21,7 @@ use alacritty_terminal::{
 mod windows_overview;
 
 use crate::{
-    base::agent, bar, caret,
+    base::agent, bar, term::caret,
     side,
     history::{self, History, Hook},
     base::i18n::{self, Str, tr},
@@ -33,15 +33,15 @@ use crate::{
     context::{self, Context, Probe},
     ctxmenu, dnd, field, group_dialog,
     groups::{self, Group, GroupItem},
-    input, mouse,
+    term::input, term::mouse,
     overlay::{self, Click, Geo, Overlay, Ran, Reply, Stack},
     paint::Paint,
-    overlay_demo, overview, base::palette, base::panes, picker::Picker, session,
+    overlay_demo, overview, base::palette, base::panes, picker::Picker, term::session,
     hosts::Hosts,
     settings::{self, Effect, Settings},
-    shell, ssh,
+    term::shell, ssh,
     soft::{Dock, Slot, Soft, UNFOCUSED},
-    view::View,
+    term::view::View,
     platform::{Event, Key, Mods, Plat, Wake, cursor},
 };
 #[cfg(target_os = "linux")]
@@ -1042,7 +1042,7 @@ impl App {
                         TermEvent::ClipboardLoad(..) => {}
                         TermEvent::ColorRequest(c, f) => {
                             let p = &self.wins[i].panes[j];
-                            let rgb = p.term.lock().colors()[c].unwrap_or_else(|| crate::color::by_index(c));
+                            let rgb = p.term.lock().colors()[c].unwrap_or_else(|| crate::term::color::by_index(c));
                             p.pty.notify(f(rgb).into_bytes());
                         }
                         TermEvent::TextAreaSizeRequest(f) => {

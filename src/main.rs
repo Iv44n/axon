@@ -1,11 +1,9 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod bar;
 mod base;
-mod caret;
 mod chrome;
 mod cli;
 mod cmap;
-mod color;
 mod commands;
 mod config;
 mod context;
@@ -23,10 +21,8 @@ mod groups;
 mod history;
 mod hosts;
 mod icons;
-mod input;
 mod list;
 mod menu;
-mod mouse;
 mod os;
 mod overlay;
 mod overlay_demo;
@@ -35,15 +31,13 @@ mod paint;
 mod picker;
 mod platform;
 mod restore;
-mod session;
 mod settings;
-mod shell;
 mod side;
 mod soft;
 mod ssh;
+mod term;
 mod toast;
 mod upgrade;
-mod view;
 mod wlapp;
 
 fn main() {

@@ -7,7 +7,7 @@ use crate::{
     base::geom::{Rect, point_in},
     base::i18n::{Str, tr},
     icons::{self, Icon},
-    input::sym,
+    term::input::sym,
     overlay::{Cap, Fade, Ink, PX, PX_HINT, PX_SMALL, PX_TITLE, Text, accent, dim, faint, fg, kbd},
     paint::{Paint, WHITE},
     base::palette,

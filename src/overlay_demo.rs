@@ -4,7 +4,7 @@ use crate::{
     field::{self, Edit, Field, H_BOX, H_ROW, H_SEARCH, Look},
     base::i18n::{Str, tr},
     icons::Icon,
-    input::sym,
+    term::input::sym,
     list::{Entry, List, Mark},
     menu::{self, Menu},
     base::geom::{Rect, inside},

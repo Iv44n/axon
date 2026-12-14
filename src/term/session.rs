@@ -66,8 +66,8 @@ fn own_shell() -> Option<tty::Shell> {
     #[cfg(windows)]
     {
         let shell = windows_shell();
-        let args = if crate::shell::is_powershell(&shell) {
-            vec!["-NoLogo".into(), "-NoExit".into(), "-Command".into(), crate::shell::POWERSHELL_HOOK.to_string()]
+        let args = if crate::term::shell::is_powershell(&shell) {
+            vec!["-NoLogo".into(), "-NoExit".into(), "-Command".into(), crate::term::shell::POWERSHELL_HOOK.to_string()]
         } else {
             Vec::new()
         };

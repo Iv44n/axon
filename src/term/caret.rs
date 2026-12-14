@@ -7,7 +7,7 @@ use alacritty_terminal::{
     vte::ansi::{Color, NamedColor},
 };
 
-use crate::{input, view};
+use crate::{term::input, term::view};
 
 fn ghost(c: &alacritty_terminal::term::cell::Cell) -> bool {
     c.flags.contains(Flags::DIM)
@@ -92,7 +92,7 @@ mod tests {
         vte::ansi::{Processor, StdSyncHandler},
     };
 
-    use crate::session::Size;
+    use crate::term::session::Size;
 
     const MARK: &str = "\x1b[8m \x1b[0m";
 

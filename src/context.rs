@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::{config::Chip, os, shell};
+use crate::{config::Chip, os, term::shell};
 
 const MAX_CHARS: usize = 40;
 #[derive(Clone, Debug, Default, PartialEq)]

@@ -1,4 +1,4 @@
-use crate::{base::cell, config, gpu, history, input, base::palette, session, view};
+use crate::{base::cell, config, gpu, history, term::input, base::palette, term::session, term::view};
 
 use std::{
     sync::{
@@ -237,7 +237,7 @@ impl ApplicationHandler<Ev> for App {
                 }
                 TermEvent::ClipboardLoad(..) => {}
                 TermEvent::ColorRequest(i, f) => {
-                    let rgb = s.term.lock().colors()[i].unwrap_or_else(|| crate::color::by_index(i));
+                    let rgb = s.term.lock().colors()[i].unwrap_or_else(|| crate::term::color::by_index(i));
                     s.write(f(rgb).into_bytes());
                 }
                 TermEvent::TextAreaSizeRequest(f) => {

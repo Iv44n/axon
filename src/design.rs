@@ -18,13 +18,13 @@ use crate::{
     context::Context,
     history::History,
     base::i18n::{self, Lang},
-    base::palette, base::panes, session,
+    base::palette, base::panes, term::session,
     hosts::{Btn, Fld, Focus, Hit as HostHit, Hosts, Tool},
     settings::{self, Settings},
     ssh,
     side::{self, Status},
     soft::{Dock, Slot, Soft, Target, UNFOCUSED},
-    view::View,
+    term::view::View,
 };
 
 mod group_scenes;
@@ -456,7 +456,7 @@ fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
             Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(&mut term, pane_text(i).as_bytes());
             soft.select(i);
             soft.set_dim(if i == ps.focus { 255 } else { UNFOCUSED });
-            let hover = s.hover.filter(|_| i == ps.focus).and_then(|l| crate::view::fold(&term, true).row(l as i32));
+            let hover = s.hover.filter(|_| i == ps.focus).and_then(|l| crate::term::view::fold(&term, true).row(l as i32));
             let (mut c, mut view, history) = (bar::Chips::default(), View::new(), demo_history(&ctx));
             c.frame(s.bar.is_some(), true, &history, &mut term, &mut view, &mut soft, &mut fb, (w, h), s.ui.focused && i == ps.focus, hover);
             c.paint(&history, &chips, &view, &mut soft, &mut fb, (w, h));
@@ -476,7 +476,7 @@ fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
             term.selection = Some(sel);
         }
         soft.set_status("zsh", "main", cols, rows);
-        let hover = s.hover.and_then(|l| crate::view::fold(&term, true).row(l as i32));
+        let hover = s.hover.and_then(|l| crate::term::view::fold(&term, true).row(l as i32));
         let (mut c, mut view, history) = (bar::Chips::default(), View::new(), demo_history(&ctx));
         c.frame(s.bar.is_some(), true, &history, &mut term, &mut view, &mut soft, &mut fb, (w, h), s.ui.focused, hover);
         c.paint(&history, &chips, &view, &mut soft, &mut fb, (w, h));

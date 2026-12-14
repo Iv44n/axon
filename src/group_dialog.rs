@@ -4,7 +4,7 @@ use crate::{
     field::{self, Edit, Field, H_BOX, Look},
     groups::{self, FormError, Template, fill},
     base::i18n::{Str, tr},
-    input::sym,
+    term::input::sym,
     list::clipped,
     base::geom::{Rect, inside},
     overlay::{BTN_H, CARD, Click, Clicks, Cx, Cursor, Geo, Ink, Modal, Out, Overlay, PX, PX_HINT, PX_SMALL, PX_TITLE, Text, accent, button, button_width, dim, fg},

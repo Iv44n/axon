@@ -11,7 +11,7 @@ use crate::{
     history::{self, History, Run},
     paint::Paint,
     soft::{Soft, Target},
-    view::{self, View},
+    term::view::{self, View},
 };
 
 pub const SCALE: f32 = 0.84;

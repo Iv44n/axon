@@ -15,7 +15,7 @@ Before any change: read `axon-architecture` (dependency rules) and, if it touche
 5. A shortcut that does something the command palette could list also gets an entry in `commands.rs` (`build`, with the shortcut text, a `Cmd` variant and its arm in `App::run_cmd` that calls the same method as step 2; [0027](../../../knowledge/decisions/workspace/0027-command-palette.md)).
 
 ## New key/sequence sent to the PTY
-Add it in `input.rs` (`encode_key`, a pure function of a resolved xkb key). Cover modifiers with the parameter `mods = 1+shift+2·alt+4·ctrl`. Add a unit test with the expected sequence.
+Add it in `term/input.rs` (`encode_key`, a pure function of a resolved xkb key). Cover modifiers with the parameter `mods = 1+shift+2·alt+4·ctrl`. Add a unit test with the expected sequence.
 
 ## Config option
 1. `config.rs` is the file (`~/.config/axon/config.toml`, own parser, [0016](../../../knowledge/decisions/interface/0016-config-file-font-settings.md)). Add the field to `Config` / `FontCfg`, its range constant, a line in `apply`, a test in `config.rs`, and a commented line in `assets/config.example` and the README.
@@ -34,13 +34,13 @@ Add it in `input.rs` (`encode_key`, a pure function of a resolved xkb key). Cove
 Edit only `base/palette.rs` (`FG`, `BG`, `DIM`, `ACCENT`, the hues, `CURSOR`, `SELECTION_BG`, the `ANSI` table; the chip colours in `bar::colors` read them) and the gradient/border in `fs_bg`. Follow `axon-design-language`. Check the contrast of `ANSI[0]`/`ANSI[8]` on `BG`.
 
 ## Mouse support for applications (vim, tmux)
-Done for the `wl` backend: `mouse.rs` is the pure encoder (`encode(mode, Event, Mods, col, row)`: modes 1000/1002/1003, SGR 1006, UTF-8 1005, classic), tested without a window. `wlapp.rs` calls it from `report_button`, `on_pointer_move` (only when the cell changes) and `on_scroll`, and starts no selection while a program has the mouse (Shift gives it back). To add an event, extend `mouse::Event` and its test.
+Done for the `wl` backend: `term/mouse.rs` is the pure encoder (`encode(mode, Event, Mods, col, row)`: modes 1000/1002/1003, SGR 1006, UTF-8 1005, classic), tested without a window. `wlapp.rs` calls it from `report_button`, `on_pointer_move` (only when the cell changes) and `on_scroll`, and starts no selection while a program has the mouse (Shift gives it back). To add an event, extend `mouse::Event` and its test.
 
 ## New event from the terminal (bell, notification, etc.)
 `TermEvent` arrives through `Ev::Term` in `user_event`. Add an arm there; keep the action off the PTY thread.
 
 ## New platform
-- Windows is done ([0039](../../../knowledge/decisions/core/0039-windows-port.md)): `platform/win32.rs` is the window layer, `platform.rs` the seam. macOS: the same: a window layer that gives `wlapp.rs` the `Plat` methods, a `Wake`, the keys as `platform::Key` (X11 keysyms for the special ones), the shell in `session.rs`, the font folders in `font.rs`; `alacritty_terminal::tty` already abstracts the PTY. Check `cargo check --target <triple>` first; a platform you cannot run needs a CI job that runs `AXON_SELFTEST` (`.github/workflows/windows.yml`). The crate denies `unsafe` ([0049](../../../knowledge/decisions/core/0049-no-unsafe-code.md)): the new window layer's system calls get `#![allow(unsafe_code)]` in that one module, as `platform/win32.rs` has, with the case made in an ADR; nothing else does (the `Wake` and the local time live in the window module too).
+- Windows is done ([0039](../../../knowledge/decisions/core/0039-windows-port.md)): `platform/win32.rs` is the window layer, `platform.rs` the seam. macOS: the same: a window layer that gives `wlapp.rs` the `Plat` methods, a `Wake`, the keys as `platform::Key` (X11 keysyms for the special ones), the shell in `term/session.rs`, the font folders in `font.rs`; `alacritty_terminal::tty` already abstracts the PTY. Check `cargo check --target <triple>` first; a platform you cannot run needs a CI job that runs `AXON_SELFTEST` (`.github/workflows/windows.yml`). The crate denies `unsafe` ([0049](../../../knowledge/decisions/core/0049-no-unsafe-code.md)): the new window layer's system calls get `#![allow(unsafe_code)]` in that one module, as `platform/win32.rs` has, with the case made in an ADR; nothing else does (the `Wake` and the local time live in the window module too).
 - Change `PresentMode`/alpha only with evidence.
 
 ## Definition of done for any change

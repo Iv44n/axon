@@ -1,6 +1,6 @@
 use crate::{
     config::{self, Config},
-    shell,
+    term::shell,
 };
 
 const USAGE: &str = "usage: axon [command]

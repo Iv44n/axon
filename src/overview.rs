@@ -5,7 +5,7 @@ use crate::{
     field::{self, Edit, Field, H_SEARCH, Look},
     base::i18n::{Str, tr},
     icons::{self, Icon},
-    input::sym,
+    term::input::sym,
     list::clipped,
     base::geom::{Rect, inside},
     overlay::{self, Cap, Click, Clicks, Cx, Cursor, Fade, Geo, Grid, Ink, Out, Overlay, PX, PX_HINT, PX_KBD, PX_SMALL, PX_TITLE, Text, accent, dim, faint, fg, fill, kbd, kbd_width},

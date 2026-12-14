@@ -12,7 +12,7 @@ use crate::{
     menu::Menu,
     base::panes,
     ssh::{self, Book, Dest, Form},
-    view,
+    term::view,
 };
 
 pub const MENU_TAG: u32 = 0x484f_5354;

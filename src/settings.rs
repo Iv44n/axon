@@ -6,7 +6,7 @@ use crate::{
     font::{self, Fonts, UiFont},
     base::geom::{Rect, ease, mix, mix3, point_in},
     base::i18n::{self, Str, tr},
-    input::sym,
+    term::input::sym,
     paint::{BLACK, Paint, WHITE, seg},
     base::palette,
     platform::Key,

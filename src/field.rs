@@ -1,6 +1,6 @@
 use crate::{
     icons::{self, Icon},
-    input::sym,
+    term::input::sym,
     base::geom::Rect,
     overlay::{Ink, PX, PX_INPUT, Text, accent, dim, faint, fg, ring},
     paint::{Paint, WHITE},

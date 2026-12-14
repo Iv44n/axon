@@ -479,7 +479,7 @@ src/
 ├─ base/i18n.rs      the interface's strings in English and Spanish (`tr`), the language setting
 ├─ history.rs   each prompt's chips as they were, and how long its command ran (the hook's title escapes)
 ├─ base/agent.rs     the AI agents that run in a terminal (`claude`, `codex`, `agy`) by the command that starts them; pure
-├─ caret.rs     a click on the typed line: how many arrows move the shell's cursor to that cell; pure
+├─ term/caret.rs     a click on the typed line: how many arrows move the shell's cursor to that cell; pure
 ├─ restore.rs   the session kept between runs: the file's format, where it lives, who owns it; pure
 ├─ context.rs   what the chips say: directory, git, Python, Kubernetes, time (read on a thread)
 ├─ tz.rs        the local time's offset: own reader of the zone files (TZif, POSIX rules), as the C library reads them (Linux)
@@ -501,8 +501,8 @@ src/
 ├─ hosts.rs     the panel of SSH servers (`Alt+H`): list, edit, import, export; docked where the settings go
 ├─ config.rs    the settings file: parser, writer, `axon config`, `axon shell-init`
 ├─ upgrade.rs   `axon upgrade`: finds its own prefix, asks for the latest release, runs the website's installer
-├─ view.rs      grid → cells for any renderer (damage, cursor, selection); `Fold`: the prompt docked at the bottom
-├─ session.rs   Term + PTY thread; the shell of each OS (`pwsh`, `powershell`, `cmd` on Windows)
+├─ term/view.rs      grid → cells for any renderer (damage, cursor, selection); `Fold`: the prompt docked at the bottom
+├─ term/session.rs   Term + PTY thread; the shell of each OS (`pwsh`, `powershell`, `cmd` on Windows)
 ├─ platform.rs      the platform seam: `Event`, `Key`, `Mods`, cursor shapes, `Wake`; `Plat` is `wayland::Wl` or `win32::Win`
 ├─ platform/wayland.rs        own Wayland client: wire protocol, window, shm buffers (their mapping: one of the three places allowed `unsafe`, ADR 0049) (Linux)
 ├─ platform/win32.rs       own Win32 window: layered, per-pixel alpha, own move/resize, keys, clipboard (Windows, ADR 0039)
@@ -514,8 +514,8 @@ src/
 │  ├─ keep.rs              the session between runs: the snapshot, when it is written, opening it again
 │  └─ windows_overview.rs  the app's side of the overview: cards from the windows, the terminals' text for the previews
 ├─ platform/xkb.rs       keyboard layouts through libxkbcommon (dlopen; allowed `unsafe` until the own keymap parser)
-├─ input.rs     Keys → xterm sequences (pure)
-├─ mouse.rs     mouse reports for programs (xterm 1000/1002/1003, SGR, UTF-8, classic; pure)
+├─ term/input.rs     Keys → xterm sequences (pure)
+├─ term/mouse.rs     mouse reports for programs (xterm 1000/1002/1003, SGR, UTF-8, classic; pure)
 ├─ design.rs    (tests) design board frames, own PNG encoder, incremental-repaint check
 └─ shader.wgsl  Cell and background shaders
 design/board.html   the design board (frames from scripts/design.sh)
