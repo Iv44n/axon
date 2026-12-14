@@ -37,9 +37,9 @@ use crate::{
     ui::overlay::{self, Click, Geo, Overlay, Ran, Reply, Stack},
     render::paint::Paint,
     overlay_demo, workspace::overview, base::palette, base::panes, commands::picker::Picker, term::session,
-    hosts::Hosts,
+    hosts::panel::Hosts,
     settings::{self, Effect, Settings},
-    term::shell, ssh,
+    term::shell, hosts::ssh,
     render::soft::{Dock, Slot, Soft, UNFOCUSED},
     term::view::View,
     platform::{Event, Key, Mods, Plat, Wake, cursor},
@@ -1084,7 +1084,7 @@ impl App {
             self.prefs_dirty = true;
         }
         if let (Some(p), Some(bk), Some(b)) = (self.hosts.as_mut(), self.book.as_ref(), self.soft.prefs_box((self.w, self.h))) {
-            p.place(b, prefs.left, self.w <= crate::hosts::NARROW, &bk.hosts);
+            p.place(b, prefs.left, self.w <= crate::hosts::panel::NARROW, &bk.hosts);
             self.prefs_dirty = true;
         }
         self.ui.side = match (self.cfg.windows.tabs, self.cfg.windows.side) {
@@ -2730,7 +2730,7 @@ impl App {
             let e = self.panel.as_mut().map_or(Effect::None, |p| p.scroll_by(px));
             self.panel_effect(e);
             if self.hosts.is_some() {
-                let px = if clicks != 0 { clicks * crate::hosts::WHEEL_PX } else { pixels.round() as i32 };
+                let px = if clicks != 0 { clicks * crate::hosts::panel::WHEEL_PX } else { pixels.round() as i32 };
                 self.hosts_scroll(px);
             }
             return;

@@ -1,6 +1,6 @@
 use std::{collections::VecDeque, time::Instant};
 
-use crate::{base::agent::Agent, chips::context::Context, ssh::Dest};
+use crate::{base::agent::Agent, chips::context::Context, hosts::ssh::Dest};
 
 const KEEP: usize = 256;
 
@@ -21,7 +21,7 @@ pub fn parse(title: &str) -> Option<Hook> {
     let (kind, arg) = rest.split_once(' ').unwrap_or((rest, ""));
     match kind {
         "S" if !arg.contains(' ') => Some(Hook::Start),
-        "L" => Some(Hook::Label(command_word(arg).to_string(), crate::ssh::session(arg))),
+        "L" => Some(Hook::Label(command_word(arg).to_string(), crate::hosts::ssh::session(arg))),
         "D" if !arg.is_empty() => Some(Hook::Dir(arg.to_string())),
         "E" => match arg.split(' ').collect::<Vec<_>>()[..] {
             [n, status] => Some(Hook::Prompt { n: n.parse().ok()?, status: status.parse().ok()? }),

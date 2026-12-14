@@ -497,8 +497,8 @@ src/
 ├─ render/icons.rs     the overlays' outline icons, and the agents' marks
 ├─ overlay_demo.rs  the kit's debug screens (`AXON_DEMO_OVERLAY`)
 ├─ workspace/overview.rs  the overview of windows (`Alt+O`): cards, sections, filter, keyboard and pointer, an overlay
-├─ ssh.rs       SSH servers by alias: ssh's options, the form's checks, axon's OpenSSH file and the `Include` (pure but for `Book`)
-├─ hosts.rs     the panel of SSH servers (`Alt+H`): list, edit, import, export; docked where the settings go
+├─ hosts/ssh.rs       SSH servers by alias: ssh's options, the form's checks, axon's OpenSSH file and the `Include` (pure but for `Book`)
+├─ hosts/panel.rs     the panel of SSH servers (`Alt+H`): list, edit, import, export; docked where the settings go
 ├─ config.rs    the settings file: parser, writer, `axon config`, `axon shell-init`
 ├─ upgrade.rs   `axon upgrade`: finds its own prefix, asks for the latest release, runs the website's installer
 ├─ term/view.rs      grid → cells for any renderer (damage, cursor, selection); `Fold`: the prompt docked at the bottom

@@ -15,7 +15,6 @@ mod overlay_demo;
 mod platform;
 mod render;
 mod settings;
-mod ssh;
 mod term;
 mod ui;
 mod upgrade;

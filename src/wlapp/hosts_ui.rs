@@ -7,11 +7,11 @@ use crate::{
     render::chrome::Hit,
     commands::catalog,
     workspace::groups::Group,
-    hosts::{Effect, Hosts},
+    hosts::panel::{Effect, Hosts},
     base::i18n::{Str, tr},
     ui::menu::Menu,
     base::panes,
-    ssh::{self, Book, Dest, Form},
+    hosts::ssh::{self, Book, Dest, Form},
     term::view,
 };
 
