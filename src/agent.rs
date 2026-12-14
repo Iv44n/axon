@@ -1,30 +1,14 @@
-//! The AI agents that run in a terminal (Claude Code, Codex, Antigravity): a window that runs one is not busy the way a
-//! build is. `claude` starts and does not end until the user quits it, so for the shell's hook it is a command that runs
-//! for hours, and a spinner that turns that long says nothing (and keeps a timer going). The window says which agent it
-//! is instead, with its mark, and nothing turns. Whether the agent works or waits for the user is in its title: Claude
-//! Code puts a mark before it (`State::of_title`), and the mark of the window says it (ADR 0046).
-//!
-//! Pure: the name of the command in, the agent out; a title in, its state out. The marks are drawn by `icons::agent`;
-//! the state that holds the name is `history::History::command`, the one that holds the title the pane's.
-
-/// An agent axon knows by the command that starts it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Agent {
-    /// Claude Code (`claude`).
     Claude,
-    /// OpenAI's Codex (`codex`).
     Codex,
-    /// Google's Antigravity (`agy`).
     Antigravity,
 }
 
 impl Agent {
-    /// Every agent, in the order the design board lists them.
     #[cfg(test)]
     pub const ALL: [Agent; 3] = [Agent::Claude, Agent::Codex, Agent::Antigravity];
 
-    /// The agent that runs when the command is called `word` (a command's first word, as `history::command_word` gives
-    /// it): the name alone, in any case, without a directory or an `.exe`-like ending.
     pub fn of(word: &str) -> Option<Agent> {
         let name = word.rsplit(['/', '\\']).next().unwrap_or(word);
         let name = name.rsplit_once('.').filter(|(_, ext)| matches!(*ext, "exe" | "cmd" | "bat" | "ps1")).map_or(name, |(stem, _)| stem);
@@ -36,7 +20,6 @@ impl Agent {
         }
     }
 
-    /// How the agent is called, for the tooltip-sized places that spell it out (the overview's card).
     #[allow(dead_code)]
     pub fn name(self) -> &'static str {
         match self {
@@ -47,22 +30,15 @@ impl Agent {
     }
 }
 
-/// What an agent is doing, as its title says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum State {
-    /// Its title says nothing (an agent that sets none, or not yet).
     #[default]
     Unknown,
-    /// It works on what it was asked: the user can look elsewhere.
     Working,
-    /// It waits for the user: at its prompt, or asking a question or a permission.
     Waiting,
 }
 
 impl State {
-    /// The state a program's title says with its first character, the mark Claude Code puts before it: `◐` and `◑` in
-    /// turn while it is busy, `✳` the rest of the time (at its prompt, or asking something: the user's turn). Inside
-    /// tmux or screen it writes `✳` always, busy or not: there it reads as waiting.
     pub fn of_title(t: &str) -> State {
         match t.chars().next() {
             Some('\u{2733}') => State::Waiting,

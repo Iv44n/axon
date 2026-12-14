@@ -1,22 +1,12 @@
-//! The interface in English and Spanish: every string the screens draw lives here, once per language,
-//! in one list, so a string cannot exist in one language and be missing in the other (the macro builds
-//! both tables from the same lines, and a test checks them).
-//!
-//! The language in use is one process-wide byte, set from the settings (`set`); `tr` is a table lookup
-//! with no allocation. `[ui] language` is `auto` (from `LC_ALL`, `LC_MESSAGES` or `LANG`), `en` or `es`.
-//! The config file, the command line and the shell hooks stay in English: they are for tools and for
-//! people who read documentation; this is what the window says.
 #[cfg(not(test))]
 use std::sync::atomic::{AtomicU8, Ordering};
 
-/// A language the interface is written in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lang {
     En,
     Es,
 }
 
-/// What `[ui] language` can say: a language, or "the system's".
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Setting {
     #[default]
@@ -28,7 +18,6 @@ pub enum Setting {
 impl Setting {
     pub const ALL: [Setting; 3] = [Setting::Auto, Setting::En, Setting::Es];
 
-    /// As the file writes it.
     pub fn name(self) -> &'static str {
         match self {
             Setting::Auto => "auto",
@@ -41,7 +30,6 @@ impl Setting {
         Setting::ALL.into_iter().find(|v| v.name() == s.to_ascii_lowercase())
     }
 
-    /// The language this setting means given the environment's locale variables (in order of priority).
     pub fn resolve(self, env: &[Option<String>]) -> Lang {
         match self {
             Setting::En => Lang::En,
@@ -56,7 +44,6 @@ impl Setting {
         }
     }
 
-    /// `resolve` against the real environment.
     pub fn resolve_here(self) -> Lang {
         self.resolve(&crate::os::locale::candidates())
     }
@@ -65,13 +52,11 @@ impl Setting {
 #[cfg(not(test))]
 static CURRENT: AtomicU8 = AtomicU8::new(0);
 
-// Tests run in parallel and some paint the Spanish board: the language is each test's own, not one all of them share.
 #[cfg(test)]
 thread_local! {
     static TEST_LANG: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
 }
 
-/// Makes `l` the language of every string from now on.
 pub fn set(l: Lang) {
     #[cfg(test)]
     TEST_LANG.with(|t| t.set(l as u8));
@@ -89,7 +74,6 @@ pub fn current() -> Lang {
 
 macro_rules! strings {
     ($($key:ident: $en:expr, $es:expr;)*) => {
-        /// Every string of the interface.
         #[derive(Clone, Copy, Debug)]
         pub enum Str { $($key),* }
         const EN: &[&str] = &[$($en),*];
@@ -101,7 +85,6 @@ strings! {
     SettingsTitle: "Settings", "Ajustes";
     Windows: "Windows", "Ventanas";
     GroupName: "group", "grupo";
-    // What the composer says while nothing is typed at the prompt (the reference's `.ph`).
     TypeACommand: "Type a command", "Escribe un comando";
     Pane: "Pane", "Panel";
     TabFont: "Font", "Fuente";
@@ -262,7 +245,6 @@ strings! {
     OvMenuNewGroupWith: "New group with this window…", "Nuevo grupo con esta ventana…";
     OvMenuCloseOthers: "Close the others", "Cerrar las demás";
     OvToastClosed: "Group “arcton” closed", "Grupo «arcton» cerrado";
-    // The panel of SSH servers (`hosts.rs`, ADR 0048), after the reference's `#hosts`.
     HostsTitle: "SSH servers", "Servidores SSH";
     HostsSearch: "Type to search…", "Escribe para buscar…";
     HostsChoose: "choose", "elegir";
@@ -347,7 +329,6 @@ strings! {
     OvUndo: "Undo", "Deshacer";
 }
 
-/// The string `key` in language `l`.
 pub fn tr_in(l: Lang, key: Str) -> &'static str {
     match l {
         Lang::En => EN[key as usize],
@@ -355,7 +336,6 @@ pub fn tr_in(l: Lang, key: Str) -> &'static str {
     }
 }
 
-/// The string `key` in the language in use.
 pub fn tr(key: Str) -> &'static str {
     tr_in(current(), key)
 }
@@ -371,7 +351,6 @@ mod tests {
         for (i, (en, es)) in EN.iter().zip(ES).enumerate() {
             assert!(!en.is_empty() && !es.is_empty(), "string {i}");
         }
-        // The notes' markup (`code`, [keys]) and their lines are the same in both languages.
         for key in [Str::NoteInput, Str::NoteWindows] {
             let count = |l, c: char| tr_in(l, key).matches(c).count();
             for c in ['`', '[', ']', '\n'] {

@@ -1,21 +1,15 @@
-//! Palette of the `terminal.html` reference (ADR 0021) and ANSI -> RGB colour resolution.
 use crate::rgb::Rgb;
 
 const fn hex(v: u32) -> Rgb {
     Rgb { r: (v >> 16) as u8, g: (v >> 8) as u8, b: v as u8 }
 }
 
-/// The tokens of the `terminal.html` reference (ADR 0021): a near-black ground, a soft foreground,
-/// a dim grey for secondary text, one amber accent and six clear hues.
 pub const FG: Rgb = hex(0xd9d9de);
 pub const BG: Rgb = hex(0x0b0b0c);
 pub const CURSOR: Rgb = hex(0xf4f4f5);
 pub const SELECTION_BG: Rgb = hex(0x4a3d27);
-/// Secondary text of the chrome: the host in the title, the status bar, hints, settings labels.
 pub const DIM: Rgb = hex(0x74747d);
-/// Tertiary text: the duration of a command.
 pub const FAINT: Rgb = hex(0x4a4a52);
-/// The one accent: the prompt `$`, the sliders, the switch, the selected radio.
 pub const ACCENT: Rgb = hex(0xffb454);
 pub const GREEN: Rgb = hex(0x3ddc84);
 pub const RED: Rgb = hex(0xff5d5d);
@@ -23,16 +17,8 @@ pub const MAGENTA: Rgb = hex(0xd86bdc);
 pub const YELLOW: Rgb = hex(0xf6b73c);
 pub const BLUE: Rgb = hex(0x6aa9ff);
 pub const CYAN: Rgb = hex(0x4fd6d0);
-/// The colours of the agents' own marks beside a window that runs one (`icons::agent`, ADR 0044): the user asked for
-/// the agents' marks, as they look, to tell them from a command that is busy. They are the only colours here that are
-/// not from the reference, and nothing else uses them.
-///
-/// Claude's orange.
 pub const CLAUDE: Rgb = hex(0xd97757);
-/// Codex's cloud, from its top to its foot.
 pub const CODEX: [Rgb; 3] = [hex(0xb1a7ff), hex(0x7a9dff), hex(0x3941ff)];
-/// Antigravity's arch: its field of Google's colours, five by five over the arch's box, rows from the top (read
-/// from the published mark with its blurred patches of colour, and blended between them by `icons::antigravity_ink`).
 pub const ANTIGRAVITY: [[Rgb; 5]; 5] = [
     [hex(0x8bcd53), hex(0xdad433), hex(0xf0802d), hex(0xfc423d), hex(0xfb413d)],
     [hex(0x8fd551), hex(0x8dc766), hex(0x7a8898), hex(0xdf515a), hex(0xfa423f)],
@@ -41,7 +27,6 @@ pub const ANTIGRAVITY: [[Rgb; 5]; 5] = [
     [hex(0x2e87f9), hex(0x3186ff), hex(0x3186ff), hex(0x2f86ff), hex(0x3285fe)],
 ];
 
-/// The reference's hues in the ANSI slots programs use. Index 8 (gray) is a step lighter than `DIM` (`#74747d` is 4.25:1 on `BG`, fine for chrome text) so programs' grey text keeps 4.5:1.
 const ANSI: [Rgb; 16] = [
     hex(0x2c2c30), RED, GREEN, YELLOW,
     BLUE, MAGENTA, CYAN, FG,
@@ -54,8 +39,6 @@ fn dim(c: Rgb) -> Rgb {
     Rgb { r: f(c.r), g: f(c.g), b: f(c.b) }
 }
 
-/// alacritty named colors: 0..15 ANSI, 256 fg, 257 bg, 258 cursor,
-/// 259..=266 dim ANSI, 267 bright fg, 268 dim fg.
 pub fn named(i: usize) -> Rgb {
     match i {
         0..=15 => ANSI[i],
@@ -83,12 +66,10 @@ pub fn indexed(i: u8) -> Rgb {
     }
 }
 
-/// `0..=1` channels of a colour, for the painters that blend in floating point.
 pub fn unit(c: Rgb) -> [f32; 3] {
     [c.r as f32 / 255.0, c.g as f32 / 255.0, c.b as f32 / 255.0]
 }
 
-/// The colours a group can have (`GROUP_COLORS` of the reference): the accent and the six hues, and a grey.
 pub fn group_color(i: u8) -> [f32; 3] {
     match i % 8 {
         0 => unit(ACCENT),
