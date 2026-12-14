@@ -2,7 +2,7 @@ use std::{cell::RefCell, rc::Rc, time::Instant};
 
 use crate::{
     ui::field::{self, Edit, Field, H_BOX, Look},
-    groups::{self, FormError, Template, fill},
+    workspace::groups::{self, FormError, Template, fill},
     base::i18n::{Str, tr},
     term::input::sym,
     ui::list::clipped,

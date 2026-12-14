@@ -1,6 +1,6 @@
 use crate::{
     config::TabsPos,
-    groups::GroupItem,
+    workspace::groups::GroupItem,
     base::i18n::{Str, tr},
     render::icons::Icon,
     ui::list::{Entry, List, Mark},

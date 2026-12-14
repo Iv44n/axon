@@ -6,7 +6,7 @@ use alacritty_terminal::{
 
 use super::groups_ui::Spawn;
 use super::*;
-use crate::overview::{self, Card, Cmd, Overview};
+use crate::workspace::overview::{self, Card, Cmd, Overview};
 
 const SEARCH_ROWS: usize = 30;
 

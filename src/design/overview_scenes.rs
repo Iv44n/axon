@@ -8,9 +8,9 @@ use crate::{
     base::i18n::{self, Lang},
     base::geom::{self, Rect},
     ui::overlay::{Geo, Grid, Stack},
-    overview::{self, Card, Group, Overview},
+    workspace::overview::{self, Card, Group, Overview},
     render::paint::Paint,
-    side::Status,
+    workspace::window_list::Status,
     render::soft::Soft,
 };
 

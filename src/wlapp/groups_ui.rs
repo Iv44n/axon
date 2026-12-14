@@ -2,10 +2,10 @@ use std::time::Instant;
 
 use super::*;
 use crate::{
-    ctxmenu::{self, Cmd, GroupEntry},
+    workspace::ctxmenu::{self, Cmd, GroupEntry},
     ui::field::{Edit, Field},
-    group_dialog::{self, GroupDialog, Init, Submit, WinRow},
-    groups::{self, fill},
+    workspace::group_dialog::{self, GroupDialog, Init, Submit, WinRow},
+    workspace::groups::{self, fill},
     ui::overlay::Clicks,
     ui::toast,
 };
@@ -112,7 +112,7 @@ impl App {
     }
 
     pub(super) fn middle_click_close(&mut self) -> bool {
-        let Some(side::Part::Row(i) | side::Part::Close(i)) = self.side_part_at(self.mouse.0, self.mouse.1) else { return false };
+        let Some(window_list::Part::Row(i) | window_list::Part::Close(i)) = self.side_part_at(self.mouse.0, self.mouse.1) else { return false };
         self.close_wins(&[self.wins[i].id], None);
         true
     }
@@ -321,14 +321,14 @@ impl App {
         self.finish_rename(true);
         let at = (x as i32, y as i32);
         let (target, menu) = match part {
-            Some(side::Part::Row(i) | side::Part::Close(i)) if i < self.wins.len() => {
+            Some(window_list::Part::Row(i) | window_list::Part::Close(i)) if i < self.wins.len() => {
                 let w = &self.wins[i];
                 let list: Vec<GroupEntry> = self.groups.iter().map(|g| GroupEntry { id: g.id, name: g.name.clone(), color: g.color }).collect();
                 let member = w.group.and_then(|g| self.groups.get(g)).map(|g| g.id);
                 (Target::Win(w.id), ctxmenu::window_menu(at, &list, member, self.wins.len() > 1))
             }
-            Some(side::Part::Head(g)) if g < self.groups.len() => (Target::Group(self.groups[g].id), ctxmenu::group_menu(at, self.groups[g].collapsed)),
-            Some(side::Part::Pane(wi, pi) | side::Part::ClosePane(wi, pi)) if wi < self.wins.len() => (Target::Pane(self.wins[wi].id, pi), ctxmenu::pane_menu(at)),
+            Some(window_list::Part::Head(g)) if g < self.groups.len() => (Target::Group(self.groups[g].id), ctxmenu::group_menu(at, self.groups[g].collapsed)),
+            Some(window_list::Part::Pane(wi, pi) | window_list::Part::ClosePane(wi, pi)) if wi < self.wins.len() => (Target::Pane(self.wins[wi].id, pi), ctxmenu::pane_menu(at)),
             _ => (Target::Strip, ctxmenu::strip_menu(at, true)),
         };
         self.menu_for = Some(target);
@@ -532,8 +532,8 @@ impl App {
         let soft = &self.soft;
         let Some(r) = self.rename.as_mut() else { return false };
         let n = r.clicks.press(time);
-        let scroll = side::edit_scroll(soft, r.field.text(), r.field.caret(), b.2);
-        r.field.press(x as i32 - (b.0 + side::EDIT_PAD) + scroll, &|s: &str| soft.ui_width(s, side::TITLE_PX), n, false);
+        let scroll = window_list::edit_scroll(soft, r.field.text(), r.field.caret(), b.2);
+        r.field.press(x as i32 - (b.0 + window_list::EDIT_PAD) + scroll, &|s: &str| soft.ui_width(s, window_list::TITLE_PX), n, false);
         self.side_dirty = true;
         self.dirty = true;
         true
@@ -549,8 +549,8 @@ impl App {
         let Some(b) = self.rename_box() else { return false };
         let soft = &self.soft;
         let Some(r) = self.rename.as_mut().filter(|r| r.field.dragging()) else { return false };
-        let scroll = side::edit_scroll(soft, r.field.text(), r.field.caret(), b.2);
-        if r.field.drag(x as i32 - (b.0 + side::EDIT_PAD) + scroll, &|s: &str| soft.ui_width(s, side::TITLE_PX)) {
+        let scroll = window_list::edit_scroll(soft, r.field.text(), r.field.caret(), b.2);
+        if r.field.drag(x as i32 - (b.0 + window_list::EDIT_PAD) + scroll, &|s: &str| soft.ui_width(s, window_list::TITLE_PX)) {
             self.side_dirty = true;
             self.dirty = true;
         }
@@ -563,7 +563,7 @@ impl App {
             return false;
         }
         match self.side_hover {
-            Some(side::Part::Row(i) | side::Part::Close(i)) if i < self.wins.len() => {
+            Some(window_list::Part::Row(i) | window_list::Part::Close(i)) if i < self.wins.len() => {
                 self.switch_to(i);
                 self.start_rename(i);
                 true

@@ -2,10 +2,10 @@ use crate::{
     base::agent::{Agent, State},
     render::chrome::TITLE_H,
     render::icons::{self, Icon},
-    dnd::{Grab, Target},
+    workspace::dnd::{Grab, Target},
     render::paint::{Paint, WHITE, seg},
     base::geom::{Rect, inside},
-    groups::GroupItem,
+    workspace::groups::GroupItem,
     ui::overlay::dec,
     base::palette::{self, group_color},
     render::soft::Soft,
@@ -1673,7 +1673,7 @@ mod tests {
         let head = lay.rect(0);
         let to = lay.target(Grab::Win(3), (head.0 + 30) as f32, (head.1 + 5) as f32).unwrap();
         assert_eq!(lay.mark(to), Some(Mark::Ring(head, 0)));
-        let a = crate::dnd::arrange(&wg, 1, Grab::Win(3), to).unwrap();
+        let a = crate::workspace::dnd::arrange(&wg, 1, Grab::Win(3), to).unwrap();
         assert_eq!((a.order.as_slice(), a.group.as_slice()), (&[3, 0, 1, 2][..], &[Some(0), Some(0), Some(0), None][..]));
         let wg2 = a.group;
         let e2 = entries(&wg2, &[false], &[1; 4], None);
@@ -1686,7 +1686,7 @@ mod tests {
         let to = top.target(Grab::Win(3), (tab.0 + 5) as f32, (tab.1 + 5) as f32).unwrap();
         assert_eq!(to, Target::Near { win: 1, after: false });
         assert_eq!(top.mark(to), Some(Mark::Line((tab.0 - MARK, tab.1, MARK, tab.3))));
-        let a = crate::dnd::arrange(&wg, 1, Grab::Win(3), to).unwrap();
+        let a = crate::workspace::dnd::arrange(&wg, 1, Grab::Win(3), to).unwrap();
         assert_eq!((a.order.as_slice(), a.group.as_slice()), (&[0, 3, 1, 2][..], &[Some(0), Some(0), Some(0), None][..]));
     }
 

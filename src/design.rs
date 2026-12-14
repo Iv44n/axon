@@ -22,7 +22,7 @@ use crate::{
     hosts::{Btn, Fld, Focus, Hit as HostHit, Hosts, Tool},
     settings::{self, Settings},
     ssh,
-    side::{self, Status},
+    workspace::window_list::{self, Status},
     render::soft::{Dock, Slot, Soft, Target, UNFOCUSED},
     term::view::View,
 };
@@ -155,7 +155,7 @@ enum Over {
 
 #[derive(Clone, Copy)]
 struct DragScene {
-    grab: crate::dnd::Grab,
+    grab: crate::workspace::dnd::Grab,
     over: Over,
 }
 
@@ -195,7 +195,7 @@ struct Scene {
     lang: Lang,
     select: Option<(i32, usize)>,
     bar: Option<(Context, Vec<Chip>)>,
-    side: Option<(crate::config::TabsPos, Option<crate::side::Part>)>,
+    side: Option<(crate::config::TabsPos, Option<crate::workspace::window_list::Part>)>,
     folded: bool,
     panes: Option<PaneScene>,
     edit: Option<(usize, &'static str, bool)>,
@@ -358,20 +358,20 @@ fn scenes() -> Vec<Scene> {
             ..base("prefs-chip-drag", "Input page: a chip held mid-drag", "settings", open)
         },
         Scene { side: Some((TabsPos::Left, None)), ..base("side", "Panel of windows at the left (Alt+B hides it)", "windows", Ui { side: 2, ..Ui::IDLE }) },
-        Scene { side: Some((TabsPos::Left, Some(crate::side::Part::Head(0)))), folded: true, ..base("side-groups", "Groups: a header with its count and chevron, a folded group, pointer over a header", "windows", Ui { side: 2, ..Ui::IDLE }) },
-        Scene { side: Some((TabsPos::Left, Some(crate::side::Part::Close(2)))), bar: bar(&[Chip::Time, Chip::Dir, Chip::Branch, Chip::Changes]), input: hooked, ..base("side-hover", "Pointer over a row's cross, chips on", "windows", Ui { side: 2, ..Ui::IDLE }) },
-        Scene { side: Some((TabsPos::Right, Some(crate::side::Part::New))), ..base("side-right", "Panel at the right, pointer over the +", "windows", Ui { side: 2, ..Ui::IDLE }) },
-        Scene { side: Some((TabsPos::Top, Some(crate::side::Part::Row(1)))), ..base("tabs-top", "Windows as tabs in the title bar, pointer over one", "windows", Ui { side: 0, ..Ui::IDLE }) },
-        Scene { side: Some((TabsPos::Top, Some(crate::side::Part::Close(2)))), bar: bar(&[Chip::Time, Chip::Dir, Chip::Branch]), input: hooked, ..base("tabs-top-close", "Tabs, pointer over a cross, chips on", "windows", Ui { side: 0, ..Ui::IDLE }) },
+        Scene { side: Some((TabsPos::Left, Some(crate::workspace::window_list::Part::Head(0)))), folded: true, ..base("side-groups", "Groups: a header with its count and chevron, a folded group, pointer over a header", "windows", Ui { side: 2, ..Ui::IDLE }) },
+        Scene { side: Some((TabsPos::Left, Some(crate::workspace::window_list::Part::Close(2)))), bar: bar(&[Chip::Time, Chip::Dir, Chip::Branch, Chip::Changes]), input: hooked, ..base("side-hover", "Pointer over a row's cross, chips on", "windows", Ui { side: 2, ..Ui::IDLE }) },
+        Scene { side: Some((TabsPos::Right, Some(crate::workspace::window_list::Part::New))), ..base("side-right", "Panel at the right, pointer over the +", "windows", Ui { side: 2, ..Ui::IDLE }) },
+        Scene { side: Some((TabsPos::Top, Some(crate::workspace::window_list::Part::Row(1)))), ..base("tabs-top", "Windows as tabs in the title bar, pointer over one", "windows", Ui { side: 0, ..Ui::IDLE }) },
+        Scene { side: Some((TabsPos::Top, Some(crate::workspace::window_list::Part::Close(2)))), bar: bar(&[Chip::Time, Chip::Dir, Chip::Branch]), input: hooked, ..base("tabs-top-close", "Tabs, pointer over a cross, chips on", "windows", Ui { side: 0, ..Ui::IDLE }) },
         base("side-btn-hover", "Pointer over the panel button, panel hidden", "windows", Ui { side: 1, hover: 5, ..Ui::IDLE }),
         Scene { panes: split(2, panes::Kind::Cols, 1, None), side: Some((TabsPos::Left, None)), bar: chips3(), ..base("panes-2", "Two windows of a group in columns (Alt+\\ or Ctrl+Space on a window in no group makes the group): the one on screen has the accent border and its ring, the other is dimmer with a hollow cursor; the panel lists both under the group", "panes", side_ui) },
         Scene { panes: split(3, panes::Kind::Grid, 2, None), side: Some((TabsPos::Left, None)), bar: chips3(), ..base("panes-3", "Three windows in a group (Ctrl+Space twice): the last spans both columns of the second row", "panes", side_ui) },
         Scene { panes: split(4, panes::Kind::Grid, 3, None), side: Some((TabsPos::Left, None)), bar: chips3(), ..base("panes-4", "Four windows in a group: a grid of two by two", "panes", side_ui) },
-        Scene { panes: split(5, panes::Kind::Grid, 4, None), side: Some((TabsPos::Left, Some(crate::side::Part::Row(2)))), bar: chips3(), ..base("panes-5", "Five windows in a group: three columns, the last pane spans the two cells the second row leaves empty; pointer over a window's row in the panel; the rows' status icons (running, failed)", "panes", side_ui) },
-        Scene { panes: split(6, panes::Kind::Grid, 0, None), side: Some((TabsPos::Left, Some(crate::side::Part::Close(3)))), bar: chips3(), ..base("panes-6", "Six windows in a group, the first on screen; pointer over the cross of a window's row", "panes", side_ui) },
+        Scene { panes: split(5, panes::Kind::Grid, 4, None), side: Some((TabsPos::Left, Some(crate::workspace::window_list::Part::Row(2)))), bar: chips3(), ..base("panes-5", "Five windows in a group: three columns, the last pane spans the two cells the second row leaves empty; pointer over a window's row in the panel; the rows' status icons (running, failed)", "panes", side_ui) },
+        Scene { panes: split(6, panes::Kind::Grid, 0, None), side: Some((TabsPos::Left, Some(crate::workspace::window_list::Part::Close(3)))), bar: chips3(), ..base("panes-6", "Six windows in a group, the first on screen; pointer over the cross of a window's row", "panes", side_ui) },
         Scene { panes: split(3, panes::Kind::Rows, 1, Some((1, false))), side: Some((TabsPos::Left, None)), bar: chips3(), ..base("panes-rows", "Three windows in rows (Alt+-): the cross at the corner of the pane under the pointer", "panes", side_ui) },
         Scene { panes: split(4, panes::Kind::Grid, 0, Some((1, true))), side: Some((TabsPos::Left, None)), bar: chips3(), ..base("panes-cross-hot", "The pointer is on a pane's cross (it closes that window, with the Undo toast; Alt+Shift+W closes the one on screen)", "panes", side_ui) },
-        Scene { panes: split(4, panes::Kind::Cols, 2, None), side: Some((TabsPos::Top, Some(crate::side::Part::Row(0)))), list: ListScene { grouped_tabs: true, ..NO_LIST }, bar: chips3(), ..base("panes-tabs-top", "A split in the tabs at the top: the group's chip and a tab for each of its windows, the one on screen lit", "panes", Ui { side: 0, ..Ui::IDLE }) },
+        Scene { panes: split(4, panes::Kind::Cols, 2, None), side: Some((TabsPos::Top, Some(crate::workspace::window_list::Part::Row(0)))), list: ListScene { grouped_tabs: true, ..NO_LIST }, bar: chips3(), ..base("panes-tabs-top", "A split in the tabs at the top: the group's chip and a tab for each of its windows, the one on screen lit", "panes", Ui { side: 0, ..Ui::IDLE }) },
         Scene { panes: split(3, panes::Kind::Grid, 1, None), side: Some((TabsPos::Left, None)), bar: chips3(), lang: Lang::Es, ..base("panes-es", "A split in Spanish", "panes", side_ui) },
         Scene { panes: split(2, panes::Kind::Cols, 0, None), bar: chips3(), ..base("panes-no-panel", "Two windows of a group with the panel hidden (Alt+B)", "panes", Ui { side: 1, ..Ui::IDLE }) },
         Scene { panes: resized(3, panes::Kind::Cols, 0, &[(Cols, 0, 0.37)], Some((Cols, 0, false))), bar: chips3(), ..base("panes-resized-cols", "Columns of other sizes (ADR 0045): the first window was made wider by dragging the gap after it, the second gave the room and the third kept its size; the pointer is on that gap, which is lit and shows the column-resize pointer (a double click evens the columns again)", "panes", Ui { side: 1, ..Ui::IDLE }) },
@@ -382,17 +382,17 @@ fn scenes() -> Vec<Scene> {
         Scene { side: Some((TabsPos::Left, None)), list: ListScene { status: BUSY, phase: 0.6, ..NO_LIST }, ..base("status-side-turned", "The same a little later: the ring's bright quarter has gone round", "status", side_ui) },
         Scene { side: Some((TabsPos::Left, None)), list: ListScene { status: AGENTS, ..NO_LIST }, ..base("status-agents-side", "A window that runs an AI agent shows its mark instead of a ring: Claude at work, faint (arcton), Claude waiting for the user, with an amber dot (servidor), Codex (pruebas), Antigravity (~); the ring is for a command that will end (notas); nothing turns for an agent, so no timer runs for it", "status", side_ui) },
         Scene { side: Some((TabsPos::Top, None)), list: ListScene { grouped_tabs: true, status: AGENTS, ..NO_LIST }, ..base("status-agents-tabs", "The same in the tabs at the top", "status", Ui { side: 0, ..Ui::IDLE }) },
-        Scene { side: Some((TabsPos::Left, Some(side::Part::Head(0)))), folded: true, list: ListScene { fold0: true, status: BUSY, ..NO_LIST }, ..base("status-folded", "A folded group shows the window on screen, and its dot turns while a window in it runs a command (the other group is folded too, idle)", "status", side_ui) },
+        Scene { side: Some((TabsPos::Left, Some(window_list::Part::Head(0)))), folded: true, list: ListScene { fold0: true, status: BUSY, ..NO_LIST }, ..base("status-folded", "A folded group shows the window on screen, and its dot turns while a window in it runs a command (the other group is folded too, idle)", "status", side_ui) },
         Scene { side: Some((TabsPos::Top, None)), list: ListScene { grouped_tabs: true, status: BUSY, ..NO_LIST }, ..base("tabs-top-groups", "Groups in the tabs: a container tinted with the group's colour, its chip (dot, name, count), the tab on screen at 16 % of the colour; status icons in the tabs", "tabs", Ui { side: 0, ..Ui::IDLE }) },
         Scene { side: Some((TabsPos::Top, None)), list: ListScene { grouped_tabs: true, status: BUSY, first: 4, ..NO_LIST }, ..base("tabs-top-scrolled", "The tabs scrolled a group on (the wheel moves them a group or a window at a time): the first group is out of sight and the rest start at the left of the strip", "tabs", Ui { side: 0, ..Ui::IDLE }) },
-        Scene { side: Some((TabsPos::Top, Some(side::Part::Head(0)))), list: ListScene { grouped_tabs: true, fold0: true, status: BUSY, ..NO_LIST }, ..base("tabs-top-folded", "A folded group at the top keeps only the window on screen; the pointer is over its chip; the ring turns because a hidden window runs a command", "tabs", Ui { side: 0, ..Ui::IDLE }) },
-        Scene { side: Some((TabsPos::Left, None)), list: ListScene { drag: Some(DragScene { grab: crate::dnd::Grab::Win(3), over: Over::Win(1, 0.2) }), ..NO_LIST }, ..base("dnd-side-before", "Dragging a window in the panel: it stays at 40 %, its ghost follows the pointer, a 2 px accent line says it would go before servidor, in its group", "drag", side_ui) },
-        Scene { side: Some((TabsPos::Left, None)), list: ListScene { drag: Some(DragScene { grab: crate::dnd::Grab::Win(3), over: Over::Group(0, 0.5) }), ..NO_LIST }, ..base("dnd-side-into", "Over a group's header: a 2 px ring in the group's colour, the window would go into the group", "drag", side_ui) },
-        Scene { side: Some((TabsPos::Left, None)), list: ListScene { drag: Some(DragScene { grab: crate::dnd::Grab::Group(0), over: Over::Group(1, 0.9) }), ..NO_LIST }, ..base("dnd-side-group", "Dragging a group: its header is dimmed and the line is after the block of the group it is over", "drag", side_ui) },
-        Scene { side: Some((TabsPos::Left, None)), list: ListScene { drag: Some(DragScene { grab: crate::dnd::Grab::Win(0), over: Over::Blank }), ..NO_LIST }, ..base("dnd-side-end", "Over the empty part of the panel: out of its group, last", "drag", side_ui) },
-        Scene { side: Some((TabsPos::Top, None)), list: ListScene { grouped_tabs: true, drag: Some(DragScene { grab: crate::dnd::Grab::Win(3), over: Over::Win(1, 0.2) }), ..NO_LIST }, ..base("dnd-tabs-before", "Dragging a tab: a vertical accent line before the tab it is over, which would take its group", "drag", Ui { side: 0, ..Ui::IDLE }) },
-        Scene { side: Some((TabsPos::Top, None)), list: ListScene { grouped_tabs: true, drag: Some(DragScene { grab: crate::dnd::Grab::Win(3), over: Over::Group(0, 0.5) }), ..NO_LIST }, ..base("dnd-tabs-into", "A tab over a group's chip: the ring in the group's colour", "drag", Ui { side: 0, ..Ui::IDLE }) },
-        Scene { side: Some((TabsPos::Top, None)), list: ListScene { grouped_tabs: true, drag: Some(DragScene { grab: crate::dnd::Grab::Group(0), over: Over::Group(1, 0.8) }), ..NO_LIST }, ..base("dnd-tabs-group", "Dragging a group by its chip: the line is after the group it is over", "drag", Ui { side: 0, ..Ui::IDLE }) },
+        Scene { side: Some((TabsPos::Top, Some(window_list::Part::Head(0)))), list: ListScene { grouped_tabs: true, fold0: true, status: BUSY, ..NO_LIST }, ..base("tabs-top-folded", "A folded group at the top keeps only the window on screen; the pointer is over its chip; the ring turns because a hidden window runs a command", "tabs", Ui { side: 0, ..Ui::IDLE }) },
+        Scene { side: Some((TabsPos::Left, None)), list: ListScene { drag: Some(DragScene { grab: crate::workspace::dnd::Grab::Win(3), over: Over::Win(1, 0.2) }), ..NO_LIST }, ..base("dnd-side-before", "Dragging a window in the panel: it stays at 40 %, its ghost follows the pointer, a 2 px accent line says it would go before servidor, in its group", "drag", side_ui) },
+        Scene { side: Some((TabsPos::Left, None)), list: ListScene { drag: Some(DragScene { grab: crate::workspace::dnd::Grab::Win(3), over: Over::Group(0, 0.5) }), ..NO_LIST }, ..base("dnd-side-into", "Over a group's header: a 2 px ring in the group's colour, the window would go into the group", "drag", side_ui) },
+        Scene { side: Some((TabsPos::Left, None)), list: ListScene { drag: Some(DragScene { grab: crate::workspace::dnd::Grab::Group(0), over: Over::Group(1, 0.9) }), ..NO_LIST }, ..base("dnd-side-group", "Dragging a group: its header is dimmed and the line is after the block of the group it is over", "drag", side_ui) },
+        Scene { side: Some((TabsPos::Left, None)), list: ListScene { drag: Some(DragScene { grab: crate::workspace::dnd::Grab::Win(0), over: Over::Blank }), ..NO_LIST }, ..base("dnd-side-end", "Over the empty part of the panel: out of its group, last", "drag", side_ui) },
+        Scene { side: Some((TabsPos::Top, None)), list: ListScene { grouped_tabs: true, drag: Some(DragScene { grab: crate::workspace::dnd::Grab::Win(3), over: Over::Win(1, 0.2) }), ..NO_LIST }, ..base("dnd-tabs-before", "Dragging a tab: a vertical accent line before the tab it is over, which would take its group", "drag", Ui { side: 0, ..Ui::IDLE }) },
+        Scene { side: Some((TabsPos::Top, None)), list: ListScene { grouped_tabs: true, drag: Some(DragScene { grab: crate::workspace::dnd::Grab::Win(3), over: Over::Group(0, 0.5) }), ..NO_LIST }, ..base("dnd-tabs-into", "A tab over a group's chip: the ring in the group's colour", "drag", Ui { side: 0, ..Ui::IDLE }) },
+        Scene { side: Some((TabsPos::Top, None)), list: ListScene { grouped_tabs: true, drag: Some(DragScene { grab: crate::workspace::dnd::Grab::Group(0), over: Over::Group(1, 0.8) }), ..NO_LIST }, ..base("dnd-tabs-group", "Dragging a group by its chip: the line is after the group it is over", "drag", Ui { side: 0, ..Ui::IDLE }) },
         Scene { font: font(300, 0.0, 1.0), ..base("font-light", "Weight 300 (light)", "font", Ui::IDLE) },
         Scene { font: font(500, 0.0, 1.0), ..base("font-medium", "Weight 500 (medium)", "font", Ui::IDLE) },
         Scene { font: font(400, 1.0, 1.0), ..base("font-spaced", "Letter spacing +1 px", "font", Ui::IDLE) },
@@ -498,38 +498,38 @@ fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
             }
         };
         let members = win_group.iter().filter(|g| **g == Some(0)).count();
-        let mut items = crate::side::Items::default();
+        let mut items = crate::workspace::window_list::Items::default();
         for (i, &(title, selected, unread, st)) in rows.iter().enumerate() {
             let title = if s.edit.is_some_and(|(wi, ..)| wi == i) { "" } else { title };
             items.push_win(title, selected, unread, 0, st);
         }
-        let group = |name: &str, color, collapsed, count, busy| crate::groups::GroupItem { id: 0, name: name.to_string(), color, collapsed, count, busy, label_w: 0 };
+        let group = |name: &str, color, collapsed, count, busy| crate::workspace::groups::GroupItem { id: 0, name: name.to_string(), color, collapsed, count, busy, label_w: 0 };
         let running = |ws: &[usize]| ws.iter().any(|&w| s.list.status[w] == Status::Running);
         let mut groups = [group("arcton", 1, s.list.fold0, members, s.list.fold0 && running(&[0, 1, 2])), group("docs", 3, s.folded, 1, s.folded && running(&[4]))];
-        crate::side::measure(&mut groups, &soft);
+        crate::workspace::window_list::measure(&mut groups, &soft);
         let folds = [s.list.fold0, s.folded];
         let (ox, oy) = soft.origin();
         let edit = s.edit.map(|(wi, text, all)| (wi, text, text.chars().count(), all.then(|| (0, text.chars().count()))));
         let top = matches!((pos, soft.side_rect()), (TabsPos::Top, _) | (_, None));
         let entries = if top && !s.list.grouped_tabs {
-            (0..items.len()).map(|win| crate::side::Entry::Row { win, grouped: false }).collect()
+            (0..items.len()).map(|win| crate::workspace::window_list::Entry::Row { win, grouped: false }).collect()
         } else if top {
-            crate::side::top_entries(&win_group, &folds, cur)
+            crate::workspace::window_list::top_entries(&win_group, &folds, cur)
         } else {
-            crate::side::entries(&win_group, &folds, &vec![1; win_group.len()], Some(cur))
+            crate::workspace::window_list::entries(&win_group, &folds, &vec![1; win_group.len()], Some(cur))
         };
         let (x0, x1) = (chrome::TABS_X0 as i32, W as i32 - chrome::TABS_FROM_RIGHT as i32);
         let panel = soft.side_rect().map(|rect| (rect, ((rect.0 - ox) as i32, (rect.1 - oy) as i32, (rect.2 - rect.0) as i32, (rect.3 - rect.1) as i32)));
         let layout = match panel {
-            Some((_, b)) if !top => crate::side::Layout::Side { x0: b.0, y0: b.1, w: b.2, entries: &entries },
-            _ => crate::side::Layout::Top { x0, x1, entries: &entries, groups: &groups, first: s.list.first },
+            Some((_, b)) if !top => crate::workspace::window_list::Layout::Side { x0: b.0, y0: b.1, w: b.2, entries: &entries },
+            _ => crate::workspace::window_list::Layout::Top { x0, x1, entries: &entries, groups: &groups, first: s.list.first },
         };
         let drag = s.list.drag.and_then(|d| {
             let r = layout.grab_box(d.grab)?;
             let at = |b: (i32, i32, i32, i32), f: f32| if top { (b.0 as f32 + b.2 as f32 * f, b.1 as f32 + b.3 as f32 / 2.0) } else { (b.0 as f32 + b.2 as f32 / 2.0, b.1 as f32 + b.3 as f32 * f) };
             let pointer = match d.over {
-                Over::Win(w, f) => at(layout.grab_box(crate::dnd::Grab::Win(w))?, f),
-                Over::Group(g, f) => at(layout.grab_box(crate::dnd::Grab::Group(g))?, f),
+                Over::Win(w, f) => at(layout.grab_box(crate::workspace::dnd::Grab::Win(w))?, f),
+                Over::Group(g, f) => at(layout.grab_box(crate::workspace::dnd::Grab::Group(g))?, f),
                 Over::Blank => match panel {
                     Some((_, b)) if !top => ((b.0 + b.2 / 2) as f32, (b.1 + b.3 - 60) as f32),
                     _ => ((x1 - 40) as f32, r.1 as f32 + 10.0),
@@ -541,25 +541,25 @@ fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
                 _ => (x0, r.1, x1 - x0, r.3),
             };
             let off = (24.0f32.min(r.2 as f32 / 2.0), r.3 as f32 / 2.0);
-            Some(side::Dragging { grab: d.grab, target, at: side::ghost_at(region, (r.2, r.3), pointer, off) })
+            Some(window_list::Dragging { grab: d.grab, target, at: window_list::ghost_at(region, (r.2, r.3), pointer, off) })
         });
-        let look = side::Look { hover, drag, phase: s.list.phase };
+        let look = window_list::Look { hover, drag, phase: s.list.phase };
         if top {
             soft.clear_rect(&mut fb, (ox + x0 as usize, oy, ox + x1 as usize, oy + chrome::TITLE_H));
-            crate::side::paint_top(&soft, &mut fb, (x0, x1), s.list.first, &entries, &groups, &items, look, &mut Vec::new());
+            crate::workspace::window_list::paint_top(&soft, &mut fb, (x0, x1), s.list.first, &entries, &groups, &items, look, &mut Vec::new());
             if let Some((wi, text, caret, sel)) = edit {
-                crate::side::paint_rename(&soft, &mut fb, layout, wi, &crate::side::Edit { text, caret, sel }, hover, &mut Vec::new());
+                crate::workspace::window_list::paint_rename(&soft, &mut fb, layout, wi, &crate::workspace::window_list::Edit { text, caret, sel }, hover, &mut Vec::new());
             }
         } else if let Some((rect, b)) = panel {
             soft.clear_rect(&mut fb, rect);
-            crate::side::paint(&soft, &mut fb, b, pos == TabsPos::Left, i18n::tr(i18n::Str::Windows), &entries, &groups, &items, look, &mut Vec::new());
+            crate::workspace::window_list::paint(&soft, &mut fb, b, pos == TabsPos::Left, i18n::tr(i18n::Str::Windows), &entries, &groups, &items, look, &mut Vec::new());
             if let Some((wi, text, caret, sel)) = edit {
-                crate::side::paint_rename(&soft, &mut fb, layout, wi, &crate::side::Edit { text, caret, sel }, hover, &mut Vec::new());
+                crate::workspace::window_list::paint_rename(&soft, &mut fb, layout, wi, &crate::workspace::window_list::Edit { text, caret, sel }, hover, &mut Vec::new());
             }
         }
         if let Some(phase) = s.list.respin {
             let bottom = panel.map_or(0, |(_, b)| b.1 + b.3);
-            side::paint_spin(&soft, &mut fb, layout, bottom, &entries, &groups, &items, side::Look { phase, ..look });
+            window_list::paint_spin(&soft, &mut fb, layout, bottom, &entries, &groups, &items, window_list::Look { phase, ..look });
         }
     }
     if let (Some(pf), Some(rect), Some(b)) = (&s.prefs, soft.prefs_rect(), soft.prefs_box((W, H))) {

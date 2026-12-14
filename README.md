@@ -470,8 +470,8 @@ src/
 ├─ render/soft.rs      CPU renderer into an ARGB framebuffer
 ├─ render/chrome.rs    window frame: glass look, rounded corners, title bar, buttons, shadow, hit testing
 ├─ base/palette.rs   the colour tokens (amber accent, six hues) and ANSI resolution
-├─ side.rs      the list of windows (panel or tabs): layout, groups, status icons, drag marks, painting
-├─ dnd.rs       drag and drop in that list: what a drop means and the new order (pure)
+├─ workspace/window_list.rs      the list of windows (panel or tabs): layout, groups, status icons, drag marks, painting
+├─ workspace/dnd.rs       drag and drop in that list: what a drop means and the new order (pure)
 ├─ base/panes.rs     the split layouts (columns, rows, grid) and the sizes of their columns and rows, focus order, the 20 x 5 minimum (pure); a group's windows are the panes
 ├─ render/paint.rs     antialiased shapes composited into the framebuffer (settings panel, prompt chips)
 ├─ chips/bar.rs       the prompt chips: layout, icons, painting over the reserved prompt line (grid's own font); a command's status
@@ -480,7 +480,7 @@ src/
 ├─ chips/history.rs   each prompt's chips as they were, and how long its command ran (the hook's title escapes)
 ├─ base/agent.rs     the AI agents that run in a terminal (`claude`, `codex`, `agy`) by the command that starts them; pure
 ├─ term/caret.rs     a click on the typed line: how many arrows move the shell's cursor to that cell; pure
-├─ restore.rs   the session kept between runs: the file's format, where it lives, who owns it; pure
+├─ workspace/restore.rs   the session kept between runs: the file's format, where it lives, who owns it; pure
 ├─ chips/context.rs   what the chips say: directory, git, Python, Kubernetes, time (read on a thread)
 ├─ tz.rs        the local time's offset: own reader of the zone files (TZif, POSIX rules), as the C library reads them (Linux)
 ├─ settings.rs  the settings panel docked beside the grid (Font, Input and Windows pages)
@@ -489,14 +489,14 @@ src/
 ├─ ui/list.rs      filtered, scrolling list model and its painting (the palette's)
 ├─ commands.rs  what the command palette lists (actions, windows, groups) and what each entry means; pure
 ├─ picker.rs    the command palette's overlay: input row, list, footer (`Ctrl+K`)
-├─ groups.rs    groups of windows: the dialog's form check, names, colours, what a close puts back, templates (pure)
-├─ group_dialog.rs  the group dialog (`Alt+G`), an overlay
-├─ ctxmenu.rs   the context menus of a window, a group and the empty list
+├─ workspace/groups.rs    groups of windows: the dialog's form check, names, colours, what a close puts back, templates (pure)
+├─ workspace/group_dialog.rs  the group dialog (`Alt+G`), an overlay
+├─ workspace/ctxmenu.rs   the context menus of a window, a group and the empty list
 ├─ ui/menu.rs      the context menu
 ├─ ui/toast.rs     the toast (with an *Undo* button)
 ├─ render/icons.rs     the overlays' outline icons, and the agents' marks
 ├─ overlay_demo.rs  the kit's debug screens (`AXON_DEMO_OVERLAY`)
-├─ overview.rs  the overview of windows (`Alt+O`): cards, sections, filter, keyboard and pointer, an overlay
+├─ workspace/overview.rs  the overview of windows (`Alt+O`): cards, sections, filter, keyboard and pointer, an overlay
 ├─ ssh.rs       SSH servers by alias: ssh's options, the form's checks, axon's OpenSSH file and the `Include` (pure but for `Book`)
 ├─ hosts.rs     the panel of SSH servers (`Alt+H`): list, edit, import, export; docked where the settings go
 ├─ config.rs    the settings file: parser, writer, `axon config`, `axon shell-init`

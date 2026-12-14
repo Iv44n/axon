@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::{
-    groups::COLORS,
+    workspace::groups::COLORS,
     base::panes::{Axis, Kind, MAX_TRACKS, Tracks},
 };
 

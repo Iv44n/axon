@@ -6,7 +6,7 @@ use super::{App, groups_ui::Spawn};
 use crate::{
     render::chrome::Hit,
     commands,
-    groups::Group,
+    workspace::groups::Group,
     hosts::{Effect, Hosts},
     base::i18n::{Str, tr},
     ui::menu::Menu,

@@ -4,30 +4,24 @@ mod chips;
 mod cli;
 mod commands;
 mod config;
-mod ctxmenu;
 mod design;
-mod dnd;
 #[cfg(target_os = "linux")]
 mod fallback;
 #[cfg(target_os = "linux")]
 mod gpu;
-mod group_dialog;
-mod groups;
 mod hosts;
 mod os;
 mod overlay_demo;
-mod overview;
 mod picker;
 mod platform;
 mod render;
-mod restore;
 mod settings;
-mod side;
 mod ssh;
 mod term;
 mod ui;
 mod upgrade;
 mod wlapp;
+mod workspace;
 
 fn main() {
     #[cfg(windows)]

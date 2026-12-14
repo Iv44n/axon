@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use super::*;
-use crate::restore::{self, Saved, SavedGroup, SavedWin};
+use crate::workspace::restore::{self, Saved, SavedGroup, SavedWin};
 
 const DELAY: Duration = Duration::from_millis(1500);
 

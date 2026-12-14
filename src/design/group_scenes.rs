@@ -4,12 +4,12 @@ use super::{H, W, Scene, render, scenes};
 use crate::{
     render::chrome, base::geom,
     config::TabsPos,
-    ctxmenu::{self, GroupEntry},
-    group_dialog::{self, Answer, GroupDialog, Init, WinRow, Zone},
-    groups::{FormError, Template, fill},
+    workspace::ctxmenu::{self, GroupEntry},
+    workspace::group_dialog::{self, Answer, GroupDialog, Init, WinRow, Zone},
+    workspace::groups::{FormError, Template, fill},
     base::i18n::{self, Lang, Str, tr},
     ui::overlay::{Geo, Overlay, Stack},
-    side::Part,
+    workspace::window_list::Part,
 };
 
 enum Show {

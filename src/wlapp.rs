@@ -22,7 +22,7 @@ mod windows_overview;
 
 use crate::{
     base::agent, chips::bar, term::caret,
-    side,
+    workspace::window_list,
     chips::history::{self, History, Hook},
     base::i18n::{self, Str, tr},
     base::cell::pack,
@@ -31,12 +31,12 @@ use crate::{
     commands::{self, Cmd},
     config::{self, Chip, Config, FontCfg},
     chips::context::{self, Context, Probe},
-    ctxmenu, dnd, ui::field, group_dialog,
-    groups::{self, Group, GroupItem},
+    workspace::ctxmenu, workspace::dnd, ui::field, workspace::group_dialog,
+    workspace::groups::{self, Group, GroupItem},
     term::input, term::mouse,
     ui::overlay::{self, Click, Geo, Overlay, Ran, Reply, Stack},
     render::paint::Paint,
-    overlay_demo, overview, base::palette, base::panes, picker::Picker, term::session,
+    overlay_demo, workspace::overview, base::palette, base::panes, picker::Picker, term::session,
     hosts::Hosts,
     settings::{self, Effect, Settings},
     term::shell, ssh,
@@ -253,13 +253,13 @@ struct App {
     wake: Arc<Wake>,
     next_win: u64,
     scope_ok: Option<bool>,
-    side_hover: Option<side::Part>,
+    side_hover: Option<window_list::Part>,
     side_dirty: bool,
     side_scratch: Vec<u8>,
-    items: side::Items,
+    items: window_list::Items,
     groups: Vec<Group>,
     groups_made: usize,
-    entries: Vec<side::Entry>,
+    entries: Vec<window_list::Entry>,
     rename: Option<groups_ui::Rename>,
     undo: Option<groups_ui::Undo>,
     menu_for: Option<groups_ui::Target>,
@@ -401,17 +401,17 @@ fn running(p: &Pane) -> bool {
     ALL_RUNNING.load(Ordering::Relaxed) || p.history.busy()
 }
 
-fn pane_status(p: &Pane) -> side::Status {
+fn pane_status(p: &Pane) -> window_list::Status {
     if running(p) {
-        side::Status::Running
+        window_list::Status::Running
     } else if let Some(a) = p.history.agent() {
-        side::Status::Agent(a, p.agent_state)
+        window_list::Status::Agent(a, p.agent_state)
     } else if p.history.remote().is_some() {
-        side::Status::Remote
+        window_list::Status::Remote
     } else if p.history.failed() {
-        side::Status::Failed
+        window_list::Status::Failed
     } else {
-        side::Status::Idle
+        window_list::Status::Idle
     }
 }
 
@@ -447,12 +447,12 @@ fn fit_side(ww: u32, side: u32, prefs_w: u32) -> u32 {
     if side + prefs_w + MIN_GRID <= ww { side } else { 0 }
 }
 
-fn fill_items(items: &mut side::Items, wins: &[Win], cur: usize, top: bool, edit: Editing) {
+fn fill_items(items: &mut window_list::Items, wins: &[Win], cur: usize, top: bool, edit: Editing) {
     items.clear();
     for (i, w) in wins.iter().enumerate() {
         let title = if edit.is_some_and(|(wi, _)| wi == i) { "" } else { win_title(w) };
         let badge = if top && w.panes.len() > 1 { w.panes.len() } else { 0 };
-        items.push_win(title, i == cur, w.unread, badge, side::Status::of(w.panes.iter().map(pane_status)));
+        items.push_win(title, i == cur, w.unread, badge, window_list::Status::of(w.panes.iter().map(pane_status)));
         if w.panes.len() > 1 {
             for (j, p) in w.panes.iter().enumerate() {
                 items.push_pane(i == cur && j == w.focus, pane_status(p), |t| pane_label(t, j, p));
@@ -482,40 +482,40 @@ fn group_items(groups: &[Group], wins: &[Win]) -> Vec<GroupItem> {
 
 type Editing<'a> = Option<(usize, &'a field::Field)>;
 
-fn edit_of(f: &field::Field) -> side::Edit<'_> {
-    side::Edit { text: f.text(), caret: f.caret(), sel: f.selection() }
+fn edit_of(f: &field::Field) -> window_list::Edit<'_> {
+    window_list::Edit { text: f.text(), caret: f.caret(), sel: f.selection() }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn paint_side(soft: &Soft, fb: &mut [u32], items: &side::Items, groups: &[GroupItem], entries: &[side::Entry], right: bool, look: side::Look, edit: Editing, scratch: &mut Vec<u8>) {
+fn paint_side(soft: &Soft, fb: &mut [u32], items: &window_list::Items, groups: &[GroupItem], entries: &[window_list::Entry], right: bool, look: window_list::Look, edit: Editing, scratch: &mut Vec<u8>) {
     let (Some(rect), Some(b)) = (soft.side_rect(), side_box(soft)) else { return };
     soft.clear_rect(fb, rect);
-    side::paint(soft, fb, b, !right, tr(Str::Windows), entries, groups, items, look, scratch);
+    window_list::paint(soft, fb, b, !right, tr(Str::Windows), entries, groups, items, look, scratch);
     if let Some((wi, f)) = edit {
-        side::paint_rename(soft, fb, side::Layout::Side { x0: b.0, y0: b.1, w: b.2, entries }, wi, &edit_of(f), look.hover, scratch);
+        window_list::paint_rename(soft, fb, window_list::Layout::Side { x0: b.0, y0: b.1, w: b.2, entries }, wi, &edit_of(f), look.hover, scratch);
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn paint_tabs(soft: &Soft, fb: &mut [u32], items: &side::Items, groups: &[GroupItem], entries: &[side::Entry], (w, first): (u32, usize), look: side::Look, edit: Editing, scratch: &mut Vec<u8>) {
+fn paint_tabs(soft: &Soft, fb: &mut [u32], items: &window_list::Items, groups: &[GroupItem], entries: &[window_list::Entry], (w, first): (u32, usize), look: window_list::Look, edit: Editing, scratch: &mut Vec<u8>) {
     let (ox, oy) = soft.origin();
     let (x0, x1) = tabs_span(w);
     soft.clear_rect(fb, (ox + x0 as usize, oy, ox + x1 as usize, oy + chrome::TITLE_H));
-    side::paint_top(soft, fb, (x0, x1), first, entries, groups, items, look, scratch);
+    window_list::paint_top(soft, fb, (x0, x1), first, entries, groups, items, look, scratch);
     if let Some((wi, f)) = edit {
-        side::paint_rename(soft, fb, side::Layout::Top { x0, x1, entries, groups, first }, wi, &edit_of(f), look.hover, scratch);
+        window_list::paint_rename(soft, fb, window_list::Layout::Top { x0, x1, entries, groups, first }, wi, &edit_of(f), look.hover, scratch);
     }
 }
 
-fn spin_side(soft: &Soft, fb: &mut [u32], items: &side::Items, groups: &[GroupItem], entries: &[side::Entry], look: side::Look) {
+fn spin_side(soft: &Soft, fb: &mut [u32], items: &window_list::Items, groups: &[GroupItem], entries: &[window_list::Entry], look: window_list::Look) {
     let Some(b) = side_box(soft) else { return };
-    side::paint_spin(soft, fb, side::Layout::Side { x0: b.0, y0: b.1, w: b.2, entries }, b.1 + b.3, entries, groups, items, look);
+    window_list::paint_spin(soft, fb, window_list::Layout::Side { x0: b.0, y0: b.1, w: b.2, entries }, b.1 + b.3, entries, groups, items, look);
 }
 
-fn spin_tabs(soft: &Soft, fb: &mut [u32], items: &side::Items, groups: &[GroupItem], entries: &[side::Entry], (w, first): (u32, usize), look: side::Look) {
+fn spin_tabs(soft: &Soft, fb: &mut [u32], items: &window_list::Items, groups: &[GroupItem], entries: &[window_list::Entry], (w, first): (u32, usize), look: window_list::Look) {
     let (x0, x1) = tabs_span(w);
-    let lay = side::Layout::Top { x0, x1, entries, groups, first };
-    side::paint_spin(soft, fb, lay, 0, entries, groups, items, look);
+    let lay = window_list::Layout::Top { x0, x1, entries, groups, first };
+    window_list::paint_spin(soft, fb, lay, 0, entries, groups, items, look);
 }
 
 fn give_back_to_overlays<'a>(overlays: &Stack, extent: &mut overlay::Extent, soft: &mut Soft, panes: impl Iterator<Item = &'a mut Pane>, geo: Geo) {
@@ -667,7 +667,7 @@ impl App {
             side_hover: None,
             side_dirty: true,
             side_scratch: Vec::new(),
-            items: side::Items::default(),
+            items: window_list::Items::default(),
             groups: Vec::new(),
             groups_made: 0,
             entries: Vec::new(),
@@ -915,7 +915,7 @@ impl App {
         let top = self.cfg.windows.tabs == config::TabsPos::Top;
         let full = self.soft.last_full || self.side_dirty || (self.soft.title_painted && top) || drag.is_some();
         if full || self.spin_due {
-            let look = side::Look { hover: self.side_hover, drag, phase: side::spin_phase(self.spin_t0.elapsed().as_millis()) };
+            let look = window_list::Look { hover: self.side_hover, drag, phase: window_list::spin_phase(self.spin_t0.elapsed().as_millis()) };
             let edit: Editing = self.rename.as_ref().and_then(|r| self.wins.iter().position(|w| w.id == r.win).map(|wi| (wi, &r.field)));
             fill_items(&mut self.items, &self.wins, self.cur, top, edit);
             if !full {
@@ -932,7 +932,7 @@ impl App {
             }
             self.side_dirty = false;
             self.spin_due = false;
-            self.spin_at = spinning.then(|| Instant::now() + Duration::from_millis(side::SPIN_EVERY_MS));
+            self.spin_at = spinning.then(|| Instant::now() + Duration::from_millis(window_list::SPIN_EVERY_MS));
         }
         let mut animating = false;
         if let (Some(p), Some(rect)) = (self.panel.as_mut(), self.soft.prefs_rect()) {
@@ -1102,17 +1102,17 @@ impl App {
         self.cfg.windows.tabs == config::TabsPos::Top
     }
 
-    fn list_layout(&self) -> Option<(side::Layout<'_>, (i32, i32, i32, i32))> {
+    fn list_layout(&self) -> Option<(window_list::Layout<'_>, (i32, i32, i32, i32))> {
         if self.tabs_on_top() {
             let (x0, x1) = tabs_span(self.w);
-            let lay = side::Layout::Top { x0, x1, entries: &self.entries, groups: &self.gitems, first: self.strip_first };
+            let lay = window_list::Layout::Top { x0, x1, entries: &self.entries, groups: &self.gitems, first: self.strip_first };
             return Some((lay, (x0, 0, x1 - x0, chrome::TITLE_H as i32 - 1)));
         }
         let (bx, by, bw, bh) = self.side_box()?;
-        Some((side::Layout::Side { x0: bx, y0: by, w: bw, entries: &self.entries }, (bx, by, bw, bh)))
+        Some((window_list::Layout::Side { x0: bx, y0: by, w: bw, entries: &self.entries }, (bx, by, bw, bh)))
     }
 
-    fn side_part_at(&self, x: f32, y: f32) -> Option<side::Part> {
+    fn side_part_at(&self, x: f32, y: f32) -> Option<window_list::Part> {
         let (lay, (bx, by, bw, bh)) = self.list_layout()?;
         if x < bx as f32 || x >= (bx + bw) as f32 || y < by as f32 || y >= (by + bh) as f32 {
             return None;
@@ -1417,7 +1417,7 @@ impl App {
         let of: Vec<Option<usize>> = self.wins.iter().map(|w| w.group).collect();
         let folded: Vec<bool> = self.groups.iter().map(|g| g.collapsed).collect();
         let panes: Vec<usize> = self.wins.iter().map(|w| w.panes.len()).collect();
-        self.entries = if self.tabs_on_top() { side::top_entries(&of, &folded, self.cur) } else { side::entries(&of, &folded, &panes, Some(self.cur)) };
+        self.entries = if self.tabs_on_top() { window_list::top_entries(&of, &folded, self.cur) } else { window_list::entries(&of, &folded, &panes, Some(self.cur)) };
         self.refresh_groups();
         self.reveal_active();
         self.side_hover = None;
@@ -1427,9 +1427,9 @@ impl App {
 
     fn reveal_active(&mut self) {
         let cur = self.cur;
-        let Some(k) = self.entries.iter().position(|e| matches!(e, side::Entry::Row { win, .. } if *win == cur)) else { return };
+        let Some(k) = self.entries.iter().position(|e| matches!(e, window_list::Entry::Row { win, .. } if *win == cur)) else { return };
         let first = match self.list_layout() {
-            Some((lay @ side::Layout::Top { .. }, _)) => lay.reveal(k),
+            Some((lay @ window_list::Layout::Top { .. }, _)) => lay.reveal(k),
             _ => return,
         };
         if first != self.strip_first {
@@ -1442,7 +1442,7 @@ impl App {
     fn scroll_tabs(&mut self, pixels: f32, clicks: i32) -> bool {
         let (x, y) = self.mouse;
         let over = match self.list_layout() {
-            Some((side::Layout::Top { .. }, (bx, by, bw, bh))) => x >= bx as f32 && x < (bx + bw) as f32 && y >= by as f32 && y < (by + bh) as f32,
+            Some((window_list::Layout::Top { .. }, (bx, by, bw, bh))) => x >= bx as f32 && x < (bx + bw) as f32 && y >= by as f32 && y < (by + bh) as f32,
             _ => false,
         };
         if !over {
@@ -1463,7 +1463,7 @@ impl App {
 
     fn refresh_groups(&mut self) {
         self.gitems = group_items(&self.groups, &self.wins);
-        side::measure(&mut self.gitems, &self.soft);
+        window_list::measure(&mut self.gitems, &self.soft);
     }
 
     fn prune_groups(&mut self) {
@@ -2666,15 +2666,15 @@ impl App {
             Hit::Edge(edges) => self.plat.begin_resize(edges),
             Hit::Prefs => {}
             Hit::Side => match self.side_hover {
-                Some(part @ (side::Part::Row(_) | side::Part::Head(_))) => self.dnd_press(part, time),
-                Some(side::Part::Close(i)) => self.close_wins(&[self.wins[i].id], None),
-                Some(side::Part::New) => self.new_win(),
-                Some(side::Part::NewGroup) => self.group_dialog_here(),
-                Some(side::Part::Pane(wi, pi)) => {
+                Some(part @ (window_list::Part::Row(_) | window_list::Part::Head(_))) => self.dnd_press(part, time),
+                Some(window_list::Part::Close(i)) => self.close_wins(&[self.wins[i].id], None),
+                Some(window_list::Part::New) => self.new_win(),
+                Some(window_list::Part::NewGroup) => self.group_dialog_here(),
+                Some(window_list::Part::Pane(wi, pi)) => {
                     self.go_to(wi);
                     self.set_focus(pi);
                 }
-                Some(side::Part::ClosePane(wi, pi)) => self.close_pane_asked(wi, pi),
+                Some(window_list::Part::ClosePane(wi, pi)) => self.close_pane_asked(wi, pi),
                 None => {}
             },
             Hit::Client => {
@@ -2778,10 +2778,10 @@ impl App {
 }
 
 impl App {
-    fn dnd_press(&mut self, part: side::Part, time: u32) {
+    fn dnd_press(&mut self, part: window_list::Part, time: u32) {
         let grab = match part {
-            side::Part::Row(w) => dnd::Grab::Win(w),
-            side::Part::Head(g) => dnd::Grab::Group(g),
+            window_list::Part::Row(w) => dnd::Grab::Win(w),
+            window_list::Part::Head(g) => dnd::Grab::Group(g),
             _ => return,
         };
         let Some(r) = self.list_layout().and_then(|(lay, _)| lay.grab_box(grab)) else { return };
@@ -2852,7 +2852,7 @@ impl App {
         }
     }
 
-    fn dnd_view(&self) -> Option<side::Dragging> {
+    fn dnd_view(&self) -> Option<window_list::Dragging> {
         let d = self.dnd.as_ref().filter(|d| d.live)?;
         let (lay, region) = self.list_layout()?;
         let region = if self.tabs_on_top() {
@@ -2861,7 +2861,7 @@ impl App {
         } else {
             region
         };
-        Some(side::Dragging { grab: d.grab, target: d.target, at: side::ghost_at(region, d.size, d.at, d.off) })
+        Some(window_list::Dragging { grab: d.grab, target: d.target, at: window_list::ghost_at(region, d.size, d.at, d.off) })
     }
 
     fn drop_on(&mut self, grab: dnd::Grab, to: dnd::Target) {
