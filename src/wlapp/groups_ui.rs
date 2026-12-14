@@ -3,11 +3,11 @@ use std::time::Instant;
 use super::*;
 use crate::{
     ctxmenu::{self, Cmd, GroupEntry},
-    field::{Edit, Field},
+    ui::field::{Edit, Field},
     group_dialog::{self, GroupDialog, Init, Submit, WinRow},
     groups::{self, fill},
-    overlay::Clicks,
-    toast,
+    ui::overlay::Clicks,
+    ui::toast,
 };
 
 pub const CMD_UNDO: u32 = 0x4752_0001;

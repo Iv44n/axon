@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use crate::{
     base::geom::{Rect, ease, inside},
-    overlay::{Click, Cx, Ink, PX_MENU, POP, SHADOW_POP, accent, card, fg},
+    ui::overlay::{Click, Cx, Ink, PX_MENU, POP, SHADOW_POP, accent, card, fg},
     render::paint::Paint,
 };
 
@@ -137,7 +137,7 @@ impl Toast {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::overlay::{Geo, Text};
+    use crate::ui::overlay::{Geo, Text};
 
     const G: Geo = Geo { w: 900, h: 620, square: false };
 

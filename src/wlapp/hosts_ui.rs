@@ -9,7 +9,7 @@ use crate::{
     groups::Group,
     hosts::{Effect, Hosts},
     base::i18n::{Str, tr},
-    menu::Menu,
+    ui::menu::Menu,
     base::panes,
     ssh::{self, Book, Dest, Form},
     term::view,

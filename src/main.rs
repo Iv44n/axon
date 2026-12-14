@@ -10,17 +10,13 @@ mod design;
 mod dnd;
 #[cfg(target_os = "linux")]
 mod fallback;
-mod field;
 #[cfg(target_os = "linux")]
 mod gpu;
 mod group_dialog;
 mod groups;
 mod history;
 mod hosts;
-mod list;
-mod menu;
 mod os;
-mod overlay;
 mod overlay_demo;
 mod overview;
 mod picker;
@@ -31,7 +27,7 @@ mod settings;
 mod side;
 mod ssh;
 mod term;
-mod toast;
+mod ui;
 mod upgrade;
 mod wlapp;
 

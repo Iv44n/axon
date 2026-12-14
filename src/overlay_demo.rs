@@ -1,14 +1,14 @@
 use std::time::Instant;
 
 use crate::{
-    field::{self, Edit, Field, H_BOX, H_ROW, H_SEARCH, Look},
+    ui::field::{self, Edit, Field, H_BOX, H_ROW, H_SEARCH, Look},
     base::i18n::{Str, tr},
     render::icons::Icon,
     term::input::sym,
-    list::{Entry, List, Mark},
-    menu::{self, Menu},
+    ui::list::{Entry, List, Mark},
+    ui::menu::{self, Menu},
     base::geom::{Rect, inside},
-    overlay::{BTN_H, Click, Clicks, Cx, Cursor, Geo, Ink, Modal, Out, Overlay, PX_HINT, PX_TITLE, Stack, button, button_width, dim, fg},
+    ui::overlay::{BTN_H, Click, Clicks, Cx, Cursor, Geo, Ink, Modal, Out, Overlay, PX_HINT, PX_TITLE, Stack, button, button_width, dim, fg},
     render::paint::{Paint, WHITE},
     picker::Picker,
     platform::Key,
@@ -77,7 +77,7 @@ impl Dialog {
 
     #[cfg(test)]
     pub fn shown(mut self) -> Dialog {
-        self.modal.fade = crate::overlay::Fade::full();
+        self.modal.fade = crate::ui::overlay::Fade::full();
         self
     }
 
@@ -261,7 +261,7 @@ pub fn picker() -> Picker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{overlay::Text, platform::Mods};
+    use crate::{ui::overlay::Text, platform::Mods};
 
     const G: Geo = Geo { w: 900, h: 620, square: false };
 

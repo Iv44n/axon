@@ -1,6 +1,6 @@
 use crate::{
     base::i18n::{Str, tr},
-    menu::{self, Menu},
+    ui::menu::{self, Menu},
 };
 
 pub const TAG: u32 = 0x4d45_4e55;
@@ -119,7 +119,7 @@ pub fn strip_menu(at: (i32, i32), overview: bool) -> Menu {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::overlay::Geo;
+    use crate::ui::overlay::Geo;
 
     fn groups() -> Vec<GroupEntry> {
         vec![GroupEntry { id: 7, name: "arcton".into(), color: 1 }, GroupEntry { id: 9, name: "docs".into(), color: 3 }]
@@ -173,7 +173,7 @@ mod tests {
 
     #[test]
     fn what_cannot_be_chosen_is_not_found_and_enter_runs_what_is_selected() {
-        use crate::{term::input::sym, overlay::{Cx, Out, Overlay, Text}, platform::Key};
+        use crate::{term::input::sym, ui::overlay::{Cx, Out, Overlay, Text}, platform::Key};
         let t = Text::load();
         let g = Geo { w: 900, h: 620, square: false };
         let cx = Cx { g, text: &t };

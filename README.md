@@ -484,16 +484,16 @@ src/
 ├─ context.rs   what the chips say: directory, git, Python, Kubernetes, time (read on a thread)
 ├─ tz.rs        the local time's offset: own reader of the zone files (TZif, POSIX rules), as the C library reads them (Linux)
 ├─ settings.rs  the settings panel docked beside the grid (Font, Input and Windows pages)
-├─ overlay.rs   the overlay kit: the `Overlay` trait, the stack that takes keys and pointer, the modal frame, text
-├─ field.rs     a line of text being edited (caret, selection, paste) and its painting
-├─ list.rs      filtered, scrolling list model and its painting (the palette's)
+├─ ui/overlay.rs   the overlay kit: the `Overlay` trait, the stack that takes keys and pointer, the modal frame, text
+├─ ui/field.rs     a line of text being edited (caret, selection, paste) and its painting
+├─ ui/list.rs      filtered, scrolling list model and its painting (the palette's)
 ├─ commands.rs  what the command palette lists (actions, windows, groups) and what each entry means; pure
 ├─ picker.rs    the command palette's overlay: input row, list, footer (`Ctrl+K`)
 ├─ groups.rs    groups of windows: the dialog's form check, names, colours, what a close puts back, templates (pure)
 ├─ group_dialog.rs  the group dialog (`Alt+G`), an overlay
 ├─ ctxmenu.rs   the context menus of a window, a group and the empty list
-├─ menu.rs      the context menu
-├─ toast.rs     the toast (with an *Undo* button)
+├─ ui/menu.rs      the context menu
+├─ ui/toast.rs     the toast (with an *Undo* button)
 ├─ render/icons.rs     the overlays' outline icons, and the agents' marks
 ├─ overlay_demo.rs  the kit's debug screens (`AXON_DEMO_OVERLAY`)
 ├─ overview.rs  the overview of windows (`Alt+O`): cards, sections, filter, keyboard and pointer, an overlay

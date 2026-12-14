@@ -4,7 +4,7 @@ use crate::{
     render::icons::{self, Icon},
     term::input::sym,
     base::geom::{Rect, inside},
-    overlay::{Cap, Click, Cx, Cursor, Fade, Geo, Ink, Out, Overlay, POP, PX_HEAD, PX_MENU, SHADOW_POP, Text, accent, card, faint, fg, kbd, kbd_width},
+    ui::overlay::{Cap, Click, Cx, Cursor, Fade, Geo, Ink, Out, Overlay, POP, PX_HEAD, PX_MENU, SHADOW_POP, Text, accent, card, faint, fg, kbd, kbd_width},
     render::paint::{Paint, WHITE},
     base::palette::group_color,
     platform::Key,
@@ -310,7 +310,7 @@ fn paint_item(p: &mut Paint, t: &Text, m: &Menu, i: usize, (x, y, w, h): Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::overlay::Text;
+    use crate::ui::overlay::Text;
     use crate::platform::Mods;
 
     const G: Geo = Geo { w: 900, h: 620, square: false };

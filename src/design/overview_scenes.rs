@@ -7,7 +7,7 @@ use crate::{
     config::FontCfg,
     base::i18n::{self, Lang},
     base::geom::{self, Rect},
-    overlay::{Geo, Grid, Stack},
+    ui::overlay::{Geo, Grid, Stack},
     overview::{self, Card, Group, Overview},
     render::paint::Paint,
     side::Status,

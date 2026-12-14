@@ -2,13 +2,13 @@ use std::{any::Any, borrow::Cow, cell::RefCell, fmt::Write, time::Instant};
 
 use crate::{
     render::chrome::{self, rounded_rect},
-    field::{self, Edit, Field, H_SEARCH, Look},
+    ui::field::{self, Edit, Field, H_SEARCH, Look},
     base::i18n::{Str, tr},
     render::icons::{self, Icon},
     term::input::sym,
-    list::clipped,
+    ui::list::clipped,
     base::geom::{Rect, inside},
-    overlay::{self, Cap, Click, Clicks, Cx, Cursor, Fade, Geo, Grid, Ink, Out, Overlay, PX, PX_HINT, PX_KBD, PX_SMALL, PX_TITLE, Text, accent, dim, faint, fg, fill, kbd, kbd_width},
+    ui::overlay::{self, Cap, Click, Clicks, Cx, Cursor, Fade, Geo, Grid, Ink, Out, Overlay, PX, PX_HINT, PX_KBD, PX_SMALL, PX_TITLE, Text, accent, dim, faint, fg, fill, kbd, kbd_width},
     render::paint::{Paint, WHITE},
     base::palette::{self, group_color},
     side::Status,
@@ -1103,7 +1103,7 @@ fn paint_tile(p: &mut Paint, t: &Text, r: Rect, lit: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{overlay::NoGrid, platform::Mods};
+    use crate::{ui::overlay::NoGrid, platform::Mods};
 
     const G: Geo = Geo { w: 900, h: 620, square: false };
     const AREA: Rect = (220, 42, 680, 550);

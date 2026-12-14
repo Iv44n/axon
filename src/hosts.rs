@@ -2,13 +2,13 @@ use std::{borrow::Cow, cell::RefCell, time::Instant};
 
 use crate::{
     config::FontCfg,
-    field::{self, Edit, Field, H_BOX, Look},
+    ui::field::{self, Edit, Field, H_BOX, Look},
     render::font::Fonts,
     base::geom::{Rect, point_in},
     base::i18n::{Str, tr},
     render::icons::{self, Icon},
     term::input::sym,
-    overlay::{Cap, Fade, Ink, PX, PX_HINT, PX_SMALL, PX_TITLE, Text, accent, dim, faint, fg, kbd},
+    ui::overlay::{Cap, Fade, Ink, PX, PX_HINT, PX_SMALL, PX_TITLE, Text, accent, dim, faint, fg, kbd},
     render::paint::{Paint, WHITE},
     base::palette,
     platform::Key,

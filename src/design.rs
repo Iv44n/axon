@@ -717,7 +717,7 @@ fn the_docked_panel_survives_the_grid_repainting_beside_it() {
 fn a_toast_fading_over_the_window_repaints_only_its_box_like_a_full_frame() {
     use std::time::{Duration, Instant};
 
-    use crate::overlay::{Extent, Geo, Stack};
+    use crate::ui::overlay::{Extent, Geo, Stack};
 
     let g = Geo { w: W as i32, h: H as i32, square: false };
     let (ml, mt, mb) = geom::margins(false);

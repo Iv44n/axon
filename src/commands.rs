@@ -3,7 +3,7 @@ use crate::{
     groups::GroupItem,
     base::i18n::{Str, tr},
     render::icons::Icon,
-    list::{Entry, List, Mark},
+    ui::list::{Entry, List, Mark},
 };
 
 pub const TAG: u32 = 0x434d_444b;

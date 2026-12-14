@@ -1,13 +1,13 @@
 use std::time::Instant;
 
 use crate::{
-    field::{self, Edit, Field, H_ROW, Look},
+    ui::field::{self, Edit, Field, H_ROW, Look},
     base::i18n::{Str, tr},
     render::icons::Icon,
     term::input::sym,
-    list::{self, FOOT_H, Hint, List, Nav},
+    ui::list::{self, FOOT_H, Hint, List, Nav},
     base::geom::{Rect, inside},
-    overlay::{Cap, Click, Clicks, Cx, Cursor, Geo, Modal, Out, Overlay},
+    ui::overlay::{Cap, Click, Clicks, Cx, Cursor, Geo, Modal, Out, Overlay},
     render::paint::Paint,
     platform::Key,
 };
@@ -33,7 +33,7 @@ impl Picker {
 
     #[cfg(test)]
     pub fn state(mut self, query: &str, sel: usize) -> Picker {
-        self.modal.fade = crate::overlay::Fade::full();
+        self.modal.fade = crate::ui::overlay::Fade::full();
         self.field.set(query);
         self.list.filter(query);
         self.list.view = PICKER_MAX_H - 2 - H_ROW - FOOT_H;
@@ -179,7 +179,7 @@ impl Overlay for Picker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{commands, overlay::Text, overlay_demo, platform::Mods};
+    use crate::{commands, ui::overlay::Text, overlay_demo, platform::Mods};
 
     const G: Geo = Geo { w: 900, h: 620, square: false };
 

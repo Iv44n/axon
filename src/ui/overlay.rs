@@ -8,7 +8,7 @@ use crate::{
     render::icons::{self, Icon},
     render::paint::{BLACK, Paint, WHITE},
     base::palette,
-    toast::Toast,
+    ui::toast::Toast,
     platform::Key,
 };
 

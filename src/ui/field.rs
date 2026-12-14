@@ -2,7 +2,7 @@ use crate::{
     render::icons::{self, Icon},
     term::input::sym,
     base::geom::Rect,
-    overlay::{Ink, PX, PX_INPUT, Text, accent, dim, faint, fg, ring},
+    ui::overlay::{Ink, PX, PX_INPUT, Text, accent, dim, faint, fg, ring},
     render::paint::{Paint, WHITE},
     platform::Key,
 };

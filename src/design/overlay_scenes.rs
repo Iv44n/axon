@@ -5,7 +5,7 @@ use crate::{
     render::chrome, commands, base::geom,
     base::i18n::{self, Lang, Str, tr},
     term::input::sym,
-    overlay::{Geo, Overlay, Stack},
+    ui::overlay::{Geo, Overlay, Stack},
     overlay_demo::{self, Dialog, Shape, picker, window_menu},
     picker::Picker,
     platform::{Key, Mods},

@@ -6,7 +6,7 @@ use crate::{
     render::paint::{Paint, WHITE, seg},
     base::geom::{Rect, inside},
     groups::GroupItem,
-    overlay::dec,
+    ui::overlay::dec,
     base::palette::{self, group_color},
     render::soft::Soft,
 };

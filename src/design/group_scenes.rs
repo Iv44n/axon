@@ -8,7 +8,7 @@ use crate::{
     group_dialog::{self, Answer, GroupDialog, Init, WinRow, Zone},
     groups::{FormError, Template, fill},
     base::i18n::{self, Lang, Str, tr},
-    overlay::{Geo, Overlay, Stack},
+    ui::overlay::{Geo, Overlay, Stack},
     side::Part,
 };
 

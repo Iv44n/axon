@@ -1,13 +1,13 @@
 use std::{cell::RefCell, rc::Rc, time::Instant};
 
 use crate::{
-    field::{self, Edit, Field, H_BOX, Look},
+    ui::field::{self, Edit, Field, H_BOX, Look},
     groups::{self, FormError, Template, fill},
     base::i18n::{Str, tr},
     term::input::sym,
-    list::clipped,
+    ui::list::clipped,
     base::geom::{Rect, inside},
-    overlay::{BTN_H, CARD, Click, Clicks, Cx, Cursor, Geo, Ink, Modal, Out, Overlay, PX, PX_HINT, PX_SMALL, PX_TITLE, Text, accent, button, button_width, dim, fg},
+    ui::overlay::{BTN_H, CARD, Click, Clicks, Cx, Cursor, Geo, Ink, Modal, Out, Overlay, PX, PX_HINT, PX_SMALL, PX_TITLE, Text, accent, button, button_width, dim, fg},
     render::paint::{BLACK, Paint, WHITE, seg},
     base::palette::group_color,
     platform::Key,
@@ -418,7 +418,7 @@ impl GroupDialog {
 
     #[cfg(test)]
     pub fn shown(mut self) -> GroupDialog {
-        self.modal.fade = crate::overlay::Fade::full();
+        self.modal.fade = crate::ui::overlay::Fade::full();
         self
     }
 
@@ -479,9 +479,9 @@ pub fn wrap2(s: &str, max: i32, width: &dyn Fn(&str) -> i32) -> [String; 2] {
         }
     }
     if first.is_empty() {
-        return [crate::overlay::fit(s, max, width).into_owned(), String::new()];
+        return [crate::ui::overlay::fit(s, max, width).into_owned(), String::new()];
     }
-    [first, crate::overlay::fit(rest, max, width).into_owned()]
+    [first, crate::ui::overlay::fit(rest, max, width).into_owned()]
 }
 
 impl Overlay for GroupDialog {
