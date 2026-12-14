@@ -489,14 +489,16 @@ src/                 one folder per layer; a layer imports only the ones above i
 │  ├─ mouse.rs       mouse reports for programs (xterm 1000/1002/1003, SGR, UTF-8, classic; pure)
 │  └─ caret.rs       a click on the typed line: how many arrows move the shell's cursor there; pure
 ├─ render/           the CPU renderer, the one layer that names `fontdue`
-│  ├─ soft.rs        the renderer into an ARGB framebuffer: panes, docks, interface text
+│  ├─ soft.rs        the renderer into an ARGB framebuffer; `soft/`: the panes' slots, the docks, the interface
+│  │                 text and status bar, the pixel arithmetic
 │  ├─ chrome.rs      window frame: glass look, rounded corners, title bar, buttons, shadow, hit testing
 │  ├─ font.rs        fonts, glyph table, special tiles, the UI font
 │  ├─ cmap.rs        a font's character map narrowed to what the interface draws (~900 glyphs, not ~2 900)
 │  ├─ paint.rs       antialiased shapes composited into the framebuffer
 │  └─ icons.rs       the outline icons, the prompt chips' icons and the agents' marks
 ├─ ui/               the overlay kit
-│  ├─ overlay.rs     the `Overlay` trait, the stack that takes keys and pointer, the modal frame, text
+│  ├─ overlay.rs     the `Overlay` trait and its types; `overlay/`: the stack that takes keys and pointer, the text,
+│  │                 the modal frame and fade, key caps and buttons
 │  ├─ field.rs       a line of text being edited (caret, selection, paste) and its painting
 │  ├─ list.rs        filtered, scrolling list model and its painting
 │  ├─ menu.rs        the context menu
@@ -506,21 +508,27 @@ src/                 one folder per layer; a layer imports only the ones above i
 │  ├─ context.rs     what the chips say: directory, git, Python, Kubernetes, time (read on a thread)
 │  └─ history.rs     each prompt's chips as they were, how long its command ran, what runs now
 ├─ workspace/        windows and groups
-│  ├─ window_list.rs the list of windows (panel or tabs): layout, groups, status icons, drag marks, painting
+│  ├─ window_list.rs the list of windows (panel or tabs); `window_list/`: the text pool, the layout, the painting
 │  ├─ dnd.rs         drag and drop in that list: what a drop means and the new order (pure)
 │  ├─ groups.rs      groups: the dialog's form check, names, colours, what a close puts back, templates (pure)
 │  ├─ group_dialog.rs the group dialog (`Alt+G`), an overlay
 │  ├─ ctxmenu.rs     the context menus of a window, a group and the empty list
-│  ├─ overview.rs    the overview of windows (`Alt+O`): cards, sections, filter, keyboard and pointer
+│  ├─ overview.rs    the overview of windows (`Alt+O`); `overview/`: geometry, the overlay (`screen.rs`), painting
 │  └─ restore.rs     the session kept between runs: the file's format, where it lives, who owns it
 ├─ commands/         the command palette (`Ctrl+K`)
 │  ├─ catalog.rs     what it lists (actions, windows, groups, servers) and what each entry means; pure
 │  └─ picker.rs      its overlay: input row, list, footer
 ├─ settings.rs       the settings panel docked beside the grid (Font, Input and Windows pages)
+│  └─ …              `rows.rs`, `layout.rs`, `input.rs`, `draw.rs`: the rows' data, geometry, keys and pointer, painting
 ├─ hosts/            SSH servers by alias
 │  ├─ ssh.rs         ssh's options, the form's checks, axon's OpenSSH file and the `Include` (pure but for `Book`)
-│  └─ panel.rs       the panel (`Alt+H`): list, edit, import, export; docked where the settings go
-├─ app.rs            the app on `platform` + `render`, on both systems: windows, keyboard, pointer, clipboard, one wait loop
+│  └─ panel.rs       the panel (`Alt+H`), docked where the settings go; `panel/`: layout, list, edit, import and
+│                    export (`transfer.rs`), keys and pointer, painting
+├─ app.rs            the app on `platform` + `render`, on both systems: windows, panes, the wait loop, the terminals' events
+│  ├─ events.rs      each platform event to keys, pointer or the window
+│  ├─ keys.rs, pointer.rs, draw.rs, overlays.rs   keyboard, pointer and selection, the frame, the overlays and the palette
+│  ├─ panes_ui.rs, list_ui.rs, dnd_ui.rs   the split, the window list and tabs, drag and drop
+│  ├─ settings_ui.rs, chips_ui.rs   the settings panel's side, the prompt chips' context
 │  ├─ groups_ui.rs   windows, groups, menus, rename and undo: what owns the shells
 │  ├─ hosts_ui.rs    the panel of servers, the app's side: connect, save, import, export; what the hook says of an ssh
 │  ├─ keep.rs        the session between runs: the snapshot, when it is written, opening it again

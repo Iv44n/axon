@@ -47,6 +47,16 @@ app, deleted at stage E), not under `platform/`.
 ## Phase 4: split the large files
 `app` (from `wlapp.rs`), `settings`, `window_list` (from `side.rs`), `overview`, `hosts` panel, `overlay`, `soft`,
 `design`, `group_dialog`, `wayland` (from `wl.rs`), `win32` (from `win.rs`): blocks moved verbatim.
+- [x] 2026-12-14: `app` (14 children: `events`, `keys`, `pointer`, `draw`, `overlays`, `panes_ui`, `list_ui`,
+  `dnd_ui`, `settings_ui`, `chips_ui` besides the five it had; `_ui` where the name is a module `app.rs` imports),
+  `settings` (`rows`, `layout`, `input`, `draw`, `tests`), `window_list` (`items`, `layout`, `paint`, `tests`),
+  `overview` (`geometry`, `screen`, `paint`, `tests`: `overlay` is the kit's name), the hosts `panel` (`layout`, `list`,
+  `edit`, `transfer`, `input`, `paint`, `tests`), `overlay` (`text`, `stack`, `modal`, `controls`, `tests`), `soft`
+  (`slot`, `dock`, `text`, `pixel`, `tests`), `design` (`png`, `repaint`), and the tests of `group_dialog`, `panes`,
+  `list` and `field`. Blocks moved as they were; a moved item is `pub(super)`, what a module offers is re-exported
+  (`pub use child::*`); each commit audited line by line (only moves, the visibility and the `mod`/`use` lines).
+- Not split: `platform/wayland.rs` (945 lines of code) and `platform/win32.rs` (904) fell under the 1,000 of the doc
+  when phase 1 took the Win32 queries out, and splitting them would add files to ADR 0049's list of `unsafe` places.
 
 ## Phase 5: hold the rules
 `debug/layers.rs` and `debug/no_comments.rs`; clippy to zero and on CI; structs for the 17 `too_many_arguments`;
