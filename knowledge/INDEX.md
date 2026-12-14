@@ -14,6 +14,7 @@ Summary: native terminal in Rust, no WebView: own Wayland client (Linux) or own 
 - [risks/](risks/INDEX.md) — known limits of the stack and their mitigation.
 - [performance/](performance/INDEX.md) — comparison protocol and measurement log.
 - [architecture/](architecture/INDEX.md) — final stack; module details live in the skill.
+- [code/](code/INDEX.md) — what the code's comments said before ADR 0050 removed them: module notes by layer.
 
 ## Writing
 Before creating, moving or changing nodes: [MAINTENANCE.md](MAINTENANCE.md).
