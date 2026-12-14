@@ -3,14 +3,14 @@ use alacritty_terminal::{Term, event::EventListener, grid::Dimensions};
 use crate::{
     base::cell::{Cell, Glyphs, pack},
     base::i18n::{Str, tr},
-    icons,
+    render::icons,
     base::palette,
     base::rgb::Rgb,
     config::Chip,
     context::Context,
     history::{self, History, Run},
-    paint::Paint,
-    soft::{Soft, Target},
+    render::paint::Paint,
+    render::soft::{Soft, Target},
     term::view::{self, View},
 };
 

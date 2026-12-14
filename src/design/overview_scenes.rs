@@ -3,15 +3,15 @@ use std::time::{Duration, Instant};
 use super::{H, OPACITY, PX, Scene, W, render, scenes};
 use crate::{
     base::agent::{Agent, State},
-    chrome::{self, Ui},
+    render::chrome::{self, Ui},
     config::FontCfg,
     base::i18n::{self, Lang},
     base::geom::{self, Rect},
     overlay::{Geo, Grid, Stack},
     overview::{self, Card, Group, Overview},
-    paint::Paint,
+    render::paint::Paint,
     side::Status,
-    soft::Soft,
+    render::soft::Soft,
 };
 
 #[derive(Clone, Copy)]
@@ -38,7 +38,7 @@ impl Around {
         match self {
             Around::Panel => (220, top, W as i32 - 220, H as i32 - top - status),
             Around::Plain => (0, top, W as i32, H as i32 - top - status),
-            Around::Docked => (220, top, W as i32 - 220 - crate::soft::Dock::panel_width(W) as i32, H as i32 - top - status),
+            Around::Docked => (220, top, W as i32 - 220 - crate::render::soft::Dock::panel_width(W) as i32, H as i32 - top - status),
         }
     }
 }

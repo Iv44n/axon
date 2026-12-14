@@ -1,16 +1,16 @@
 use std::{path::PathBuf, rc::Rc};
 
 use crate::{
-    chrome,
+    render::chrome,
     config::{self, Chip, CursorKind, FontCfg, InputCfg, TabsPos, WindowsCfg},
-    font::{self, Fonts, UiFont},
+    render::font::{self, Fonts, UiFont},
     base::geom::{Rect, ease, mix, mix3, point_in},
     base::i18n::{self, Str, tr},
     term::input::sym,
-    paint::{BLACK, Paint, WHITE, seg},
+    render::paint::{BLACK, Paint, WHITE, seg},
     base::palette,
     platform::Key,
-    soft::Dock,
+    render::soft::Dock,
 };
 
 const CLOSE: i32 = 28;

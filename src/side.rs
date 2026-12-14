@@ -1,14 +1,14 @@
 use crate::{
     base::agent::{Agent, State},
-    chrome::TITLE_H,
-    icons::{self, Icon},
+    render::chrome::TITLE_H,
+    render::icons::{self, Icon},
     dnd::{Grab, Target},
-    paint::{Paint, WHITE, seg},
+    render::paint::{Paint, WHITE, seg},
     base::geom::{Rect, inside},
     groups::GroupItem,
     overlay::dec,
     base::palette::{self, group_color},
-    soft::Soft,
+    render::soft::Soft,
 };
 
 pub const HEAD_H: i32 = 38;
@@ -759,7 +759,7 @@ fn row_shapes(p: &mut Paint, b: Rect, it: &Item, k: Ink) {
     if bg > 0.0 {
         if let Grouping::Bar(_) = group {
             let (fx, fy, fw, fh) = ((x - 8) as f32, y as f32, (rw + 8) as f32, rh as f32);
-            p.shape(x, y, x + rw, y + rh, bg_c, bg, &|px, py| (0.5 - crate::chrome::rounded_rect(px - fx, py - fy, fw, fh, 8.0)).clamp(0.0, 1.0));
+            p.shape(x, y, x + rw, y + rh, bg_c, bg, &|px, py| (0.5 - crate::render::chrome::rounded_rect(px - fx, py - fy, fw, fh, 8.0)).clamp(0.0, 1.0));
         } else {
             p.rrect(x, y, rw, rh, 8.0, bg_c, bg);
         }
@@ -899,7 +899,7 @@ fn head_text(soft: &Soft, fb: &mut [u32], b: Rect, g: &GroupItem, over: bool, fa
     let room = (w - 6 - 7 - 6 - 8 - count_w - 22).max(0);
     let cy = y + h / 2;
     let fg = if over { palette::FG } else { palette::DIM };
-    soft.ui_cut_text(fb, x + 6 + 7 + 6, cy, &g.name, room, GROUP_PX, fg, fade, crate::font::MEDIUM, scratch);
+    soft.ui_cut_text(fb, x + 6 + 7 + 6, cy, &g.name, room, GROUP_PX, fg, fade, crate::render::font::MEDIUM, scratch);
     soft.ui_text(fb, x + w - 22 - count_w, cy, count, COUNT_PX, palette::FAINT, fade, 400, scratch);
 }
 
@@ -911,7 +911,7 @@ fn chip_text(soft: &Soft, fb: &mut [u32], b: Rect, g: &GroupItem, over: bool, fa
     let cy = y + h / 2;
     let nx = x + CHIP_PAD + CHIP_DOT + CHIP_GAP;
     let fg = if over { palette::FG } else { palette::DIM };
-    let name_w = soft.ui_cut_text(fb, nx, cy, &g.name, g.label_w - count_w, TITLE_PX, fg, fade, crate::font::MEDIUM, scratch);
+    let name_w = soft.ui_cut_text(fb, nx, cy, &g.name, g.label_w - count_w, TITLE_PX, fg, fade, crate::render::font::MEDIUM, scratch);
     soft.ui_text(fb, nx + name_w + CHIP_GAP, cy, count, COUNT_PX, palette::FAINT, fade, 400, scratch);
 }
 
@@ -957,7 +957,7 @@ fn paint_mark(p: &mut Paint, m: Mark, groups: &[GroupItem], r: f32) {
             let (fx, fy, fw, fh) = (x as f32, y as f32, w as f32, h as f32);
             let t = MARK as f32;
             p.shape(x - MARK - 1, y - MARK - 1, x + w + MARK + 1, y + h + MARK + 1, c, 1.0, &|px, py| {
-                let d = crate::chrome::rounded_rect(px - fx, py - fy, fw, fh, r);
+                let d = crate::render::chrome::rounded_rect(px - fx, py - fy, fw, fh, r);
                 (d + 0.5).clamp(0.0, 1.0) * (t + 0.5 - d).clamp(0.0, 1.0)
             });
         }

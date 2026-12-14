@@ -4,7 +4,7 @@ use alacritty_terminal::event::Notify;
 
 use super::{App, groups_ui::Spawn};
 use crate::{
-    chrome::Hit,
+    render::chrome::Hit,
     commands,
     groups::Group,
     hosts::{Effect, Hosts},

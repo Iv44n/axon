@@ -40,7 +40,7 @@ Done for the `wl` backend: `term/mouse.rs` is the pure encoder (`encode(mode, Ev
 `TermEvent` arrives through `Ev::Term` in `user_event`. Add an arm there; keep the action off the PTY thread.
 
 ## New platform
-- Windows is done ([0039](../../../knowledge/decisions/core/0039-windows-port.md)): `platform/win32.rs` is the window layer, `platform.rs` the seam. macOS: the same: a window layer that gives `wlapp.rs` the `Plat` methods, a `Wake`, the keys as `platform::Key` (X11 keysyms for the special ones), the shell in `term/session.rs`, the font folders in `font.rs`; `alacritty_terminal::tty` already abstracts the PTY. Check `cargo check --target <triple>` first; a platform you cannot run needs a CI job that runs `AXON_SELFTEST` (`.github/workflows/windows.yml`). The crate denies `unsafe` ([0049](../../../knowledge/decisions/core/0049-no-unsafe-code.md)): the new window layer's system calls get `#![allow(unsafe_code)]` in that one module, as `platform/win32.rs` has, with the case made in an ADR; nothing else does (the `Wake` and the local time live in the window module too).
+- Windows is done ([0039](../../../knowledge/decisions/core/0039-windows-port.md)): `platform/win32.rs` is the window layer, `platform.rs` the seam. macOS: the same: a window layer that gives `wlapp.rs` the `Plat` methods, a `Wake`, the keys as `platform::Key` (X11 keysyms for the special ones), the shell in `term/session.rs`, the font folders in `render/font.rs`; `alacritty_terminal::tty` already abstracts the PTY. Check `cargo check --target <triple>` first; a platform you cannot run needs a CI job that runs `AXON_SELFTEST` (`.github/workflows/windows.yml`). The crate denies `unsafe` ([0049](../../../knowledge/decisions/core/0049-no-unsafe-code.md)): the new window layer's system calls get `#![allow(unsafe_code)]` in that one module, as `platform/win32.rs` has, with the case made in an ADR; nothing else does (the `Wake` and the local time live in the window module too).
 - Change `PresentMode`/alpha only with evidence.
 
 ## Definition of done for any change
@@ -50,4 +50,4 @@ Done for the `wl` backend: `term/mouse.rs` is the pure encoder (`encode(mode, Ev
 - [ ] Skills/`CLAUDE.md` updated if a rule or module changed; `knowledge/` updated if a task, decision or measurement changed.
 
 ## A new text in the interface
-Add one line to `strings!` in `src/base/i18n.rs` with both languages and draw it with `tr(Str::Name)`; never a literal in `settings.rs`, `soft.rs` or `bar.rs`. Check the Spanish length against its box on the design board (`*-es` scenes). Config keys, CLI output and hooks are not translated (ADR 0022).
+Add one line to `strings!` in `src/base/i18n.rs` with both languages and draw it with `tr(Str::Name)`; never a literal in `settings.rs`, `render/soft.rs` or `bar.rs`. Check the Spanish length against its box on the design board (`*-es` scenes). Config keys, CLI output and hooks are not translated (ADR 0022).

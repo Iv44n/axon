@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use crate::{
     base::geom::{Rect, ease, inside},
     overlay::{Click, Cx, Ink, PX_MENU, POP, SHADOW_POP, accent, card, fg},
-    paint::Paint,
+    render::paint::Paint,
 };
 
 pub const TTL: Duration = Duration::from_millis(6500);

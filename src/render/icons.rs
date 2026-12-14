@@ -1,10 +1,10 @@
 use crate::{
     base::agent::{Agent, State},
-    chrome::rounded_rect,
+    render::chrome::rounded_rect,
     config::Chip,
     base::geom::mix3,
     base::palette,
-    paint::{Paint, WHITE, seg},
+    render::paint::{Paint, WHITE, seg},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -295,7 +295,7 @@ fn chip_coverage(chip: Chip, px: f32, py: f32, cx: f32, cy: f32) -> f32 {
             circle(8.0, 5.5, 2.6).max(shoulders)
         }
         Chip::Host => {
-            let d = crate::chrome::rounded_rect(x - 2.0, y - 3.0, 12.0, 8.0, 1.4);
+            let d = crate::render::chrome::rounded_rect(x - 2.0, y - 3.0, 12.0, 8.0, 1.4);
             stroke(d).max(poly(&[(6.0, 13.5), (10.0, 13.5)], false)).max(poly(&[(8.0, 11.0), (8.0, 13.5)], false))
         }
         Chip::Env => poly(&[(8.0, 2.0), (13.0, 5.0), (13.0, 11.0), (8.0, 14.0), (3.0, 11.0), (3.0, 5.0)], true),

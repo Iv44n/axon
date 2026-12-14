@@ -530,7 +530,7 @@ const UI_FAMILIES: [&str; 9] = ["Geist", "Inter", "Adwaita Sans", "Ubuntu Sans",
 
 fn load_ui_font(path: &Path) -> Option<Font> {
     let bytes = std::fs::read(path).ok()?;
-    let bytes = crate::cmap::narrow(&bytes, crate::cmap::ui_char).unwrap_or(bytes);
+    let bytes = crate::render::cmap::narrow(&bytes, crate::render::cmap::ui_char).unwrap_or(bytes);
     let font = Font::from_bytes(bytes, FontSettings { load_substitutions: false, ..FontSettings::default() }).ok()?;
     font.rasterize('H', 12.0).1.iter().any(|&c| c != 0).then_some(font)
 }

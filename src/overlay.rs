@@ -1,12 +1,12 @@
 use std::{any::Any, borrow::Cow, cell::RefCell, rc::Rc, time::Instant};
 
 use crate::{
-    chrome::{self, TITLE_H},
+    render::chrome::{self, TITLE_H},
     config::FontCfg,
-    font::{Fonts, UiFont},
+    render::font::{Fonts, UiFont},
     base::geom::{Rect, ease, inside},
-    icons::{self, Icon},
-    paint::{BLACK, Paint, WHITE},
+    render::icons::{self, Icon},
+    render::paint::{BLACK, Paint, WHITE},
     base::palette,
     toast::Toast,
     platform::Key,
@@ -68,12 +68,12 @@ impl Ink {
     }
 
     pub fn bold(mut self) -> Ink {
-        self.weight = crate::font::BOLD;
+        self.weight = crate::render::font::BOLD;
         self
     }
 
     pub fn medium(mut self) -> Ink {
-        self.weight = crate::font::MEDIUM;
+        self.weight = crate::render::font::MEDIUM;
         self
     }
 
@@ -121,7 +121,7 @@ impl Text {
             if c == ' ' {
                 continue;
             }
-            fonts.raster_into(&mut buf, &m, c, k.weight > crate::font::MEDIUM, false);
+            fonts.raster_into(&mut buf, &m, c, k.weight > crate::render::font::MEDIUM, false);
             let (gx, gy) = (x + n as i32 * cw, cy - ch / 2);
             for yy in 0..ch {
                 for xx in 0..cw {

@@ -8,7 +8,7 @@ use crate::{
     list::clipped,
     base::geom::{Rect, inside},
     overlay::{BTN_H, CARD, Click, Clicks, Cx, Cursor, Geo, Ink, Modal, Out, Overlay, PX, PX_HINT, PX_SMALL, PX_TITLE, Text, accent, button, button_width, dim, fg},
-    paint::{BLACK, Paint, WHITE, seg},
+    render::paint::{BLACK, Paint, WHITE, seg},
     base::palette::group_color,
     platform::Key,
 };

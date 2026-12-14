@@ -11,7 +11,7 @@ identity of 0012 and the no-separators rule of 0015; ADR 0036 makes it the same 
 grid, no status bar by default, quiet chips, the reference's margins; ADR 0037 docks the prompt being typed at at the bottom, as the
 reference's composer): the title bar shares the glass of the grid, divided from it
 by a 1 px hairline. Decision records: `knowledge/decisions/interface/0021`, `0036` and `0037` (this look), `0020` (text), `0015`, `0014`
-(shadow, design board). The frame lives in `src/chrome.rs` and `src/soft.rs`; the tokens in `src/base/palette.rs`. **Look before and after every
+(shadow, design board). The frame lives in `src/render/chrome.rs` and `src/render/soft.rs`; the tokens in `src/base/palette.rs`. **Look before and after every
 visual change** on the design board: `scripts/design.sh --baseline` (keeps the current frames), change the code,
 `scripts/design.sh`, open `design/board.html` (backdrops, 1x/2x/4x pixel zoom, baseline/split compare). Its frames come
 from the real renderer.
@@ -24,7 +24,7 @@ from the real renderer.
 - The only colours outside the reference are the agents' marks' own (the user asked for the agents' marks and for them to look as they do, ADR 0044, 0046): `CLAUDE` `#d97757`, `CODEX` (`#b1a7ff` to `#3941ff`), `ANTIGRAVITY` (Google's colours, 5 x 5). Nothing else uses them. Hues: green `#3ddc84`, red `#ff5d5d`, magenta `#d86bdc`, yellow `#f6b73c`, blue `#6aa9ff`, cyan `#4fd6d0`: the ANSI 1-6 slots and the
   chip colours. ANSI grey (8) is `#7e7e87` (4.5:1 on the glass; `DIM` is 4.25:1, fine for chrome only).
 
-## Frame (`chrome.rs`, all computed per pixel)
+## Frame (`render/chrome.rs`, all computed per pixel)
 - Rounded rectangle, radius 14 px, anti-aliased; square when maximized, fullscreen or tiled.
 - Shadow in a margin around the window (Mutter draws none for us): black, spread 26 px, cast 8 px down, 55% at most with a
   cubic falloff. The margin is outside the window geometry; only an 8 px band of it takes the pointer (resize). None when square.
@@ -82,8 +82,8 @@ from the real renderer.
 5. Monospaced typography, JetBrains Mono by default (`~/.local/share/fonts/JetBrainsMono[wght].ttf`); size 15 logical px. It has no Nerd/Powerline icons: point `AXON_FONT` at a Nerd Font (e.g. `CascadiaMonoNF.ttf`, +45 MB of idle RSS in `fontdue`) if the prompt needs them.
 6. Animations: only if they last < 200 ms and return to idle. Never infinite loops.
 7. Minimum 4.5:1 contrast for the main text and for `ANSI[8]` (gray) on the glass body.
-8. Sharpness: `chrome::pixel` samples at `x + 0.5`, so anything that should be crisp (button discs, 1 px strokes) is centred on `n + 0.5`, never on an integer. Text is plain source-over; glyph coverage is raised to 0.70 when a tile is baked (`font.rs`). Squaring coverage, or centring on a pixel border, is what made the first version look soft.
-9. Text sharpness (ADR 0020): glyphs are supersampled 6x, vertically hinted (`Vmap`: baseline, x-height, cap height snapped to whole rows) and drawn with LCD sub-pixel coverage (`[font] smoothing`, `hinting`). Never go back to grey, unhinted `fontdue` coverage for the grid; check `text-plain`, `text-gray` and `text-unhinted` in the design board after touching `font.rs`.
+8. Sharpness: `chrome::pixel` samples at `x + 0.5`, so anything that should be crisp (button discs, 1 px strokes) is centred on `n + 0.5`, never on an integer. Text is plain source-over; glyph coverage is raised to 0.70 when a tile is baked (`render/font.rs`). Squaring coverage, or centring on a pixel border, is what made the first version look soft.
+9. Text sharpness (ADR 0020): glyphs are supersampled 6x, vertically hinted (`Vmap`: baseline, x-height, cap height snapped to whole rows) and drawn with LCD sub-pixel coverage (`[font] smoothing`, `hinting`). Never go back to grey, unhinted `fontdue` coverage for the grid; check `text-plain`, `text-gray` and `text-unhinted` in the design board after touching `render/font.rs`.
 10. Two typefaces: the grid's monospace (and the chips, which are part of the prompt) and one proportional UI font (`UiFont`, the reference's
     Geist; Inter or Adwaita Sans where it is not installed) for everything around the grid: the title, the panel and tabs, the settings, the
     overlays. The window holds it from its first frame, read through `cmap::narrow` (~2 MB parsed, not ~8.5). Weights are synthesized from the
@@ -95,4 +95,4 @@ from the real renderer.
   place than another (it gathers in the corners), opaque blocks where a program paints the background colour.
 - Scanlines, CRT noise, permanently pulsing glows, hard or offset-only shadows, fake blur (there is no portable blur).
 - Gradients that need a stored image, buttons or a cursor that animate forever (a blinking cursor wakes the process: idle = 0% CPU).
-- Changing the palette or the frame without updating this document and `chrome.rs` tests.
+- Changing the palette or the frame without updating this document and `render/chrome.rs` tests.

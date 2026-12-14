@@ -3,13 +3,13 @@ use std::time::Instant;
 use crate::{
     field::{self, Edit, Field, H_BOX, H_ROW, H_SEARCH, Look},
     base::i18n::{Str, tr},
-    icons::Icon,
+    render::icons::Icon,
     term::input::sym,
     list::{Entry, List, Mark},
     menu::{self, Menu},
     base::geom::{Rect, inside},
     overlay::{BTN_H, Click, Clicks, Cx, Cursor, Geo, Ink, Modal, Out, Overlay, PX_HINT, PX_TITLE, Stack, button, button_width, dim, fg},
-    paint::{Paint, WHITE},
+    render::paint::{Paint, WHITE},
     picker::Picker,
     platform::Key,
 };

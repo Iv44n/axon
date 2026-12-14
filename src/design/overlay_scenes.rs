@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use super::{H, W, Scene, render, scenes};
 use crate::{
-    chrome, commands, base::geom,
+    render::chrome, commands, base::geom,
     base::i18n::{self, Lang, Str, tr},
     term::input::sym,
     overlay::{Geo, Overlay, Stack},

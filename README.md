@@ -12,7 +12,7 @@ Written in Rust, for **Linux** (Wayland: own client, CPU-rendered into `wl_shm`,
 - **Own window layer and CPU renderer**: the grid is painted straight into a shared-memory buffer (a Wayland client on Linux) or a layered Win32 window (on Windows), only the damaged rows. ~18 MB idle on Linux, no Vulkan or GL loaded.
 - **Zero idle usage**: no continuous redraw; it only paints when there are events (the one timer is the time chip's clock, once a minute, and only while that chip is shown).
 - **Full VT emulation** thanks to [`alacritty_terminal`](https://crates.io/crates/alacritty_terminal).
-- **Dark glass look** (after the `terminal.html` reference, ADR 0021, 0036 and 0037): one rounded translucent pane with a soft shadow; a title bar divided from the grid by a hairline, the line you type at docked at the bottom below another (output rises above it; it is still your shell's own prompt and line editor), grey window buttons that turn red/yellow/green on hover, one amber accent and six clear hues (also the ANSI colours), a proportional UI font (Geist, else Inter) around the monospaced grid, the reference's airy margins, quiet outline-icon chips and a settings panel docked beside the terminal; the status bar is there if you ask for it (`[window] status_bar`). The frame is computed per pixel (`src/chrome.rs`), no images. On the default backend; the `winit` fallback only has the black-and-white colours.
+- **Dark glass look** (after the `terminal.html` reference, ADR 0021, 0036 and 0037): one rounded translucent pane with a soft shadow; a title bar divided from the grid by a hairline, the line you type at docked at the bottom below another (output rises above it; it is still your shell's own prompt and line editor), grey window buttons that turn red/yellow/green on hover, one amber accent and six clear hues (also the ANSI colours), a proportional UI font (Geist, else Inter) around the monospaced grid, the reference's airy margins, quiet outline-icon chips and a settings panel docked beside the terminal; the status bar is there if you ask for it (`[window] status_bar`). The frame is computed per pixel (`src/render/chrome.rs`), no images. On the default backend; the `winit` fallback only has the black-and-white colours.
 - **Windows, groups and panes**: one shell per window, listed in a panel at the left or right or as tabs in the title bar; windows can be put in coloured groups (a dialog with templates that open real windows with their commands typed in), renamed in place, reordered and regrouped by dragging, and closed with an *Undo*; each row says what its shell is doing (the prompt, a turning ring while a command runs, a red dot when the last one failed, and the mark of Claude, Codex or Antigravity when one runs there: faint while Claude works, with an amber dot while it waits for you). **A group is a split view**, as a tab with split panes is in Warp: the windows of the group you are in are shown side by side (columns, rows or a grid), and `Ctrl+Space` on a window in no group makes the group; drag the gap between two of them (or `Alt+Shift+arrows`) to make one bigger or smaller. Right click opens the menu of whatever is under the pointer. See [Shortcuts](#shortcuts).
 - **Command palette and overview**: `Ctrl+K` lists actions, windows and groups (ranked as you type, each with its shortcut); `Alt+O` shows every window as a card with the last rows of its terminal, in a section per group, with a filter and drag and drop between groups.
 - **SSH servers by alias** (ADR 0048): `Alt+H` (or the server button in the title bar) opens a panel beside the terminal with your servers, the last used first, each with a green light while a window has a session to it. Paste a long `ssh -i key.pem user@host -p 2222` and it becomes an alias; the servers are written to `~/.config/axon/ssh_config`, which axon includes from the top of `~/.ssh/config` the first time (one line; nothing else there is touched), so `ssh web` works in any shell, inside axon or not. A click connects where it makes sense (the window already in that session, the pane at an empty prompt, or a new window in the group *Servers*); import your `~/.ssh/config`, export or copy axon's file. A window in an ssh session is named after the server and shows a cyan dot.
@@ -294,7 +294,7 @@ stripes, checker), zooms to device pixels (1×, 2×, 4×) and compares against a
 
 ```sh
 scripts/design.sh --baseline   # keep the current frames as the baseline
-# ... change chrome.rs, base/palette.rs, soft.rs ...
+# ... change render/chrome.rs, base/palette.rs, render/soft.rs ...
 scripts/design.sh              # render the new frames, then open design/board.html
 ```
 
@@ -465,17 +465,17 @@ ADR 0039; not this machine, and a VM's numbers move from run to run)
 src/
 ├─ main.rs      picks the backend; the `winit` + `wgpu` fallback app
 ├─ base/cell.rs      Cell format, flags, tile contract shared by the renderers
-├─ font.rs      fonts, glyph table, special tiles (shared by the renderers)
+├─ render/font.rs      fonts, glyph table, special tiles (shared by the renderers)
 ├─ gpu.rs       wgpu, atlas, pipelines
-├─ soft.rs      CPU renderer into an ARGB framebuffer
-├─ chrome.rs    window frame: glass look, rounded corners, title bar, buttons, shadow, hit testing
+├─ render/soft.rs      CPU renderer into an ARGB framebuffer
+├─ render/chrome.rs    window frame: glass look, rounded corners, title bar, buttons, shadow, hit testing
 ├─ base/palette.rs   the colour tokens (amber accent, six hues) and ANSI resolution
 ├─ side.rs      the list of windows (panel or tabs): layout, groups, status icons, drag marks, painting
 ├─ dnd.rs       drag and drop in that list: what a drop means and the new order (pure)
 ├─ base/panes.rs     the split layouts (columns, rows, grid) and the sizes of their columns and rows, focus order, the 20 x 5 minimum (pure); a group's windows are the panes
-├─ paint.rs     antialiased shapes composited into the framebuffer (settings panel, prompt chips)
+├─ render/paint.rs     antialiased shapes composited into the framebuffer (settings panel, prompt chips)
 ├─ bar.rs       the prompt chips: layout, icons, painting over the reserved prompt line (grid's own font); a command's status
-├─ cmap.rs      a font's character map narrowed to what the interface draws (the UI font parses ~900 glyphs, not ~2 900)
+├─ render/cmap.rs      a font's character map narrowed to what the interface draws (the UI font parses ~900 glyphs, not ~2 900)
 ├─ base/i18n.rs      the interface's strings in English and Spanish (`tr`), the language setting
 ├─ history.rs   each prompt's chips as they were, and how long its command ran (the hook's title escapes)
 ├─ base/agent.rs     the AI agents that run in a terminal (`claude`, `codex`, `agy`) by the command that starts them; pure
@@ -494,7 +494,7 @@ src/
 ├─ ctxmenu.rs   the context menus of a window, a group and the empty list
 ├─ menu.rs      the context menu
 ├─ toast.rs     the toast (with an *Undo* button)
-├─ icons.rs     the overlays' outline icons, and the agents' marks
+├─ render/icons.rs     the overlays' outline icons, and the agents' marks
 ├─ overlay_demo.rs  the kit's debug screens (`AXON_DEMO_OVERLAY`)
 ├─ overview.rs  the overview of windows (`Alt+O`): cards, sections, filter, keyboard and pointer, an overlay
 ├─ ssh.rs       SSH servers by alias: ssh's options, the form's checks, axon's OpenSSH file and the `Include` (pure but for `Book`)
@@ -507,7 +507,7 @@ src/
 ├─ platform/wayland.rs        own Wayland client: wire protocol, window, shm buffers (their mapping: one of the three places allowed `unsafe`, ADR 0049) (Linux)
 ├─ platform/win32.rs       own Win32 window: layered, per-pixel alpha, own move/resize, keys, clipboard (Windows, ADR 0039)
 ├─ fallback.rs  the `winit` + `wgpu` app, the X11 fallback (Linux)
-├─ wlapp.rs     the app on plat + soft.rs, on both systems: windows (a group's are shown split), keyboard, pointer, clipboard, one wait loop
+├─ wlapp.rs     the app on plat + render/soft.rs, on both systems: windows (a group's are shown split), keyboard, pointer, clipboard, one wait loop
 │  ├─ selftest.rs          `AXON_SELFTEST`: the app tests itself in CI
 │  ├─ groups_ui.rs         windows, groups, menus, rename and undo: what owns the shells
 │  ├─ hosts_ui.rs          the panel of servers, the app's side: connect, save, import, export; what the hook says of an ssh

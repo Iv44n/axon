@@ -6,7 +6,7 @@
 <title>axon · design board</title>
 <!--
   The design board: every window picture here is a frame rendered by the real renderer
-  (src/design.rs -> soft.rs -> chrome.rs), with alpha, placed over a CSS backdrop the way the
+  (src/design.rs -> render/soft.rs -> render/chrome.rs), with alpha, placed over a CSS backdrop the way the
   compositor would place it. Nothing is drawn by hand. Regenerate with scripts/design.sh.
 -->
 <style>
@@ -124,7 +124,7 @@
 <body data-backdrop="aurora" data-zoom="fit">
 <header>
   <h1>axon <span>design board</span></h1>
-  <p>Every window here is a frame from the real renderer (<code>src/design.rs</code> → <code>soft.rs</code> → <code>chrome.rs</code>), with alpha, over a backdrop, the way the compositor shows it. Change the code, run <code>scripts/design.sh</code>, reload.</p>
+  <p>Every window here is a frame from the real renderer (<code>src/design.rs</code> → <code>render/soft.rs</code> → <code>render/chrome.rs</code>), with alpha, over a backdrop, the way the compositor shows it. Change the code, run <code>scripts/design.sh</code>, reload.</p>
   <p class="stamp mono" id="stamp"></p>
 </header>
 

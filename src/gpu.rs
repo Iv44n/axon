@@ -5,7 +5,7 @@ use winit::window::Window;
 
 use crate::config::FontCfg;
 use crate::base::cell::{Cell, Glyphs, MAX_TILES, T_BLANK, T_FIRST_GLYPH, pack};
-use crate::font::{Fonts, GlyphTable, special_tiles};
+use crate::render::font::{Fonts, GlyphTable, special_tiles};
 use crate::base::cell::Backend;
 
 const ATLAS: u32 = 2048;

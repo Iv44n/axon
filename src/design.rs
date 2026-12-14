@@ -12,7 +12,7 @@ use alacritty_terminal::{
 use crate::{
     base::agent::{Agent, State},
     bar,
-    chrome::{self, Ui},
+    render::chrome::{self, Ui},
     config::{Chip, FontCfg, Smoothing, TabsPos, WindowsCfg},
     base::geom,
     context::Context,
@@ -23,7 +23,7 @@ use crate::{
     settings::{self, Settings},
     ssh,
     side::{self, Status},
-    soft::{Dock, Slot, Soft, Target, UNFOCUSED},
+    render::soft::{Dock, Slot, Soft, Target, UNFOCUSED},
     term::view::View,
 };
 
@@ -433,7 +433,7 @@ fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
     let (cw, ch) = soft.cell();
     let side_w = if matches!(s.side, Some((TabsPos::Left | TabsPos::Right, _))) { 220 } else { 0 };
     let tabs = s.side.map_or(TabsPos::Left, |(pos, _)| pos);
-    let prefs_w = if s.prefs.is_some() || s.hosts.is_some() { crate::soft::Dock::panel_width(W) } else { 0 };
+    let prefs_w = if s.prefs.is_some() || s.hosts.is_some() { crate::render::soft::Dock::panel_width(W) } else { 0 };
     soft.set_docks(Dock { w: side_w, left: tabs != TabsPos::Right }, Dock { w: prefs_w, left: tabs == TabsPos::Right });
     if s.side.is_some() {
         soft.set_tabs_top(tabs == TabsPos::Top);
@@ -672,7 +672,7 @@ fn the_docked_panel_survives_the_grid_repainting_beside_it() {
         ("\r\nls\r\n", Page::Input, false),
         ("\x1b[31mred\x1b[0m", Page::Windows, true),
     ];
-    let pw = crate::soft::Dock::panel_width(W);
+    let pw = crate::render::soft::Dock::panel_width(W);
     let make = || {
         let mut soft = Soft::new(&FontCfg::sized(PX), OPACITY);
         let (cw, ch) = soft.cell();

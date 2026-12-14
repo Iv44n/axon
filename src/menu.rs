@@ -1,11 +1,11 @@
 use std::time::Instant;
 
 use crate::{
-    icons::{self, Icon},
+    render::icons::{self, Icon},
     term::input::sym,
     base::geom::{Rect, inside},
     overlay::{Cap, Click, Cx, Cursor, Fade, Geo, Ink, Out, Overlay, POP, PX_HEAD, PX_MENU, SHADOW_POP, Text, accent, card, faint, fg, kbd, kbd_width},
-    paint::{Paint, WHITE},
+    render::paint::{Paint, WHITE},
     base::palette::group_color,
     platform::Key,
 };

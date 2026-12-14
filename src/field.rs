@@ -1,9 +1,9 @@
 use crate::{
-    icons::{self, Icon},
+    render::icons::{self, Icon},
     term::input::sym,
     base::geom::Rect,
     overlay::{Ink, PX, PX_INPUT, Text, accent, dim, faint, fg, ring},
-    paint::{Paint, WHITE},
+    render::paint::{Paint, WHITE},
     platform::Key,
 };
 

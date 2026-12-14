@@ -1,9 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod bar;
 mod base;
-mod chrome;
 mod cli;
-mod cmap;
 mod commands;
 mod config;
 mod context;
@@ -13,27 +11,24 @@ mod dnd;
 #[cfg(target_os = "linux")]
 mod fallback;
 mod field;
-mod font;
 #[cfg(target_os = "linux")]
 mod gpu;
 mod group_dialog;
 mod groups;
 mod history;
 mod hosts;
-mod icons;
 mod list;
 mod menu;
 mod os;
 mod overlay;
 mod overlay_demo;
 mod overview;
-mod paint;
 mod picker;
 mod platform;
+mod render;
 mod restore;
 mod settings;
 mod side;
-mod soft;
 mod ssh;
 mod term;
 mod toast;

@@ -116,7 +116,7 @@ if command -v ldconfig >/dev/null && ! ldconfig -p 2>/dev/null | grep 'libxkbcom
   echo "Note: libxkbcommon.so.0 not found (package libxkbcommon0): axon will start its heavier winit fallback."
 fi
 
-# axon exits at startup without a monospaced font; mirror the lookup in src/font.rs.
+# axon exits at startup without a monospaced font; mirror the lookup in src/render/font.rs.
 if [ -z "${AXON_FONT:-}" ]; then
   found=0
   for f in "$HOME/.local/share/fonts/JetBrainsMono[wght].ttf" "$HOME/.local/share/fonts/CascadiaMonoNF.ttf" \

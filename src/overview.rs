@@ -1,15 +1,15 @@
 use std::{any::Any, borrow::Cow, cell::RefCell, fmt::Write, time::Instant};
 
 use crate::{
-    chrome::{self, rounded_rect},
+    render::chrome::{self, rounded_rect},
     field::{self, Edit, Field, H_SEARCH, Look},
     base::i18n::{Str, tr},
-    icons::{self, Icon},
+    render::icons::{self, Icon},
     term::input::sym,
     list::clipped,
     base::geom::{Rect, inside},
     overlay::{self, Cap, Click, Clicks, Cx, Cursor, Fade, Geo, Grid, Ink, Out, Overlay, PX, PX_HINT, PX_KBD, PX_SMALL, PX_TITLE, Text, accent, dim, faint, fg, fill, kbd, kbd_width},
-    paint::{Paint, WHITE},
+    render::paint::{Paint, WHITE},
     base::palette::{self, group_color},
     side::Status,
     platform::Key,

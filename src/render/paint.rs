@@ -1,4 +1,4 @@
-use crate::chrome;
+use crate::render::chrome;
 
 pub const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 pub const BLACK: [f32; 3] = [0.0, 0.0, 0.0];

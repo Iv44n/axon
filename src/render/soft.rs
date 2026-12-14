@@ -1,11 +1,11 @@
 use crate::base::cell::{
     Cell, Glyphs, MAX_TILES, T_BAR, T_BEAM, T_BOX, T_FIRST_GLYPH, T_STRIKE, T_UNDER, pack,
 };
-use crate::chrome::{self, STATUS_H, TITLE_FROM_RIGHT, TITLE_H, TITLE_X0, Ui};
+use crate::render::chrome::{self, STATUS_H, TITLE_FROM_RIGHT, TITLE_H, TITLE_X0, Ui};
 use crate::base::rgb::Rgb;
-use crate::{config::Chip, base::i18n::{Str, tr}, base::palette, paint::{Paint, WHITE, seg}, base::panes::{self, Rect}};
+use crate::{config::Chip, base::i18n::{Str, tr}, base::palette, render::paint::{Paint, WHITE, seg}, base::panes::{self, Rect}};
 use crate::config::FontCfg;
-use crate::font::{Fonts, GlyphTable, UiFont, special_tiles};
+use crate::render::font::{Fonts, GlyphTable, UiFont, special_tiles};
 use crate::base::cell::{Backend, Fold};
 use crate::base::geom;
 
@@ -637,11 +637,11 @@ impl Soft {
         }
     }
 
-    pub fn small(&self, scale: f32) -> crate::font::Small {
+    pub fn small(&self, scale: f32) -> crate::render::font::Small {
         self.fonts.small(scale)
     }
 
-    pub fn paint_text(&self, fb: &mut [u32], left: usize, cy: usize, text: impl Iterator<Item = char>, fg: u32, bold: bool, m: &crate::font::Small, scratch: &mut Vec<u8>) {
+    pub fn paint_text(&self, fb: &mut [u32], left: usize, cy: usize, text: impl Iterator<Item = char>, fg: u32, bold: bool, m: &crate::render::font::Small, scratch: &mut Vec<u8>) {
         let (cw, ch) = (m.cell_w as usize, m.cell_h as usize);
         let Some(y0) = cy.checked_sub(ch / 2) else { return };
         let fg = unpack(fg);
@@ -682,7 +682,7 @@ impl Soft {
             None => {
                 let m = self.fonts.small(px / self.fonts.px);
                 let (Ok(x), Ok(cy)) = (usize::try_from(ox as i32 + x), usize::try_from(oy as i32 + cy)) else { return };
-                self.paint_text(fb, x, cy, s.chars(), pack(c.r, c.g, c.b, 255), weight > crate::font::MEDIUM, &m, scratch);
+                self.paint_text(fb, x, cy, s.chars(), pack(c.r, c.g, c.b, 255), weight > crate::render::font::MEDIUM, &m, scratch);
             }
         }
     }
@@ -776,7 +776,7 @@ impl Soft {
         let x0 = TITLE_X0 as i32 + ((span - total) / 2).max(0);
         let cy = (TITLE_H as i32 - 1) / 2;
         let a = if self.ui.focused { 1.0 } else { 0.55 };
-        let drawn = self.ui_cut_text(fb, x0, cy, &name, span, PX, palette::FG, a, crate::font::MEDIUM, &mut scratch);
+        let drawn = self.ui_cut_text(fb, x0, cy, &name, span, PX, palette::FG, a, crate::render::font::MEDIUM, &mut scratch);
         let room = span - drawn - gap;
         if !place.is_empty() && room >= self.ui_width("\u{2026}", PX) * 3 {
             self.ui_cut_text(fb, x0 + drawn + gap, cy, &place, room, PX, palette::DIM, a, 400, &mut scratch);
@@ -815,7 +815,7 @@ impl Soft {
         x = text(self, fb, x, "UTF-8", dim, &mut scratch) + 16;
         if !status.branch.is_empty() {
             let mut p = Paint { fb: &mut *fb, w, h, ox: ox as i32, oy: oy as i32, fade: 1.0 };
-            crate::icons::chip(&mut p, Chip::Branch, x as f32 + 6.5, cy as f32, 0.9, rgb(palette::DIM));
+            crate::render::icons::chip(&mut p, Chip::Branch, x as f32 + 6.5, cy as f32, 0.9, rgb(palette::DIM));
             x = text(self, fb, x + 19, &status.branch, dim, &mut scratch) + 16;
         }
 
