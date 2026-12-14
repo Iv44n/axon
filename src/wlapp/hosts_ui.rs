@@ -458,5 +458,5 @@ impl App {
 
 fn tidy(p: &str) -> String {
     let home = crate::os::paths::home();
-    crate::context::tidy_dir(p, home.as_deref().and_then(std::path::Path::to_str))
+    crate::chips::context::tidy_dir(p, home.as_deref().and_then(std::path::Path::to_str))
 }

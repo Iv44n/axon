@@ -21,16 +21,16 @@ use alacritty_terminal::{
 mod windows_overview;
 
 use crate::{
-    base::agent, bar, term::caret,
+    base::agent, chips::bar, term::caret,
     side,
-    history::{self, History, Hook},
+    chips::history::{self, History, Hook},
     base::i18n::{self, Str, tr},
     base::cell::pack,
     render::chrome::{self, Hit, Ui},
     base::geom::{self, EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP},
     commands::{self, Cmd},
     config::{self, Chip, Config, FontCfg},
-    context::{self, Context, Probe},
+    chips::context::{self, Context, Probe},
     ctxmenu, dnd, ui::field, group_dialog,
     groups::{self, Group, GroupItem},
     term::input, term::mouse,

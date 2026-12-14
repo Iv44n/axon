@@ -41,7 +41,7 @@ from the real renderer.
   halo and the shell, `UTF-8`, the branch (icon and name, with the chips on) at 82% of the font size in `DIM`; on the right the grid size and
   the hints (`↑↓ history`, `Tab complete`, `Ctrl L clear`, `Ctrl , settings`) as keycaps (4% fill, 7% outline, a thicker foot) followed by a
   label, dropped from the left when they do not fit. It takes grid rows (`Soft.bottom`).
-- Prompt chips (`bar.rs`, ADR 0018, 0036): only on the reserved line above the prompt being typed at, quiet as in the reference's composer:
+- Prompt chips (`chips/bar.rs`, ADR 0018, 0036): only on the reserved line above the prompt being typed at, quiet as in the reference's composer:
   no box, an outline icon (1.05 em; 1.5-unit strokes on the reference's 16-unit grid, never filled shapes) 0.45 em from regular text in the
   grid font, all in the chip's hue at 80%. Hues: time red, user green, env cyan, pyenv amber, host grey `#a1a1aa`, dir magenta, branch yellow,
   changes `#ff8a4c`, kube blue. 84% of the grid font size, 1.1 em apart; cut with `…` then dropped from the end. The shell's own `$` is bold

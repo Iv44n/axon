@@ -1,10 +1,9 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
-mod bar;
 mod base;
+mod chips;
 mod cli;
 mod commands;
 mod config;
-mod context;
 mod ctxmenu;
 mod design;
 mod dnd;
@@ -14,7 +13,6 @@ mod fallback;
 mod gpu;
 mod group_dialog;
 mod groups;
-mod history;
 mod hosts;
 mod os;
 mod overlay_demo;

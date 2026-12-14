@@ -474,14 +474,14 @@ src/
 ├─ dnd.rs       drag and drop in that list: what a drop means and the new order (pure)
 ├─ base/panes.rs     the split layouts (columns, rows, grid) and the sizes of their columns and rows, focus order, the 20 x 5 minimum (pure); a group's windows are the panes
 ├─ render/paint.rs     antialiased shapes composited into the framebuffer (settings panel, prompt chips)
-├─ bar.rs       the prompt chips: layout, icons, painting over the reserved prompt line (grid's own font); a command's status
+├─ chips/bar.rs       the prompt chips: layout, icons, painting over the reserved prompt line (grid's own font); a command's status
 ├─ render/cmap.rs      a font's character map narrowed to what the interface draws (the UI font parses ~900 glyphs, not ~2 900)
 ├─ base/i18n.rs      the interface's strings in English and Spanish (`tr`), the language setting
-├─ history.rs   each prompt's chips as they were, and how long its command ran (the hook's title escapes)
+├─ chips/history.rs   each prompt's chips as they were, and how long its command ran (the hook's title escapes)
 ├─ base/agent.rs     the AI agents that run in a terminal (`claude`, `codex`, `agy`) by the command that starts them; pure
 ├─ term/caret.rs     a click on the typed line: how many arrows move the shell's cursor to that cell; pure
 ├─ restore.rs   the session kept between runs: the file's format, where it lives, who owns it; pure
-├─ context.rs   what the chips say: directory, git, Python, Kubernetes, time (read on a thread)
+├─ chips/context.rs   what the chips say: directory, git, Python, Kubernetes, time (read on a thread)
 ├─ tz.rs        the local time's offset: own reader of the zone files (TZif, POSIX rules), as the C library reads them (Linux)
 ├─ settings.rs  the settings panel docked beside the grid (Font, Input and Windows pages)
 ├─ ui/overlay.rs   the overlay kit: the `Overlay` trait, the stack that takes keys and pointer, the modal frame, text

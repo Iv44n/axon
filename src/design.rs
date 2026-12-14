@@ -11,12 +11,12 @@ use alacritty_terminal::{
 
 use crate::{
     base::agent::{Agent, State},
-    bar,
+    chips::bar,
     render::chrome::{self, Ui},
     config::{Chip, FontCfg, Smoothing, TabsPos, WindowsCfg},
     base::geom,
-    context::Context,
-    history::History,
+    chips::context::Context,
+    chips::history::History,
     base::i18n::{self, Lang},
     base::palette, base::panes, term::session,
     hosts::{Btn, Fld, Focus, Hit as HostHit, Hosts, Tool},
