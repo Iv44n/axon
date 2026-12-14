@@ -1,3 +1,5 @@
+pub mod upgrade;
+
 use crate::{
     config::{self, Config},
     term::shell,
@@ -23,7 +25,7 @@ pub fn command(args: &[String]) -> Option<i32> {
         "--version" | "-V" => println!("axon {}", env!("CARGO_PKG_VERSION")),
         "config" => return Some(config_command(args.get(1).map(String::as_str))),
         "shell-init" => return Some(shell_init(args.get(1).map(String::as_str))),
-        "upgrade" => return Some(crate::upgrade::run(&args[1..])),
+        "upgrade" => return Some(crate::cli::upgrade::run(&args[1..])),
         _ => return None,
     }
     Some(0)
