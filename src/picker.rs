@@ -1,10 +1,3 @@
-//! The command palette's overlay (`Ctrl+K`, ADR 0027): a field in a row, a filtered list under it and a footer
-//! with the keys, in the modal card of the reference's `.palette`. It does not know what its entries mean:
-//! it is given a `List` (the app's: `commands::build`; the kit's demo: `overlay_demo::picker`) and answers
-//! `Out::Run(id)` with the id of the entry chosen, which the app turns into a command.
-//!
-//! Type to filter, Up and Down move (wrapping), Enter or a click runs the entry, the wheel scrolls, Esc or
-//! `Ctrl+K` again closes it, a press on the scrim closes it.
 use std::time::Instant;
 
 use crate::{
@@ -19,31 +12,25 @@ use crate::{
     plat::Key,
 };
 
-/// The palette: a field in a row, a list under it, a footer with the keys.
 pub struct Picker {
     modal: Modal,
     field: Field,
     list: List,
     clicks: Clicks,
-    /// The row the button went down on.
     armed: Option<usize>,
 }
 
-/// The palette's measures: 580 wide, 470 tall at most, 60 from the top.
 const PICKER_W: i32 = 580;
 const PICKER_MAX_H: i32 = 470;
 const PICKER_TOP: i32 = 60;
-/// The room the message of an empty result takes: the list's padding and the message's own (28 around a line).
 const EMPTY_H: i32 = 86;
 
 impl Picker {
-    /// A palette over `list`, which must already be filtered (by an empty query: everything under its headings).
     pub fn new(mut list: List) -> Picker {
         list.view = PICKER_MAX_H - 2 - H_ROW - FOOT_H;
         Picker { modal: Modal::new(PICKER_W, PICKER_MAX_H).at_top(PICKER_TOP), field: Field::new(0, tr(Str::OvSearch)), list, clicks: Clicks::default(), armed: None }
     }
 
-    /// Already faded in, with `query` typed and row `sel` selected (the design board's frames).
     #[cfg(test)]
     pub fn state(mut self, query: &str, sel: usize) -> Picker {
         self.modal.fade = crate::overlay::Fade::full();
@@ -54,7 +41,6 @@ impl Picker {
         self
     }
 
-    /// The card, the input row, the list and the footer at window size `g`.
     fn geom(&self, g: Geo) -> (Rect, Rect, Rect, Rect) {
         let max_list = PICKER_MAX_H - 2 - H_ROW - FOOT_H;
         let want = if self.list.is_empty() { EMPTY_H } else { self.list.content_h() };
@@ -66,7 +52,6 @@ impl Picker {
         ((x, y, w, h), input, list, foot)
     }
 
-    /// Tells the list how tall its viewport is now.
     fn sync(&mut self, g: Geo) {
         self.list.view = self.geom(g).2.3;
         let sel = self.list.selected();
@@ -81,12 +66,10 @@ impl Picker {
 
 impl Overlay for Picker {
     fn key(&mut self, k: &Key, cx: &Cx) -> Out {
-        // The key that opened the palette closes it (the reference's `Ctrl+K` toggles).
         if k.mods.ctrl && !k.mods.alt && !k.mods.shift && matches!(k.sym, 0x6b | 0x4b) {
             return Out::Close;
         }
         self.sync(cx.g);
-        // The list has the arrows, the page keys and Enter; Home and End are the caret's unless Ctrl is held.
         if !matches!(k.sym, sym::HOME | sym::END | sym::KP_HOME | sym::KP_END) || k.mods.ctrl {
             match self.list.key(k) {
                 Nav::Chose(e) => return Out::Run(self.list.id(e)),
@@ -181,7 +164,6 @@ impl Overlay for Picker {
 
     fn draw(&self, p: &mut Paint, cx: &Cx) {
         let t = cx.text;
-        // The card is painted at the size the contents want, risen a little while it fades in.
         let m = Modal { h: self.geom(cx.g).0.3, ..self.modal };
         let (_, y, ..) = m.paint(p, cx.g);
         let (card, input, list, foot) = self.geom(cx.g);
@@ -201,7 +183,6 @@ mod tests {
 
     const G: Geo = Geo { w: 900, h: 620, square: false };
 
-    /// The kit's sample palette: ten entries, the first seven actions.
     fn sample() -> Picker {
         overlay_demo::picker()
     }
@@ -227,14 +208,12 @@ mod tests {
         assert!(p.list.len() < 10 && p.list.len() >= 2);
         let first = p.list.id(p.list.chosen().unwrap());
         assert_eq!(p.key(&key(sym::RETURN), &cx), Out::Run(first));
-        // Backspace widens it again; Down moves the selection, Enter runs another entry.
         p.key(&key(sym::BACKSPACE), &cx);
         p.key(&key(sym::BACKSPACE), &cx);
         p.key(&key(sym::BACKSPACE), &cx);
         assert_eq!(p.list.len(), 10);
         assert_eq!(p.key(&key(sym::DOWN), &cx), Out::Redraw);
         assert_eq!(p.key(&key(sym::RETURN), &cx), Out::Run(2));
-        // Home and End are the caret's, with Ctrl the list's.
         p.field.set("abc");
         p.list.filter("");
         assert_eq!(p.key(&key(sym::HOME), &cx), Out::Redraw);
@@ -243,7 +222,6 @@ mod tests {
         let ctrl_end = Key { sym: sym::END, mods: Mods { ctrl: true, ..Mods::default() }, ..Key::default() };
         assert_eq!(p.key(&ctrl_end, &cx), Out::Redraw);
         assert_eq!(p.list.selected(), 9);
-        // A key nobody wants is not taken by anything but the stack.
         assert_eq!(p.key(&key(sym::TAB), &cx), Out::None);
     }
 
@@ -254,7 +232,6 @@ mod tests {
         let mut p = sample();
         let ctrl = |c: char| Key { sym: c as u32, mods: Mods { ctrl: true, ..Mods::default() }, ..Key::default() };
         assert_eq!(p.key(&ctrl('v'), &cx), Out::Paste);
-        // «arcton» is data (a window, a group), not a string of the interface: it is in both languages.
         assert_eq!(p.paste("arcton", &cx), Out::Redraw);
         assert_eq!(p.list.len(), 3);
         p.key(&ctrl('a'), &cx);
@@ -276,12 +253,9 @@ mod tests {
         let many = sample().state("", 0);
         let big = many.geom(G).0;
         assert!(big.3 > card.3 && big.3 <= 470, "{} vs {}", big.3, card.3);
-        // The card is the input row, the rows of the list and the footer, inside a border.
         assert_eq!(card.3, 2 + H_ROW + few.list.content_h() + FOOT_H);
-        // No match: room for the message.
         let none = sample().state("zzzz", 0);
         assert_eq!(none.geom(G).2.3, EMPTY_H);
-        // A short window shrinks the list, not the input or the footer.
         let short = Geo { h: 300, ..G };
         let (c, i, l, f) = many.geom(short);
         assert!(c.1 + c.3 <= 300 - 16);
@@ -295,14 +269,12 @@ mod tests {
         let cx = Cx { g: G, text: &text };
         let mut p = sample().state("", 0);
         let (_, _, list, _) = p.geom(G);
-        // The first entry of the second row after the heading: y = list top + 6 + 28 + 40 + 5.
         let (x, y) = (400.0, (list.1 + 6 + 28 + 40 + 5) as f32);
         assert_eq!(p.pointer(x, y, &cx), Out::Redraw);
         assert_eq!(p.list.selected(), 1);
         let click = |pressed| Click { x, y, pressed, time: 0 };
         assert_eq!(p.button(click(true), &cx), Out::Redraw);
         assert_eq!(p.button(click(false), &cx), Out::Run(2));
-        // Pressed on a row, released on another: nothing.
         p.button(click(true), &cx);
         let up = Click { y: y + 45.0, pressed: false, ..click(false) };
         assert_eq!(p.button(up, &cx), Out::None);
@@ -340,7 +312,6 @@ mod tests {
         assert_eq!(p.field.selected(), "arcton", "a double click selects the word");
     }
 
-    /// The real palette: the commands' own entries for a window of three in a group and one apart, the loose one on screen.
     fn real() -> Picker {
         let (wins, groups) = commands::sample();
         Picker::new(commands::build(&commands::State { wins: &wins, hosts: &[], groups: &groups, cur: 3, panes: 1, split: (1, 1), overview: false }))
@@ -360,7 +331,6 @@ mod tests {
         let chord = |sym: char, mods: Mods| Key { sym: sym as u32, mods, ..Key::default() };
         assert_ne!(p.key(&chord('k', Mods { ctrl: true, shift: true, alt: false }), &cx), Out::Close);
         assert_ne!(p.key(&chord('k', Mods { ctrl: true, alt: true, shift: false }), &cx), Out::Close);
-        // A plain k is a letter of the query.
         assert_eq!(p.key(&typed("k"), &cx), Out::Redraw);
         assert_eq!(p.field.text(), "k");
     }
@@ -375,20 +345,17 @@ mod tests {
             other => panic!("{other:?}"),
         };
         assert_eq!(run(&mut p), Some(commands::Cmd::NewWindow), "the first row is the first action");
-        // Down twice: the third row. Up from the first wraps to the last (the group's fold command).
         p.key(&key(sym::DOWN), &cx);
         p.key(&key(sym::DOWN), &cx);
         assert_eq!(run(&mut p), Some(commands::Cmd::NewPane));
         let mut p = real();
         assert_eq!(p.key(&key(sym::UP), &cx), Out::Redraw);
         assert_eq!(run(&mut p), Some(commands::Cmd::Fold(0)));
-        // Typing a window's name leaves it first.
         let mut p = real();
         for c in "servidor".chars() {
             p.key(&typed(&c.to_string()), &cx);
         }
         assert_eq!(run(&mut p), Some(commands::Cmd::Window(1)));
-        // Nothing matches: Enter has nothing to run, and nothing happens.
         let mut p = real();
         for c in "zzzz".chars() {
             p.key(&typed(&c.to_string()), &cx);
@@ -406,7 +373,6 @@ mod tests {
         assert_eq!(p.key(&Key { sym: sym::END, ..ctrl('x') }, &cx), Out::Redraw, "Ctrl+End is the list's");
         assert_eq!(p.list.selected(), p.list.len() - 1);
         assert!(p.list.scroll() > 0, "more rows than fit: the last one is brought into view");
-        // Down from the last wraps to the first and the list goes back to the top.
         assert_eq!(p.key(&key(sym::DOWN), &cx), Out::Redraw);
         assert_eq!((p.list.selected(), p.list.scroll()), (0, 0));
     }
@@ -417,7 +383,6 @@ mod tests {
         let cx = Cx { g: G, text: &text };
         let mut p = real();
         let (_, _, list, _) = p.geom(G);
-        // The first row after the "Actions" heading.
         let (x, y) = (300.0, (list.1 + 6 + 28 + 20) as f32);
         let click = |pressed| Click { x, y, pressed, time: 0 };
         assert_eq!(p.button(click(true), &cx), Out::Redraw);

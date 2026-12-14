@@ -1,26 +1,3 @@
-//! What the command palette (`Ctrl+K`) lists and what each entry means: the reference's `paletteAll()`.
-//!
-//! Pure: the app describes its windows and groups in a `State`, `build` turns that into the palette's
-//! `List` (entries in the reference's order: actions, windows, groups), and what the list reports for a
-//! chosen entry is an id that `Cmd::from_id` turns back into the command the app runs. The ranking, the
-//! headings and the highlighting are the list's (`list.rs`); this file only decides which entries exist.
-//!
-//! **Entries** (the reference's, with what axon can do):
-//! - *Actions*: new window, new group, new pane, split in columns / rows, the windows' panel (show or hide,
-//!   left, right, top), search the history, clear the screen, settings, close the window; the overview only
-//!   when the app has one (`State::overview`). More are listed, after the reference's, only where they apply:
-//!   close the pane (the window has several), take the window out of its group (it is in one), and in a split
-//!   make the window wider or narrower (the split has columns), taller or shorter (it has rows), or even the
-//!   split out again (ADR 0045).
-//! - *Windows*: one per window, its directory and group as the description, `Alt+1..9` as the shortcut.
-//! - *Groups*: one to go to the group's first window, one to collapse or expand it in the panel.
-//! - *Servers*: `ssh <alias>` for each saved server, the last used first, its `user@address` as the description (ADR 0048);
-//!   the action *SSH servers* (`Alt+H`) opens their panel, after the overview as in the reference (which has *Full screen*
-//!   between them, a window manager's business here).
-//!
-//! The reference's *History* entries (its last eight commands, typed into its own editor) have no
-//! counterpart: the shell owns the line, axon never sees the commands, so the palette offers *Search the
-//! history* (the shell's `Ctrl+R`) instead. The reference's search box says "workflows" but defines none.
 use crate::{
     config::TabsPos,
     groups::GroupItem,
@@ -29,10 +6,8 @@ use crate::{
     list::{Entry, List, Mark},
 };
 
-/// The tag the palette is opened under (what `Ran` is matched on).
 pub const TAG: u32 = 0x434d_444b;
 
-/// What the palette can ask the app to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cmd {
     NewWindow,
@@ -49,26 +24,18 @@ pub enum Cmd {
     CloseWindow,
     ClosePane,
     Ungroup,
-    /// The window on screen a step wider, narrower, taller or shorter in its split, or the split even again (ADR 0045).
     Wider,
     Narrower,
     Taller,
     Shorter,
     EvenPanes,
-    /// Go to the window with this id (`short` of its `Win::id`). Ids, not places: while the palette is open a shell
-    /// can end or a close can be undone, and a place would then be another window.
     Window(u32),
-    /// Go to the first window of the group with this id (`Group::id`).
     Group(u32),
-    /// Collapse or expand the group with this id.
     Fold(u32),
-    /// The panel of SSH servers.
     Hosts,
-    /// Connect to the server with this index in the book (`ssh::Book::hosts`).
     Ssh(u32),
 }
 
-/// The commands with nothing to say but their name, in the order of their ids.
 const FIXED: [Cmd; 22] = [
     Cmd::NewWindow,
     Cmd::NewGroup,
@@ -94,35 +61,28 @@ const FIXED: [Cmd; 22] = [
     Cmd::Hosts,
 ];
 
-/// The id of a command that takes a number: the kind in the two high bits, the number in the other thirty.
 const KIND: u32 = 3 << 30;
 const WINDOW: u32 = 1 << 30;
 const GROUP: u32 = 2 << 30;
 const FOLD: u32 = 3 << 30;
-/// The largest number a window or a group can carry (a window's id counts every window ever opened).
 const MAX_N: u32 = !KIND;
-/// A server's id: in the fixed commands' kind, this bit and the server's index under it.
 const SSH: u32 = 1 << 29;
 
-/// A window's id as `Cmd::Window` carries it.
 pub fn short(id: u64) -> u32 {
     (id & MAX_N as u64) as u32
 }
 
 impl Cmd {
-    /// The number the list carries for this command (`Entry::id`).
     pub fn id(self) -> u32 {
         match self {
             Cmd::Window(n) => WINDOW | n.min(MAX_N),
             Cmd::Group(n) => GROUP | n.min(MAX_N),
             Cmd::Fold(n) => FOLD | n.min(MAX_N),
             Cmd::Ssh(n) => SSH | n.min(SSH - 1),
-            // The rest are numbered from 1 in the order of `FIXED`.
             c => FIXED.iter().position(|&f| f == c).map_or(0, |i| i as u32 + 1),
         }
     }
 
-    /// The command an id stands for.
     pub fn from_id(id: u32) -> Option<Cmd> {
         let n = id & MAX_N;
         match id & KIND {
@@ -136,44 +96,30 @@ impl Cmd {
     }
 }
 
-/// A window as the palette lists it.
 pub struct WinInfo {
-    /// Its `Win::id`.
     pub id: u64,
     pub title: String,
-    /// Its directory, in short form.
     pub place: String,
-    /// The group it is in (an index into `State::groups`).
     pub group: Option<usize>,
 }
 
-/// A saved server as the palette lists it.
 pub struct HostInfo {
-    /// Its index in the book.
     pub index: u32,
     pub alias: String,
-    /// `user@address:port`.
     pub target: String,
     pub hostname: String,
 }
 
-/// What the palette is built from: the app's windows and groups at the moment it opens.
 pub struct State<'a> {
     pub wins: &'a [WinInfo],
-    /// The saved servers, the last used first.
     pub hosts: &'a [HostInfo],
     pub groups: &'a [GroupItem],
-    /// The window on screen and how many panes it has.
     pub cur: usize,
     pub panes: usize,
-    /// The columns and rows of the split on screen (`(1, 1)`: none).
     pub split: (usize, usize),
-    /// Whether the app has an overview of its windows to open.
     pub overview: bool,
 }
 
-/// Text that finds an entry without being shown, in both languages: the reference's `kw` plus the English
-/// for each, so the palette finds a command whatever language the window speaks.
 mod kw {
     pub const NEW_WINDOW: &str = "tab pestaña";
     pub const NEW_GROUP: &str = "agrupar";
@@ -195,17 +141,14 @@ mod kw {
     pub const SERVER: &str = "servidor conectar server connect";
 }
 
-/// The shortcut of the command that opens window `i`: `Alt+1` to `Alt+9`, none beyond.
 fn window_keys(i: usize) -> String {
     if i < 9 { format!("Alt+{}", i + 1) } else { String::new() }
 }
 
-/// "3 windows", "1 window".
 fn count(n: usize) -> String {
     format!("{n} {}", tr(if n == 1 { Str::CmdWindowOne } else { Str::CmdWindowMany }))
 }
 
-/// The entries the palette lists for `s`, filtered by an empty query (so every one is shown, under its heading).
 pub fn build(s: &State) -> List {
     let mut list = List::default();
     let actions = tr(Str::OvGroupActions);
@@ -270,7 +213,6 @@ pub fn build(s: &State) -> List {
         list.push(Entry { label: &label, keywords: kw::FOLD, group: heading, mark: Mark::Dot(x.color), id: Cmd::Fold(x.id).id(), ..Entry::default() });
     }
 
-    // The servers, in the cyan of their group (`Dot(2)`).
     let heading = tr(Str::HostsGroup);
     for h in s.hosts {
         let label = format!("ssh {}", h.alias);
@@ -281,10 +223,8 @@ pub fn build(s: &State) -> List {
     list
 }
 
-/// A window of the design board and of the tests: a group of three windows and one apart.
 #[cfg(test)]
 pub fn sample() -> (Vec<WinInfo>, Vec<GroupItem>) {
-    // Ids that are their places, so that the tests read `Window(1)` for the second one.
     let win = |id, title: &str, place: &str, group| WinInfo { id, title: title.into(), place: place.into(), group };
     (
         vec![
@@ -302,16 +242,13 @@ mod tests {
     use super::*;
 
     fn state<'a>(wins: &'a [WinInfo], groups: &'a [GroupItem]) -> State<'a> {
-        // The window on screen is the one in no group.
         State { wins, hosts: &[], groups, cur: 3, panes: 1, split: (1, 1), overview: false }
     }
 
-    /// The commands the list shows, in order.
     fn shown(l: &List) -> Vec<Cmd> {
         (0..l.len()).map(|n| Cmd::from_id(l.id(l.index(n).unwrap())).unwrap()).collect()
     }
 
-    /// What `query` keeps, best first.
     fn found(wins: &[WinInfo], groups: &[GroupItem], query: &str) -> Vec<Cmd> {
         let mut l = build(&state(wins, groups));
         l.filter(query);
@@ -336,13 +273,11 @@ mod tests {
         let (wins, groups) = sample();
         let l = build(&state(&wins, &groups));
         let cmds = shown(&l);
-        // The reference's actions, less the overview this app has not got, then each window, then the group's two.
         assert_eq!(cmds.len(), 14 + 4 + 2, "{cmds:?}");
         assert_eq!(&cmds[..3], &[Cmd::NewWindow, Cmd::NewGroup, Cmd::NewPane], "the reference's order");
         assert_eq!(cmds[13], Cmd::CloseWindow);
         assert_eq!(&cmds[14..], &[Cmd::Window(0), Cmd::Window(1), Cmd::Window(2), Cmd::Window(3), Cmd::Group(0), Cmd::Fold(0)]);
         assert!(!cmds.contains(&Cmd::Overview), "no overview, no entry");
-        // The groups are the headings of a list with no query: three, in that order.
         let heads: Vec<&str> = (0..l.len()).map(|n| l.group(l.index(n).unwrap())).fold(Vec::new(), |mut v, g| {
             if v.last() != Some(&g) {
                 v.push(g);
@@ -355,7 +290,6 @@ mod tests {
     #[test]
     fn the_first_fifteen_rows_are_the_references_actions_in_its_order() {
         let (wins, groups) = sample();
-        // Whatever the window on screen is: the reference's list is never reordered, the extras come after it.
         for (cur, panes) in [(3, 1), (0, 1), (0, 3)] {
             let cmds = shown(&build(&State { wins: &wins, hosts: &[], groups: &groups, cur, panes, split: (panes, 1), overview: true }));
             assert_eq!(
@@ -389,22 +323,17 @@ mod tests {
             let l = build(&State { wins: &wins, hosts: &[], groups: &groups, cur, panes, split: (panes, 1), overview });
             shown(&l)
         };
-        // Window 0 is in a group: it can leave it; window 3 is not.
         assert!(with(0, 1, false).contains(&Cmd::Ungroup));
         assert!(!with(3, 1, false).contains(&Cmd::Ungroup));
-        // Closing a pane needs more than one.
         assert!(!with(0, 1, false).contains(&Cmd::ClosePane));
         assert!(with(0, 2, false).contains(&Cmd::ClosePane));
-        // The overview, only once the app has one, in the reference's place (after the splits).
         let cmds = with(0, 1, true);
         let at = cmds.iter().position(|&c| c == Cmd::Overview).unwrap();
         assert_eq!(cmds[at - 1], Cmd::SplitRows);
         assert_eq!(cmds[at + 1], Cmd::Hosts, "then the servers, as the reference (less its full screen)");
-        // Both extras come after the reference's last action, close the pane first.
         let cmds = with(0, 2, true);
         let close = cmds.iter().position(|&c| c == Cmd::CloseWindow).unwrap();
         assert_eq!(&cmds[close + 1..close + 3], &[Cmd::ClosePane, Cmd::Ungroup]);
-        // No windows at all (the app always has one, but the list must not index past what it was given).
         assert!(shown(&build(&State { wins: &[], hosts: &[], groups: &[], cur: 0, panes: 1, split: (1, 1), overview: false })).len() >= 14);
     }
 
@@ -422,11 +351,9 @@ mod tests {
         assert_eq!(listed((3, 1)), [Cmd::Wider, Cmd::Narrower, Cmd::EvenPanes]);
         assert_eq!(listed((1, 3)), [Cmd::Taller, Cmd::Shorter, Cmd::EvenPanes]);
         assert_eq!(listed((2, 2)), all);
-        // After the reference's actions and the other extras.
         let cmds = with((2, 2), "");
         let ungroup = cmds.iter().position(|&c| c == Cmd::Ungroup).unwrap();
         assert_eq!(&cmds[ungroup + 1..ungroup + 6], all);
-        // The user's words find them, in either language.
         for q in ["agrandar", "achicar", "resize", "tamaño"] {
             assert!(with((2, 2), q).contains(&Cmd::Wider) || with((2, 2), q).contains(&Cmd::Shorter), "{q}");
         }
@@ -464,12 +391,10 @@ mod tests {
         assert_eq!(l.mark(w), Mark::Icon(Icon::Prompt));
         let g = entry(Cmd::Group(0));
         assert_eq!((l.label(g), l.desc(g), l.mark(g)), ("arcton", "3 windows", Mark::Dot(1)));
-        // Ten windows: the tenth has no digit.
         let many: Vec<WinInfo> = (0..10).map(|i| WinInfo { id: i, title: format!("w{i}"), place: "~".into(), group: None }).collect();
         let l = build(&State { wins: &many, hosts: &[], groups: &[], cur: 0, panes: 1, split: (1, 1), overview: false });
         let tenth = (0..l.total()).find(|&e| l.id(e) == Cmd::Window(9).id()).unwrap();
         assert_eq!(l.keys(tenth), "");
-        // A group of one says "1 window".
         let one = [GroupItem { id: 0, name: "solo".into(), color: 0, collapsed: false, count: 1, busy: false, label_w: 0 }];
         let l = build(&state(&wins, &one));
         let g = (0..l.total()).find(|&e| l.id(e) == Cmd::Group(0).id()).unwrap();
@@ -478,14 +403,11 @@ mod tests {
 
     #[test]
     fn a_window_or_group_entry_names_its_id_and_not_its_place() {
-        // Window 7 is the first in the list and group 5 the only one: when the list changes under the palette (a shell
-        // ends, a close is undone) the entry still means the same window and group.
         let win = |id, title: &str, group| WinInfo { id, title: title.into(), place: "~".into(), group };
         let wins = [win(7, "a", Some(0)), win(2, "b", None)];
         let groups = [GroupItem { id: 5, name: "g".into(), color: 0, collapsed: false, count: 1, busy: false, label_w: 0 }];
         let cmds = shown(&build(&state(&wins, &groups)));
         assert_eq!(&cmds[cmds.len() - 4..], &[Cmd::Window(7), Cmd::Window(2), Cmd::Group(5), Cmd::Fold(5)]);
-        // A window's id is long: what does not fit in an entry's number is dropped, as the app's lookup does.
         assert_eq!(short(7), 7);
         assert_eq!(short((1 << 40) | 9), 9);
     }
@@ -514,18 +436,14 @@ mod tests {
     #[test]
     fn typing_finds_windows_by_their_group_and_their_directory() {
         let (wins, groups) = sample();
-        // «servidor»: its own title first.
         assert_eq!(found(&wins, &groups, "servidor")[0], Cmd::Window(1));
-        // A directory finds the three windows that are there, the one whose title comes first ranked first.
         let r = found(&wins, &groups, "apps/arcton");
         assert_eq!(r, [Cmd::Window(0), Cmd::Window(2), Cmd::Window(1)], "by where the query sits in «title directory»");
-        // The group's name finds its windows (by the group in the description), the group, and the fold command.
         let r = found(&wins, &groups, "arcton");
         for c in [Cmd::Window(0), Cmd::Group(0), Cmd::Fold(0)] {
             assert!(r.contains(&c), "{c:?} in {r:?}");
         }
         assert!(!r.contains(&Cmd::Window(3)), "the loose window is not in it");
-        // Accents and case do not matter, in either direction.
         assert_eq!(found(&wins, &groups, "PESTANA")[0], Cmd::NewWindow);
         assert_eq!(found(&wins, &groups, "pestaña")[0], Cmd::NewWindow);
     }
@@ -540,11 +458,9 @@ mod tests {
         assert_eq!(first("lateral"), Some(Cmd::TogglePanel));
         assert_eq!(first("preferences"), Some(Cmd::Settings));
         assert_eq!(first("opacidad"), Some(Cmd::Settings));
-        // The letters in order are enough, but a whole query is ranked above them.
         let r = found(&wins, &groups, "nwt");
         assert!(r.contains(&Cmd::NewWindow), "N-ew W-indow T-ab in order: {r:?}");
         assert!(found(&wins, &groups, "zzzz").is_empty());
-        // Four ways to the same thing rank by where the query sits: «tab» is in the new window's hidden words.
         assert_eq!(first("tab"), Some(Cmd::NewWindow));
     }
 
@@ -565,7 +481,6 @@ mod tests {
 
     #[test]
     fn the_selection_runs_the_command_the_row_stands_for() {
-        // What the app does with `Nav::Chose`: the id of the entry under the selection is the command.
         let (wins, groups) = sample();
         let mut l = build(&state(&wins, &groups));
         l.filter("servidor");
