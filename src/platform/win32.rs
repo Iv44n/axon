@@ -471,11 +471,10 @@ impl Win {
 
     pub fn framebuffer(&mut self, w: usize, h: usize) -> Option<&mut [u32]> {
         let s = self.s();
-        if (s.bw, s.bh) != (w, h) || s.bits.is_null() {
-            if w == 0 || h == 0 || !s.realloc(w, h) {
+        if ((s.bw, s.bh) != (w, h) || s.bits.is_null())
+            && (w == 0 || h == 0 || !s.realloc(w, h)) {
                 return None;
             }
-        }
         // SAFETY: the DIB section holds `bw * bh` pixels and nothing else touches them while the app draws.
         Some(unsafe { std::slice::from_raw_parts_mut(self.s().bits, w * h) })
     }

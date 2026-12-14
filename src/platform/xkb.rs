@@ -43,6 +43,7 @@ struct Fns {
     compose_reset: unsafe extern "C" fn(Ptr),
 }
 
+#[allow(clippy::missing_transmute_annotations)]
 fn load_fns() -> Option<Fns> {
     // SAFETY: plain dlopen/dlsym of a system library; every symbol is cast to the signature
     // documented in xkbcommon.h and xkbcommon-compose.h, and a missing one aborts the load.
@@ -63,7 +64,7 @@ fn load_fns() -> Option<Fns> {
                 if p.is_null() {
                     return None;
                 }
-                std::mem::transmute(p)
+                std::mem::transmute::<*mut c_void, _>(p)
             }};
         }
         Some(Fns {

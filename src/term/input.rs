@@ -108,11 +108,10 @@ pub fn encode_key(k: &XKey, mode: TermMode) -> Option<Vec<u8>> {
 
 fn text_key(k: &XKey) -> Option<Vec<u8>> {
     let m = k.mods;
-    if m.ctrl {
-        if let Some(b) = char::from_u32(k.sym).filter(|c| c.is_ascii() && !c.is_ascii_control()).and_then(ctrl_byte) {
+    if m.ctrl
+        && let Some(b) = char::from_u32(k.sym).filter(|c| c.is_ascii() && !c.is_ascii_control()).and_then(ctrl_byte) {
             return Some(if m.alt { vec![0x1b, b] } else { vec![b] });
         }
-    }
     if k.text.is_empty() {
         return None;
     }

@@ -71,7 +71,7 @@ fn own_shell() -> Option<tty::Shell> {
         } else {
             Vec::new()
         };
-        return Some(tty::Shell::new(quote_program(&shell), args));
+        Some(tty::Shell::new(quote_program(&shell), args))
     }
 }
 

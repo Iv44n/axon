@@ -479,7 +479,8 @@ fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
     }
     if let Some((pos, hover)) = s.side {
         const NAMES: [&str; 12] = ["arcton", "servidor", "pruebas", "logs", "build", "docs", "api", "web", "db", "cache", "queue", "cron"];
-        let (rows, win_group, cur): (Vec<(&str, bool, bool, Status)>, Vec<Option<usize>>, usize) = match s.panes {
+        type Row<'a> = (&'a str, bool, bool, Status);
+        let (rows, win_group, cur): (Vec<Row>, Vec<Option<usize>>, usize) = match s.panes {
             Some(ps) => {
                 let mut rows: Vec<_> = (0..ps.n).map(|j| (NAMES[j % NAMES.len()], j == ps.focus, false, pane_status(j))).collect();
                 rows.extend([("~", false, false, Status::Idle), ("notas", false, false, Status::Idle)]);

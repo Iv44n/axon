@@ -251,11 +251,8 @@ impl App {
             let _ = std::fs::write(run.dir.join("frame.argb"), raw);
         }
         let ok = failure.is_none();
-        match failure {
-            Some(f) => {
-                let _ = writeln!(run.log, "FAILED: {f}\n--- the pane's text ---\n{}", self.selftest_text());
-            }
-            None => {}
+        if let Some(f) = failure {
+            let _ = writeln!(run.log, "FAILED: {f}\n--- the pane's text ---\n{}", self.selftest_text());
         }
         let _ = writeln!(run.log, "RESULT: {}", if ok { "ok" } else { "FAILED" });
         let _ = std::fs::create_dir_all(&run.dir);

@@ -249,13 +249,11 @@ fn build_rows<L: EventListener>(g: &mut impl Glyphs, term: &Term<L>, fold: &Fold
             let flags = cell.flags;
 
             let mut fg_c = cell.fg;
-            if flags.contains(Flags::BOLD) {
-                if let Color::Named(n) = fg_c {
-                    if (n as usize) < 8 {
+            if flags.contains(Flags::BOLD)
+                && let Color::Named(n) = fg_c
+                    && (n as usize) < 8 {
                         fg_c = Color::Indexed(n as u8 + 8);
                     }
-                }
-            }
             let mut fg = color::resolve(fg_c, colors);
             let mut bg = color::resolve(cell.bg, colors);
             let mut bg_default = matches!(cell.bg, Color::Named(NamedColor::Background)) || bg == default_bg;

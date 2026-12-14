@@ -45,13 +45,11 @@ pub fn encode(ev: &KeyEvent, m: ModifiersState, mode: TermMode) -> Option<Vec<u8
         return Some(out);
     }
 
-    if m.control_key() {
-        if let Key::Character(s) = &ev.logical_key {
-            if let Some(b) = ctrl_byte(s.chars().next()?) {
+    if m.control_key()
+        && let Key::Character(s) = &ev.logical_key
+            && let Some(b) = ctrl_byte(s.chars().next()?) {
                 return Some(if m.alt_key() { vec![0x1b, b] } else { vec![b] });
             }
-        }
-    }
     text_bytes(ev, m)
 }
 

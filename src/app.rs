@@ -679,14 +679,13 @@ impl App {
         let seen = self.shown().run();
         for i in 0..self.wins.len() {
             for j in 0..self.wins[i].panes.len() {
-                if !seen.contains(&i) && self.wins[i].panes[j].proxy.pending.swap(false, Ordering::AcqRel) {
-                    if !self.wins[i].unread {
+                if !seen.contains(&i) && self.wins[i].panes[j].proxy.pending.swap(false, Ordering::AcqRel)
+                    && !self.wins[i].unread {
                         self.wins[i].panes[j].read_dir();
                         self.wins[i].unread = true;
                         self.side_dirty = true;
                         self.dirty = true;
                     }
-                }
                 loop {
                     let Some((at, hook)) = self.wins[i].panes[j].proxy.hooks.lock().unwrap().pop_front() else { break };
                     let p = &mut self.wins[i].panes[j];

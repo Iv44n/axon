@@ -3,7 +3,7 @@ pub(super) fn png(fb: &[u32], w: usize, h: usize) -> Vec<u8> {
     let mut rgba = Vec::with_capacity(stride * h);
     for &px in fb {
         let a = px >> 24;
-        let un = |c: u32| if a == 0 { 0 } else { ((c * 255 + a / 2) / a).min(255) as u8 };
+        let un = |c: u32| (c * 255 + a / 2).checked_div(a).map_or(0, |v| v.min(255) as u8);
         rgba.extend_from_slice(&[un((px >> 16) & 255), un((px >> 8) & 255), un(px & 255), a as u8]);
     }
     let mut raw = Vec::with_capacity((stride + 1) * h);
