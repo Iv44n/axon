@@ -35,7 +35,7 @@ use crate::{
     config::{self, Chip, Config, FontCfg},
     context::{self, Context, Probe},
     ctxmenu, dnd, field, group_dialog,
-    groups::{self, Group},
+    groups::{self, Group, GroupItem},
     input, mouse,
     overlay::{self, Click, Geo, Overlay, Ran, Reply, Stack},
     paint::Paint,
@@ -337,7 +337,7 @@ struct App {
     head_click: Option<(u32, u32)>,
     answer: group_dialog::Answer,
     /// The groups as the list shows them (names, counts, which are folded and busy), rebuilt with `entries`.
-    gitems: Vec<side::GroupItem>,
+    gitems: Vec<GroupItem>,
     /// A press on the list that may be a drag, when the spinners are painted next (none: no command runs, so
     /// nothing is scheduled and idle stays at 0 % CPU), and the moment they count their turns from.
     dnd: Option<Dnd>,
@@ -613,13 +613,13 @@ fn fill_items(items: &mut side::Items, wins: &[Win], cur: usize, top: bool, edit
 }
 
 /// The groups as the panel shows them: each pane counts as a window of its group (the reference's `windowCount`).
-fn group_items(groups: &[Group], wins: &[Win]) -> Vec<side::GroupItem> {
+fn group_items(groups: &[Group], wins: &[Win]) -> Vec<GroupItem> {
     groups
         .iter()
         .enumerate()
         .map(|(g, x)| {
             let members = || wins.iter().filter(move |w| w.group == Some(g));
-            side::GroupItem {
+            GroupItem {
                 id: x.id,
                 name: x.name.clone(),
                 color: x.color,
@@ -643,7 +643,7 @@ fn edit_of(f: &field::Field) -> side::Edit<'_> {
 
 /// Paints the panel of windows over its cleared box.
 #[allow(clippy::too_many_arguments)]
-fn paint_side(soft: &Soft, fb: &mut [u32], items: &side::Items, groups: &[side::GroupItem], entries: &[side::Entry], right: bool, look: side::Look, edit: Editing, scratch: &mut Vec<u8>) {
+fn paint_side(soft: &Soft, fb: &mut [u32], items: &side::Items, groups: &[GroupItem], entries: &[side::Entry], right: bool, look: side::Look, edit: Editing, scratch: &mut Vec<u8>) {
     let (Some(rect), Some(b)) = (soft.side_rect(), side_box(soft)) else { return };
     soft.clear_rect(fb, rect);
     side::paint(soft, fb, b, !right, tr(Str::Windows), entries, groups, items, look, scratch);
@@ -654,7 +654,7 @@ fn paint_side(soft: &Soft, fb: &mut [u32], items: &side::Items, groups: &[side::
 
 /// Paints the tabs in the title bar, over the bar cleared between the buttons.
 #[allow(clippy::too_many_arguments)]
-fn paint_tabs(soft: &Soft, fb: &mut [u32], items: &side::Items, groups: &[side::GroupItem], entries: &[side::Entry], (w, first): (u32, usize), look: side::Look, edit: Editing, scratch: &mut Vec<u8>) {
+fn paint_tabs(soft: &Soft, fb: &mut [u32], items: &side::Items, groups: &[GroupItem], entries: &[side::Entry], (w, first): (u32, usize), look: side::Look, edit: Editing, scratch: &mut Vec<u8>) {
     let (ox, oy) = soft.origin();
     let (x0, x1) = tabs_span(w);
     soft.clear_rect(fb, (ox + x0 as usize, oy, ox + x1 as usize, oy + chrome::TITLE_H));
@@ -665,13 +665,13 @@ fn paint_tabs(soft: &Soft, fb: &mut [u32], items: &side::Items, groups: &[side::
 }
 
 /// Turns the spinners of the panel a step (`side::paint_spin`): only the rings are painted again.
-fn spin_side(soft: &Soft, fb: &mut [u32], items: &side::Items, groups: &[side::GroupItem], entries: &[side::Entry], look: side::Look) {
+fn spin_side(soft: &Soft, fb: &mut [u32], items: &side::Items, groups: &[GroupItem], entries: &[side::Entry], look: side::Look) {
     let Some(b) = side_box(soft) else { return };
     side::paint_spin(soft, fb, side::Layout::Side { x0: b.0, y0: b.1, w: b.2, entries }, b.1 + b.3, entries, groups, items, look);
 }
 
 /// The same for the tabs in the title bar.
-fn spin_tabs(soft: &Soft, fb: &mut [u32], items: &side::Items, groups: &[side::GroupItem], entries: &[side::Entry], (w, first): (u32, usize), look: side::Look) {
+fn spin_tabs(soft: &Soft, fb: &mut [u32], items: &side::Items, groups: &[GroupItem], entries: &[side::Entry], (w, first): (u32, usize), look: side::Look) {
     let (x0, x1) = tabs_span(w);
     let lay = side::Layout::Top { x0, x1, entries, groups, first };
     side::paint_spin(soft, fb, lay, 0, entries, groups, items, look);
@@ -1302,7 +1302,7 @@ impl App {
     /// Leaves the panels' room beside the grid, at the sides the settings say, and tells the settings panel where
     /// its box is.
     fn apply_inset(&mut self) {
-        let prefs_w = if self.panel.is_some() || self.hosts.is_some() { settings::panel_width(self.w) } else { 0 };
+        let prefs_w = if self.panel.is_some() || self.hosts.is_some() { Dock::panel_width(self.w) } else { 0 };
         let (side, prefs) = docks(&self.cfg.windows, prefs_w, self.w);
         self.soft.set_ui(self.ui);
         self.soft.set_docks(side, prefs);
@@ -3444,7 +3444,7 @@ mod tests {
         assert_eq!((side.w, prefs.w), (0, 198));
         // At every width a window can have, with the settings open or not, the grid keeps its room.
         for ww in 320..1200 {
-            for prefs_w in [0, settings::panel_width(ww)] {
+            for prefs_w in [0, Dock::panel_width(ww)] {
                 let (a, b) = docks(&cfg, prefs_w, ww);
                 assert!(ww >= a.w + b.w + MIN_GRID, "{ww} {prefs_w}");
             }

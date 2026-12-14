@@ -355,7 +355,7 @@ impl Hosts {
             scroll: 0,
             hover: Hit::Outside,
             fade: Fade::full(),
-            rect: (0, 0, crate::settings::PANEL_W, 570),
+            rect: (0, 0, crate::soft::Dock::PANEL_W, 570),
             hairline_left: true,
             narrow: false,
             text: Text::load(),

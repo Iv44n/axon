@@ -23,10 +23,10 @@
 //! history* (the shell's `Ctrl+R`) instead. The reference's search box says "workflows" but defines none.
 use crate::{
     config::TabsPos,
+    groups::GroupItem,
     i18n::{Str, tr},
     icons::Icon,
     list::{Entry, List, Mark},
-    side::GroupItem,
 };
 
 /// The tag the palette is opened under (what `Ran` is matched on).

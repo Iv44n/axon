@@ -17,11 +17,12 @@ use alacritty_terminal::{Term, event::EventListener, grid::Dimensions, vte::ansi
 use crate::{
     cell::{Cell, Glyphs, pack},
     i18n::{Str, tr},
+    icons,
     palette,
     config::Chip,
     context::Context,
     history::{self, History, Run},
-    paint::{Paint, seg},
+    paint::Paint,
     soft::{Soft, Target},
     view::{self, View},
 };
@@ -170,7 +171,7 @@ pub fn paint_line(soft: &Soft, fb: &mut [u32], ctx: &Context, chips: &[Chip], (w
     for slot in layout(ctx, chips, &d, left, right) {
         let color = color(slot.chip);
         let mut p = Paint { fb: &mut *fb, w, h, ox: ox as i32, oy: oy as i32, fade: fade * ALPHA };
-        icon(&mut p, slot.chip, slot.x as f32 + d.icon as f32 / 2.0, cy, d.k, color);
+        icons::chip(&mut p, slot.chip, slot.x as f32 + d.icon as f32 / 2.0, cy, d.k, color);
 
         // The text: one cell per character, in the chip's colour as seen through its opacity.
         let fg = pack((color[0] * 255.0) as u8, (color[1] * 255.0) as u8, (color[2] * 255.0) as u8, (255.0 * ALPHA * fade) as u8);
@@ -223,9 +224,9 @@ fn paint_run(soft: &Soft, fb: &mut [u32], run: &Run, (cy, right): (f32, usize), 
         p.shape(x0 as i32 - 1, (cy - size as f32) as i32, (x0 + size) as i32 + 2, (cy + size as f32) as i32 + 1, hue, 1.0, &|px, py| {
             let (gx, gy) = ((px - mx) / k + 8.0, (py - my) / k + 8.0);
             let d = if ok {
-                dist_poly(gx, gy, &[(3.5, 8.5), (6.5, 11.5), (12.5, 4.5)], false)
+                icons::dist_poly(gx, gy, &[(3.5, 8.5), (6.5, 11.5), (12.5, 4.5)], false)
             } else {
-                dist_poly(gx, gy, &[(4.0, 4.0), (12.0, 12.0)], false).min(dist_poly(gx, gy, &[(12.0, 4.0), (4.0, 12.0)], false))
+                icons::dist_poly(gx, gy, &[(4.0, 4.0), (12.0, 12.0)], false).min(icons::dist_poly(gx, gy, &[(12.0, 4.0), (4.0, 12.0)], false))
             };
             (t / 2.0 + 0.5 - d * k).clamp(0.0, 1.0)
         });
@@ -407,65 +408,6 @@ fn used_cols<L: EventListener>(term: &Term<L>, line: i32) -> usize {
     (0..cols).rev().find(|&c| !matches!(grid[line][Column(c)].c, ' ' | '\0')).map_or(0, |c| c + 1)
 }
 
-/// The chip's icon: a 14 px design scaled by `k`, centred on `(cx, cy)`.
-pub fn icon(p: &mut Paint, chip: Chip, cx: f32, cy: f32, k: f32, c: [f32; 3]) {
-    let r = 9.0 * k;
-    let (x0, y0, x1, y1) = ((cx - r).floor() as i32, (cy - r).floor() as i32, (cx + r).ceil() as i32 + 1, (cy + r).ceil() as i32 + 1);
-    p.shape(x0, y0, x1, y1, c, 0.95, &|px, py| icon_coverage(chip, cx + (px - cx) / k, cy + (py - cy) / k, cx, cy));
-}
-
-/// Distance from `(px, py)` to the polyline through `pts` (closed: back to the first point).
-fn dist_poly(px: f32, py: f32, pts: &[(f32, f32)], closed: bool) -> f32 {
-    let n = pts.len();
-    let segs = if closed { n } else { n - 1 };
-    (0..segs).map(|i| seg(px, py, pts[i], pts[(i + 1) % n])).fold(f32::MAX, f32::min)
-}
-
-/// Scale from the 16-unit grid the icons are drawn on (the reference's SVGs) to the 14 px design.
-const GRID: f32 = 14.0 / 16.0;
-
-/// Coverage of the icon at `(px, py)` in the 14 px design around `(cx, cy)`: the outline icons of the
-/// `terminal.html` reference, drawn from their 16-unit paths with a 1.5-unit round stroke.
-fn icon_coverage(chip: Chip, px: f32, py: f32, cx: f32, cy: f32) -> f32 {
-    // Back to the 16-unit grid, centred on (8, 8).
-    let (x, y) = ((px - cx) / GRID + 8.0, (py - cy) / GRID + 8.0);
-    let t = 1.5;
-    let stroke = |d: f32| ((t / 2.0 + 0.5 / GRID - d.abs()) * GRID).clamp(0.0, 1.0);
-    let poly = |pts: &[(f32, f32)], closed: bool| stroke(dist_poly(x, y, pts, closed));
-    let circle = |ox: f32, oy: f32, r: f32| stroke((x - ox).hypot(y - oy) - r);
-    match chip {
-        Chip::Time => circle(8.0, 8.0, 5.8).max(poly(&[(8.0, 4.8), (8.0, 8.0), (10.2, 9.4)], false)),
-        Chip::User => {
-            // The shoulders: the upper half of an ellipse 10.4 wide and 8 tall resting on y = 13.5.
-            let (u, v) = ((x - 8.0) / 5.2, (y - 13.5) / 4.0);
-            let shoulders = if y <= 13.5 { stroke(((u * u + v * v).sqrt() - 1.0) * 4.2) } else { 0.0 };
-            circle(8.0, 5.5, 2.6).max(shoulders)
-        }
-        Chip::Host => {
-            let d = crate::chrome::rounded_rect(x - 2.0, y - 3.0, 12.0, 8.0, 1.4);
-            stroke(d).max(poly(&[(6.0, 13.5), (10.0, 13.5)], false)).max(poly(&[(8.0, 11.0), (8.0, 13.5)], false))
-        }
-        Chip::Env => poly(&[(8.0, 2.0), (13.0, 5.0), (13.0, 11.0), (8.0, 14.0), (3.0, 11.0), (3.0, 5.0)], true),
-        Chip::Pyenv => poly(&[(5.5, 5.0), (3.0, 8.0), (5.5, 11.0)], false).max(poly(&[(10.5, 5.0), (13.0, 8.0), (10.5, 11.0)], false)),
-        Chip::Dir => poly(
-            &[(2.0, 4.5), (3.4, 3.1), (6.0, 3.1), (7.4, 4.7), (11.6, 4.7), (13.0, 6.1), (13.0, 11.5), (11.6, 12.9), (3.4, 12.9), (2.0, 11.5)],
-            true,
-        ),
-        Chip::Branch => circle(4.5, 3.5, 1.6)
-            .max(circle(4.5, 12.5, 1.6))
-            .max(circle(11.5, 5.5, 1.6))
-            .max(poly(&[(4.5, 5.1), (4.5, 10.9)], false))
-            .max(poly(&[(11.5, 7.1), (11.0, 8.8), (9.6, 9.9), (7.6, 10.5), (5.3, 11.1)], false)),
-        Chip::Changes => poly(&[(3.0, 13.0), (3.7, 10.0), (10.5, 3.2), (11.2, 2.9), (12.5, 3.5), (12.8, 4.6), (12.5, 5.2), (5.7, 12.0)], true),
-        Chip::Kube => circle(8.0, 8.0, 5.6)
-            .max(circle(8.0, 8.0, 1.4))
-            .max(poly(&[(8.0, 2.4), (8.0, 5.6)], false))
-            .max(poly(&[(8.0, 10.4), (8.0, 13.6)], false))
-            .max(poly(&[(2.4, 8.0), (5.6, 8.0)], false))
-            .max(poly(&[(10.4, 8.0), (13.6, 8.0)], false)),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -518,21 +460,6 @@ mod tests {
     }
 
     #[test]
-    fn every_icon_draws_something_inside_its_box_and_nothing_outside() {
-        for chip in Chip::ALL {
-            let (w, h) = (40usize, 40usize);
-            let mut fb = vec![0u32; w * h];
-            icon(&mut Paint { fb: &mut fb, w, h, ox: 0, oy: 0, fade: 1.0 }, chip, 20.0, 20.0, 1.0, [1.0, 1.0, 1.0]);
-            let lit: Vec<usize> = (0..w * h).filter(|&i| fb[i] >> 24 != 0).collect();
-            assert!(lit.len() > 12, "{chip:?} drew {} pixels", lit.len());
-            for i in lit {
-                let (x, y) = ((i % w) as i32, (i / w) as i32);
-                assert!((12..=28).contains(&x) && (12..=28).contains(&y), "{chip:?} at {x},{y}");
-            }
-        }
-    }
-
-    #[test]
     fn chips_follow_the_reference_s_proportions() {
         // 14 px text gives 11.76 px chips (`.84em`): a 12 px icon (1.05 em) 5 px from the text (.45 em), and 15 px
         // between chips (1.1 em of the grid's font).
@@ -552,7 +479,7 @@ mod tests {
             let ink = |k: f32| {
                 let (w, h) = (40usize, 40usize);
                 let mut fb = vec![0u32; w * h];
-                icon(&mut Paint { fb: &mut fb, w, h, ox: 0, oy: 0, fade: 1.0 }, chip, 20.0, 20.0, k, [1.0, 1.0, 1.0]);
+                icons::chip(&mut Paint { fb: &mut fb, w, h, ox: 0, oy: 0, fade: 1.0 }, chip, 20.0, 20.0, k, [1.0, 1.0, 1.0]);
                 let lit: Vec<usize> = (0..w * h).filter(|&i| fb[i] >> 24 != 0).collect();
                 let (lo, hi) = lit.iter().fold((99i32, 0i32), |(lo, hi), &i| (lo.min((i % w) as i32), hi.max((i % w) as i32)));
                 (lit.len(), hi - lo)

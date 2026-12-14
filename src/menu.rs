@@ -14,7 +14,7 @@ use crate::{
     input::sym,
     overlay::{Cap, Click, Cx, Cursor, Fade, Geo, Ink, Out, Overlay, POP, PX_HEAD, PX_MENU, Rect, SHADOW_POP, Text, accent, card, faint, fg, inside, kbd, kbd_width},
     paint::{Paint, WHITE},
-    side::group_color,
+    palette::group_color,
     plat::Key,
 };
 
@@ -100,7 +100,7 @@ impl Menu {
         self.push(Kind::Item, label, shortcut, flags, NO_DOT, id)
     }
 
-    /// An item with a group's colour dot before its label (`color` 0 to 7: `side::group_color`).
+    /// An item with a group's colour dot before its label (`color` 0 to 7: `palette::group_color`).
     pub fn dot(self, label: &str, color: u8, id: u32, flags: u8) -> Menu {
         self.push(Kind::Item, label, "", flags, color % 8, id)
     }

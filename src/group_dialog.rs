@@ -21,7 +21,7 @@ use crate::{
     list::clipped,
     overlay::{BTN_H, CARD, Click, Clicks, Cx, Cursor, Geo, Ink, Modal, Out, Overlay, PX, PX_HINT, PX_SMALL, PX_TITLE, Rect, Text, accent, button, button_width, dim, fg, inside},
     paint::{BLACK, Paint, WHITE, seg},
-    side::group_color,
+    palette::group_color,
     plat::Key,
 };
 

@@ -19,7 +19,7 @@ use crate::{
     input::sym,
     overlay::{Cap, Ink, KBD_GAP, PX, PX_HEAD, PX_SMALL, Rect, Text, accent, dim, faint, fg, kbd, kbd_row},
     paint::{Paint, WHITE},
-    side::group_color,
+    palette::group_color,
     plat::Key,
 };
 

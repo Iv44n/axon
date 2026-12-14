@@ -11,7 +11,7 @@ use crate::cell::{
 };
 use crate::chrome::{self, STATUS_H, TITLE_FROM_RIGHT, TITLE_H, TITLE_X0, Ui};
 use alacritty_terminal::vte::ansi::Rgb;
-use crate::{bar, config::Chip, i18n::{Str, tr}, palette, paint::{Paint, WHITE, seg}, panes::{self, Rect}};
+use crate::{config::Chip, i18n::{Str, tr}, palette, paint::{Paint, WHITE, seg}, panes::{self, Rect}};
 use crate::config::FontCfg;
 use crate::font::{Fonts, GlyphTable, UiFont, special_tiles};
 use crate::view::{Backend, Fold};
@@ -47,6 +47,17 @@ pub const UNFOCUSED: u32 = 184;
 pub struct Dock {
     pub w: u32,
     pub left: bool,
+}
+
+impl Dock {
+    /// The panel's width (the reference's `.prefs`), and the share of the window it may take at most.
+    pub const PANEL_W: i32 = 372;
+    const MAX_SHARE: u32 = 62;
+
+    /// The box's width for a window `ww` wide: 372 px, or 62 % of a narrow window.
+    pub fn panel_width(ww: u32) -> u32 {
+        (Self::PANEL_W as u32).min(ww * Self::MAX_SHARE / 100)
+    }
 }
 
 pub struct Soft {
@@ -971,7 +982,7 @@ impl Soft {
         x = text(self, fb, x, "UTF-8", dim, &mut scratch) + 16;
         if !status.branch.is_empty() {
             let mut p = Paint { fb: &mut *fb, w, h, ox: ox as i32, oy: oy as i32, fade: 1.0 };
-            bar::icon(&mut p, Chip::Branch, x as f32 + 6.5, cy as f32, 0.9, rgb(palette::DIM));
+            crate::icons::chip(&mut p, Chip::Branch, x as f32 + 6.5, cy as f32, 0.9, rgb(palette::DIM));
             x = text(self, fb, x + 19, &status.branch, dim, &mut scratch) + 16;
         }
 

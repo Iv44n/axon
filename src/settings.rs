@@ -25,18 +25,10 @@ use crate::{
     paint::{BLACK, Paint, WHITE, seg},
     palette,
     plat::Key,
+    soft::Dock,
 };
 
 // ----------------------------------------------------------------- layout --
-
-/// The panel's width (the reference's `.prefs`), and the share of the window it may take at most.
-pub const PANEL_W: i32 = 372;
-const MAX_SHARE: u32 = 62;
-
-/// The box's width for a window `ww` wide: 372 px, or 62 % of a narrow window.
-pub fn panel_width(ww: u32) -> u32 {
-    (PANEL_W as u32).min(ww * MAX_SHARE / 100)
-}
 
 /// Header: 10 px above the 28 px close button (the tabs start at 48). Tabs: a 34 px container (3 + 28 + 3 px),
 /// 6 px below it (the body starts at 88). Body: 4 px above its first row, 8 px below its last. Footer: a
@@ -689,7 +681,7 @@ impl Settings {
             focus: true,
             tabs_focus: false,
             scroll: 0,
-            rect: (0, 0, PANEL_W, 570),
+            rect: (0, 0, Dock::PANEL_W, 570),
             hairline_left: true,
         }
     }
@@ -2059,10 +2051,10 @@ mod tests {
 
     #[test]
     fn the_box_is_372_px_or_62_percent_of_a_narrow_window() {
-        assert_eq!(panel_width(1000), 372);
-        assert_eq!(panel_width(900), 372);
-        assert_eq!(panel_width(500), 310);
-        assert_eq!(panel_width(300), 186);
+        assert_eq!(Dock::panel_width(1000), 372);
+        assert_eq!(Dock::panel_width(900), 372);
+        assert_eq!(Dock::panel_width(500), 310);
+        assert_eq!(Dock::panel_width(300), 186);
     }
 
     #[test]
@@ -2107,7 +2099,7 @@ mod tests {
     #[test]
     fn the_tabs_fit_the_panel_and_every_row_fits_its_page() {
         let s = open();
-        assert!(s.tabs_w() + 2 * EDGE <= PANEL_W, "{}", s.tabs_w());
+        assert!(s.tabs_w() + 2 * EDGE <= Dock::PANEL_W, "{}", s.tabs_w());
         assert!(Page::ALL.iter().all(|&p| s.tab_rect(p).0 + s.tab_rect(p).2 <= s.x0() + EDGE + s.tabs_w()));
         // The font page and the windows page fit the default window without scrolling; the input page scrolls.
         let mut t = open();
@@ -2143,7 +2135,7 @@ mod tests {
         assert_eq!(hit_at(&s, 30, 20), Hit::Panel, "the header's blank");
         assert_eq!(hit_at(&s, 3, 150), Hit::Panel, "the body's padding");
         assert_eq!(hit_at(&s, -5, 100), Hit::Outside);
-        assert_eq!(hit_at(&s, PANEL_W + 5, 100), Hit::Outside);
+        assert_eq!(hit_at(&s, Dock::PANEL_W + 5, 100), Hit::Outside);
     }
 
     #[test]
@@ -2972,7 +2964,7 @@ mod tests {
             s.release();
         }
         let c = centre(&s, Chip::Time);
-        drag(&mut s, c, (PANEL_W + 40, 520));
+        drag(&mut s, c, (Dock::PANEL_W + 40, 520));
         assert!(!s.draft.input.chips.contains(&Chip::Time));
         assert_eq!(s.draft.input.chips.len(), Chip::COUNT - 3);
         // Dragging a chip that is off into the bar turns it on, in the slot it is dropped on.

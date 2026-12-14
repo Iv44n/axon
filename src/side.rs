@@ -10,7 +10,8 @@ use crate::{
     icons::{self, Icon},
     dnd::{Grab, Target},
     paint::{Paint, WHITE, seg},
-    palette,
+    groups::GroupItem,
+    palette::{self, group_color},
     soft::Soft,
 };
 
@@ -59,20 +60,6 @@ const DRAGGED: f32 = 0.4;
 /// The marks of a drop (`drop-before`, `drop-after`): a line this thick; and the ring round a group's header.
 const MARK: i32 = 2;
 
-/// The colours a group can have (`GROUP_COLORS` of the reference): the accent and the six hues, and a grey.
-pub fn group_color(i: u8) -> [f32; 3] {
-    match i % 8 {
-        0 => palette::unit(palette::ACCENT),
-        1 => palette::unit(palette::MAGENTA),
-        2 => palette::unit(palette::CYAN),
-        3 => palette::unit(palette::GREEN),
-        4 => palette::unit(palette::BLUE),
-        5 => palette::unit(palette::RED),
-        6 => palette::unit(palette::YELLOW),
-        _ => [0.631, 0.631, 0.667],
-    }
-}
-
 type Rect = (i32, i32, i32, i32);
 
 /// What the pointer is over.
@@ -101,22 +88,6 @@ pub enum Entry {
     Head(usize),
     Row { win: usize, grouped: bool },
     Pane { win: usize, idx: usize, grouped: bool },
-}
-
-/// A group as the panel or the tabs show it. `busy`: it is folded and a window in it runs a command, which its
-/// dot says by turning (`.gchip .spin`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GroupItem {
-    /// The group's `Group::id`: what a command names it by, as places change.
-    pub id: u32,
-    pub name: String,
-    pub color: u8,
-    pub collapsed: bool,
-    pub count: usize,
-    pub busy: bool,
-    /// How wide its chip's texts are at the top (the name, cut to what a chip has room for, and the count), in
-    /// pixels: what the tabs are laid out with. `measure` sets it.
-    pub label_w: i32,
 }
 
 /// The sizes of the list's text (the reference's `font-size`s): a window's title and a chip's name, a group's name

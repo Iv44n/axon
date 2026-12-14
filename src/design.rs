@@ -499,7 +499,7 @@ fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
     let (cw, ch) = soft.cell();
     let side_w = if matches!(s.side, Some((TabsPos::Left | TabsPos::Right, _))) { 220 } else { 0 };
     let tabs = s.side.map_or(TabsPos::Left, |(pos, _)| pos);
-    let prefs_w = if s.prefs.is_some() || s.hosts.is_some() { settings::panel_width(W) } else { 0 };
+    let prefs_w = if s.prefs.is_some() || s.hosts.is_some() { crate::soft::Dock::panel_width(W) } else { 0 };
     // The settings are at the edge opposite the windows' panel (`wlapp::docks`).
     soft.set_docks(Dock { w: side_w, left: tabs != TabsPos::Right }, Dock { w: prefs_w, left: tabs == TabsPos::Right });
     if s.side.is_some() {
@@ -576,7 +576,7 @@ fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
             items.push_win(title, selected, unread, 0, st);
         }
         // The reference's session: a group of three windows, one in none, and a folded group of one.
-        let group = |name: &str, color, collapsed, count, busy| crate::side::GroupItem { id: 0, name: name.to_string(), color, collapsed, count, busy, label_w: 0 };
+        let group = |name: &str, color, collapsed, count, busy| crate::groups::GroupItem { id: 0, name: name.to_string(), color, collapsed, count, busy, label_w: 0 };
         // A folded group is busy while a window in it runs a command: the windows 0 to 2 are in the first, 4 in the second.
         let running = |ws: &[usize]| ws.iter().any(|&w| s.list.status[w] == Status::Running);
         let mut groups = [group("arcton", 1, s.list.fold0, members, s.list.fold0 && running(&[0, 1, 2])), group("docs", 3, s.folded, 1, s.folded && running(&[4]))];
@@ -746,7 +746,7 @@ fn turning_the_spinners_matches_painting_the_list_again() {
 /// that is repainted row by row: whatever the order, the frame is the one painted from scratch.
 #[test]
 fn the_docked_panel_survives_the_grid_repainting_beside_it() {
-    use crate::settings::{Page, panel_width};
+    use crate::settings::Page;
     // (what the terminal prints, the page the panel shows, whether the panel changed in this step)
     let steps: [(&str, Page, bool); 6] = [
         (SHELL, Page::Font, true),
@@ -756,7 +756,7 @@ fn the_docked_panel_survives_the_grid_repainting_beside_it() {
         ("\r\nls\r\n", Page::Input, false),
         ("\x1b[31mred\x1b[0m", Page::Windows, true),
     ];
-    let pw = panel_width(W);
+    let pw = crate::soft::Dock::panel_width(W);
     let make = || {
         let mut soft = Soft::new(&FontCfg::sized(PX), OPACITY);
         let (cw, ch) = soft.cell();

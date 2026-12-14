@@ -100,6 +100,20 @@ pub fn unit(c: Rgb) -> [f32; 3] {
     [c.r as f32 / 255.0, c.g as f32 / 255.0, c.b as f32 / 255.0]
 }
 
+/// The colours a group can have (`GROUP_COLORS` of the reference): the accent and the six hues, and a grey.
+pub fn group_color(i: u8) -> [f32; 3] {
+    match i % 8 {
+        0 => unit(ACCENT),
+        1 => unit(MAGENTA),
+        2 => unit(CYAN),
+        3 => unit(GREEN),
+        4 => unit(BLUE),
+        5 => unit(RED),
+        6 => unit(YELLOW),
+        _ => [0.631, 0.631, 0.667],
+    }
+}
+
 pub fn dimmed(c: Rgb) -> Rgb {
     dim(c)
 }

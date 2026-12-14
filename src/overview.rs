@@ -20,8 +20,8 @@ use crate::{
     list::clipped,
     overlay::{self, Cap, Click, Clicks, Cx, Cursor, Fade, Geo, Grid, Ink, Out, Overlay, PX, PX_HINT, PX_KBD, PX_SMALL, PX_TITLE, Rect, Text, accent, dim, faint, fg, fill, inside, kbd, kbd_width},
     paint::{Paint, WHITE},
-    palette,
-    side::{Status, group_color},
+    palette::{self, group_color},
+    side::Status,
     plat::Key,
 };
 
@@ -94,7 +94,7 @@ pub struct Card {
     pub text_hit: bool,
 }
 
-/// A group as a section shows it: the colour is one of `side::group_color`'s eight.
+/// A group as a section shows it: the colour is one of `palette::group_color`'s eight.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Group {
     pub name: String,

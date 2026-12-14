@@ -46,7 +46,7 @@ impl Around {
         match self {
             Around::Panel => (220, top, W as i32 - 220, H as i32 - top - status),
             Around::Plain => (0, top, W as i32, H as i32 - top - status),
-            Around::Docked => (220, top, W as i32 - 220 - crate::settings::panel_width(W) as i32, H as i32 - top - status),
+            Around::Docked => (220, top, W as i32 - 220 - crate::soft::Dock::panel_width(W) as i32, H as i32 - top - status),
         }
     }
 }

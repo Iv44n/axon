@@ -12,8 +12,24 @@ use std::path::Path;
 /// The most characters a group's name can have (`maxlength` of the reference's field), and a window's.
 pub const NAME_MAX: usize = 24;
 pub const RENAME_MAX: usize = 28;
-/// The colours a group can have (`side::group_color`).
+/// The colours a group can have (`palette::group_color`).
 pub const COLORS: usize = 8;
+
+/// A group as the panel or the tabs show it. `busy`: it is folded and a window in it runs a command, which its
+/// dot says by turning (`.gchip .spin`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroupItem {
+    /// The group's `Group::id`: what a command names it by, as places change.
+    pub id: u32,
+    pub name: String,
+    pub color: u8,
+    pub collapsed: bool,
+    pub count: usize,
+    pub busy: bool,
+    /// How wide its chip's texts are at the top (the name, cut to what a chip has room for, and the count), in
+    /// pixels: what the tabs are laid out with. `measure` sets it.
+    pub label_w: i32,
+}
 
 /// A group of windows: a name, one of the eight colours, whether the panel shows its windows, and how they are laid
 /// side by side in the grid area (ADR 0034: the windows of a group are the panes of one split view). `kind` is the
