@@ -73,7 +73,7 @@ poll wakes wlapp ─► View::build ─► soft.rs rows ─► wl_shm buffer ─
 | `config.rs` | settings file (`config.toml`), own parser, `FontCfg`, env overrides; read at startup and on reload | — |
 | `upgrade.rs` | `axon upgrade` ([0047](../../../knowledge/decisions/distribution/0047-axon-upgrade-runs-the-site-installer.md)): its own prefix from where the installer left it, the latest release from GitHub's redirect (curl), then the website's installer run for that prefix; command line only, never on the UI thread | — |
 | `mouse.rs` | mouse reports for programs (xterm 1000/1002/1003; SGR, UTF-8, classic): pure `encode`, own tests | `xkb` (`Mods`), alacritty (`TermMode`) |
-| `view.rs` | grid -> cells: `View::build(term, focused, &mut impl Backend)`, damage, cursor and selection rows; `Fold` lays the lines on the rows (the composer docked at the bottom, ADR 0037; flat for the alternate screen and for a backend that does not dock) and maps rows to lines and back | `cell`, `palette`, alacritty |
+| `view.rs` | grid -> cells: `View::build(term, focused, &mut impl Backend)`, damage, cursor and selection rows; `Fold` lays the lines on the rows (the composer docked at the bottom, ADR 0037; flat for the alternate screen and for a backend that does not dock) and maps rows to lines and back | `cell`, `color`, `palette`, alacritty |
 | `session.rs` | `Term` + PTY thread (`spawn`, `resize`), `grid_size`; the shell in a systemd scope of its own (`os::scope`, ADR 0038: `systemd-run --user --scope` execs in place, so the pid is the shell's) | alacritty |
 | `wl.rs` | own Wayland client: wire protocol, `xdg_toplevel`, `wl_shm` buffers, frame callbacks, `wl_seat` pointer + keyboard, cursor shape, `wl_data_device` clipboard | `rustix` |
 | `wlapp.rs` | the app on `plat::Plat` (`wl.rs` on Linux, `win.rs` on Windows) + `soft.rs` + `session.rs`: windows (`Win`, one `Pane` = one shell each; a group's windows are shown side by side, `Shown`/`shown()`: ADR 0034), keyboard to the focused pane, pointer to the pane under it, selection, clipboard; one blocking `poll` loop; routes keys, pointer and wheel to `overlay::Stack` first (`overlay_owns`, `overlay_reply`). `wlapp/groups_ui.rs` (child module) is `impl App` for windows, groups, menus, rename and undo: `spawn_win`, `close_wins`, `open_group_dialog`, `menu_ran`, `start_rename` | all of the above |
@@ -83,7 +83,9 @@ poll wakes wlapp ─► View::build ─► soft.rs rows ─► wl_shm buffer ─
 | `wlapp/windows_overview.rs` | the app's side of the overview, a child of `wlapp.rs` (sees `App`, `Win`, `Pane`): `Alt+O`, `sync_overview` (cards from the windows each frame), `overview_ran` (what a click asked), `AppGrid` (the `overlay::Grid` that reads a pane's last rows with `try_lock_unfair`, so a frame never waits for a terminal that is not on screen, and paints them in the grid's font) | `wlapp`, `overview`, `overlay` |
 | `xkb.rs` | keyboard layouts: `libxkbcommon` through `dlopen`, keymap text → keysym + text, compose | libc only |
 | `input.rs` | `encode_key(xkb key)` and the winit `encode` → xterm bytes | `xkb`, winit (until stage E), alacritty `TermMode` |
-| `palette.rs` | The `terminal.html` tokens (text, `DIM`, amber `ACCENT`, six hues), the ANSI table, `Color`→`Rgb` resolution, `unit()`, `group_color` (a group's eight colours) | alacritty `vte::ansi` |
+| `palette.rs` | The `terminal.html` tokens (text, `DIM`, amber `ACCENT`, six hues), the ANSI table (`named`, `indexed`), `unit()`, `group_color` (a group's eight colours) | `rgb` |
+| `rgb.rs` | axon's own `Rgb`: what the palette, the renderer and the panels pass around, so none of them names `vte` | — |
+| `color.rs` | the terminal's colours in axon's: `resolve` (a cell's `Color` through the terminal's table, else the palette), `by_index` (OSC 4/10/11 replies), `from_vte` / `to_vte` | alacritty `vte::ansi`, `palette`, `rgb` |
 | `shader.wgsl` | Vertex/fragment for cells and background | — |
 
 ## Dependency rules (inviolable)

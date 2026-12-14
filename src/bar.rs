@@ -12,13 +12,14 @@
 //! repaints the row something appears on, moves from or changes on, and draws again only on rows that
 //! were repainted: never twice over the same pixels.
 //! Coordinates are window pixels, the origin the window's top-left corner (not the shadow's).
-use alacritty_terminal::{Term, event::EventListener, grid::Dimensions, vte::ansi::Rgb};
+use alacritty_terminal::{Term, event::EventListener, grid::Dimensions};
 
 use crate::{
     cell::{Cell, Glyphs, pack},
     i18n::{Str, tr},
     icons,
     palette,
+    rgb::Rgb,
     config::Chip,
     context::Context,
     history::{self, History, Run},

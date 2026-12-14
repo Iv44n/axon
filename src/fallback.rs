@@ -247,7 +247,7 @@ impl ApplicationHandler<Ev> for App {
                 // OSC 52 reads are refused (`session::term_config`): output must not read the clipboard.
                 TermEvent::ClipboardLoad(..) => {}
                 TermEvent::ColorRequest(i, f) => {
-                    let rgb = s.term.lock().colors()[i].unwrap_or_else(|| palette::by_index(i));
+                    let rgb = s.term.lock().colors()[i].unwrap_or_else(|| crate::color::by_index(i));
                     s.write(f(rgb).into_bytes());
                 }
                 TermEvent::TextAreaSizeRequest(f) => {

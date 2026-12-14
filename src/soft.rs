@@ -10,7 +10,7 @@ use crate::cell::{
     Cell, Glyphs, MAX_TILES, T_BAR, T_BEAM, T_BOX, T_FIRST_GLYPH, T_STRIKE, T_UNDER, pack,
 };
 use crate::chrome::{self, STATUS_H, TITLE_FROM_RIGHT, TITLE_H, TITLE_X0, Ui};
-use alacritty_terminal::vte::ansi::Rgb;
+use crate::rgb::Rgb;
 use crate::{config::Chip, i18n::{Str, tr}, palette, paint::{Paint, WHITE, seg}, panes::{self, Rect}};
 use crate::config::FontCfg;
 use crate::font::{Fonts, GlyphTable, UiFont, special_tiles};

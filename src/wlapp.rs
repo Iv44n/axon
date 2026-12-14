@@ -1264,7 +1264,7 @@ impl App {
                         TermEvent::ClipboardLoad(..) => {}
                         TermEvent::ColorRequest(c, f) => {
                             let p = &self.wins[i].panes[j];
-                            let rgb = p.term.lock().colors()[c].unwrap_or_else(|| palette::by_index(c));
+                            let rgb = p.term.lock().colors()[c].unwrap_or_else(|| crate::color::by_index(c));
                             p.pty.notify(f(rgb).into_bytes());
                         }
                         TermEvent::TextAreaSizeRequest(f) => {

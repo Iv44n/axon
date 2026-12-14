@@ -1,6 +1,5 @@
 //! Palette of the `terminal.html` reference (ADR 0021) and ANSI -> RGB colour resolution.
-use alacritty_terminal::term::color::Colors;
-use alacritty_terminal::vte::ansi::{Color, Rgb};
+use crate::rgb::Rgb;
 
 const fn hex(v: u32) -> Rgb {
     Rgb { r: (v >> 16) as u8, g: (v >> 8) as u8, b: v as u8 }
@@ -57,7 +56,7 @@ fn dim(c: Rgb) -> Rgb {
 
 /// alacritty named colors: 0..15 ANSI, 256 fg, 257 bg, 258 cursor,
 /// 259..=266 dim ANSI, 267 bright fg, 268 dim fg.
-fn named(i: usize) -> Rgb {
+pub fn named(i: usize) -> Rgb {
     match i {
         0..=15 => ANSI[i],
         256 | 267 => FG,
@@ -69,7 +68,7 @@ fn named(i: usize) -> Rgb {
     }
 }
 
-fn indexed(i: u8) -> Rgb {
+pub fn indexed(i: u8) -> Rgb {
     match i {
         0..=15 => ANSI[i as usize],
         16..=231 => {
@@ -81,17 +80,6 @@ fn indexed(i: u8) -> Rgb {
             let v = 8 + (i - 232) * 10;
             Rgb { r: v, g: v, b: v }
         }
-    }
-}
-
-pub fn resolve(c: Color, colors: &Colors) -> Rgb {
-    match c {
-        Color::Spec(rgb) => rgb,
-        Color::Named(n) => {
-            let i = n as usize;
-            colors[i].unwrap_or_else(|| named(i))
-        }
-        Color::Indexed(i) => colors[i as usize].unwrap_or_else(|| indexed(i)),
     }
 }
 
@@ -116,9 +104,4 @@ pub fn group_color(i: u8) -> [f32; 3] {
 
 pub fn dimmed(c: Rgb) -> Rgb {
     dim(c)
-}
-
-/// Color by alacritty index (for OSC 4/10/11 replies).
-pub fn by_index(i: usize) -> Rgb {
-    if (16..256).contains(&i) { indexed(i as u8) } else { named(i) }
 }

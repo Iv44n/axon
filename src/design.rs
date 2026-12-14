@@ -1068,8 +1068,8 @@ fn frames() {
 
 /// `frames.js`: the scenes and the tokens the board shows, straight from the constants.
 fn tokens(frames: &str) -> String {
-    let hex = |c: alacritty_terminal::vte::ansi::Rgb| format!("\"#{:02x}{:02x}{:02x}\"", c.r, c.g, c.b);
-    let ansi: Vec<String> = (0..16).map(|i| hex(palette::by_index(i))).collect();
+    let hex = |c: crate::rgb::Rgb| format!("\"#{:02x}{:02x}{:02x}\"", c.r, c.g, c.b);
+    let ansi: Vec<String> = (0..16).map(|i| hex(palette::named(i))).collect();
     let soft = Soft::new(&FontCfg::sized(PX), OPACITY);
     let (cw, ch) = soft.cell();
     let stamp = std::env::var("AXON_DESIGN_STAMP").unwrap_or_default();

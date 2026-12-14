@@ -11,7 +11,7 @@ use alacritty_terminal::{
 };
 
 use crate::cell::{Cell, F_BAR, F_BEAM, F_BOX, F_STRIKE, F_UNDER, Glyphs, T_BLANK, pack};
-use crate::palette;
+use crate::{color, palette};
 
 /// What the grid builder needs from a renderer, besides the glyph tiles.
 pub trait Backend: Glyphs {
@@ -356,7 +356,7 @@ fn build_rows<L: EventListener>(g: &mut impl Glyphs, term: &Term<L>, fold: &Fold
     let shape = if !focused { CursorShape::HollowBlock } else { cur.shape };
     let cursor_color = palette::CURSOR;
     let dark = palette::BG;
-    let default_bg = palette::resolve(Color::Named(NamedColor::Background), colors);
+    let default_bg = color::resolve(Color::Named(NamedColor::Background), colors);
     let transparent = pack(0, 0, 0, 0);
     let cols = term.columns();
 
@@ -379,8 +379,8 @@ fn build_rows<L: EventListener>(g: &mut impl Glyphs, term: &Term<L>, fold: &Fold
                     }
                 }
             }
-            let mut fg = palette::resolve(fg_c, colors);
-            let mut bg = palette::resolve(cell.bg, colors);
+            let mut fg = color::resolve(fg_c, colors);
+            let mut bg = color::resolve(cell.bg, colors);
             // A cell painted in the terminal's own background colour (themes that set it explicitly,
             // `\e[49m`'s look-alikes) is the background: glass, not an opaque block on the glass.
             let mut bg_default = matches!(cell.bg, Color::Named(NamedColor::Background)) || bg == default_bg;
