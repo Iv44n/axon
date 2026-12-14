@@ -1,11 +1,3 @@
-//! CPU renderer ([0011](../knowledge/decisions/core/0011-software-render-wl-shm.md)): paints the cell
-//! grid straight into a premultiplied `Argb8888` framebuffer, the memory a `wl_shm` buffer maps.
-//!
-//! The framebuffer is the retained state: only damaged rows are repainted into it, so there is no
-//! cell buffer and no copy. Cells, text coverage and overlays match shader.wgsl; the frame around
-//! them (glass body, rounded corners, title bar and buttons) is `chrome.rs` and exists only here.
-//! Driven by `wlapp.rs` (`AXON_BACKEND=wl`); see `knowledge/plan/software-renderer.md`.
-
 use crate::cell::{
     Cell, Glyphs, MAX_TILES, T_BAR, T_BEAM, T_BOX, T_FIRST_GLYPH, T_STRIKE, T_UNDER, pack,
 };
@@ -17,8 +9,6 @@ use crate::font::{Fonts, GlyphTable, UiFont, special_tiles};
 use crate::cell::{Backend, Fold};
 use crate::geom;
 
-/// Where one pane of the window is and how its frame looks: its box in window pixels (the outer edge of
-/// its border), whether it has the focus, and whether it has a frame at all (a window with one pane has none).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Slot {
     pub rect: Rect,
@@ -26,24 +16,17 @@ pub struct Slot {
     pub framed: bool,
 }
 
-/// The space between the text and the edges of its pane: beside it, above it and below it.
 pub const PAD_X: u32 = 22;
 const PAD_TOP: u32 = 16;
 const PAD_BOTTOM: u32 = 14;
 
-/// What a pane keeps between its lines and the composer (`view::Fold`, ADR 0037): the reference's `.screen` bottom
-/// padding (10 px), the composer's `border-top` (a hairline of white at 5 %) and its top padding (11 px).
 const COMPOSER_GAP: i32 = 22;
 const COMPOSER_LINE_Y: i32 = 10;
 const COMPOSER_LINE_A: f32 = 0.05;
-/// Between the chips and the prompt below them (`.c-box .meta { margin-bottom: .45em }`), in ems of the grid's font.
 const CHIPS_GAP_EM: f32 = 0.45;
 
-/// The alpha an unfocused pane's screen is drawn at: the reference's `opacity: .72`.
 pub const UNFOCUSED: u32 = 184;
 
-/// A panel beside the grid: how wide it is and whether it sits at the window's left edge (else the right one).
-/// Zero wide is no panel.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Dock {
     pub w: u32,
@@ -51,11 +34,9 @@ pub struct Dock {
 }
 
 impl Dock {
-    /// The panel's width (the reference's `.prefs`), and the share of the window it may take at most.
     pub const PANEL_W: i32 = 372;
     const MAX_SHARE: u32 = 62;
 
-    /// The box's width for a window `ww` wide: 372 px, or 62 % of a narrow window.
     pub fn panel_width(ww: u32) -> u32 {
         (Self::PANEL_W as u32).min(ww * Self::MAX_SHARE / 100)
     }
@@ -63,72 +44,40 @@ impl Dock {
 
 pub struct Soft {
     fonts: Fonts,
-    /// The interface's proportional font (`ui_text`), held for the life of the window: the title, the panel of
-    /// windows and the tabs are always on screen. None when no UI font is installed: the grid's font stands in.
     ui_font: Option<std::rc::Rc<UiFont>>,
     glyphs: GlyphTable,
-    /// Coverage bitmaps: tile `t` is `tiles[t * 3 * cw * ch..][..3 * cw * ch]` (fixed stride, no atlas
-    /// geometry), three bytes a pixel: the coverage of its red, green and blue stripes (all equal
-    /// for grey text and for the special tiles). Grows as glyphs are baked; the lazy bake goes away with task 12.
     tiles: Vec<u8>,
     next_tile: u32,
     opacity: f32,
-    /// Margin left, right and below the grid, in pixels.
     pub pad: u32,
-    /// Where the grid starts: the title bar plus a margin.
     pub top: u32,
-    /// Space below the grid: a margin, or the status bar and a margin, and the composer's gaps (`set_metrics`).
     pub bottom: u32,
-    /// The panel of windows and the settings panel beside the grid. On a shared edge the windows come first
-    /// (outermost); the reference puts the settings on the other side, so they seldom share one.
     side: Dock,
     prefs: Dock,
-    /// The last frame repainted everything: whatever is drawn beside the grid has to be drawn again.
     pub last_full: bool,
-    /// The last frame repainted the title bar: the tabs drawn in it have to be drawn again.
     pub title_painted: bool,
-    /// The windows are tabs in the title bar, which then has no title text.
     tabs_top: bool,
     ui: Ui,
     title: String,
     place: String,
-    /// What the status bar says: the shell, the git branch (may be empty) and the grid size.
     status: Status,
-    /// The title bar no longer shows `ui` and `title`.
     chrome_dirty: bool,
-    /// The status bar no longer shows `ui` and `status`.
     status_dirty: bool,
-    /// One glyph's coverage between calls of `paint_text` (the title and the status bar).
     scratch: Vec<u8>,
-    /// Packed RGBA of the cursor overlay.
     pub cursor_color: u32,
-    /// Framebuffer size and grid size of the last frame.
     w: usize,
     h: usize,
     rows: usize,
     cols: usize,
-    /// The framebuffer no longer matches the glyph tiles or the geometry: repaint every row.
     stale: bool,
-    /// A box, in window pixels, that the glass is painted over again at the next frame (`restore`): what an overlay
-    /// painted there goes away, and the rows and the status bar are painted over the glass as they are.
     restore: Option<Rect>,
-    /// Which grid rows were repainted in the last frame: whatever is drawn over a row (the prompt
-    /// chips) has to be drawn again when the row was.
     touched: Vec<bool>,
-    /// The panes as the framebuffer shows them (`set_layout`); empty means one pane filling the workspace.
     slots: Vec<Slot>,
-    /// The line in the gap between two panes that the pointer is on or drags (`set_handle`), and whether it drags.
     handle: Option<(Rect, bool)>,
-    /// The pane being built (`select`): the geometry every row and chip of the next calls follows.
     cur: usize,
-    /// How each pane's lines were laid on its rows at its last frame (`view::Fold`): where its rows are drawn, and
-    /// so what the pointer is over.
     folds: Vec<Fold>,
-    /// The frame being built repaints everything (decided when pane 0 began it).
     full: bool,
-    /// The grid size of pane 0 at the last full frame.
     shape0: (usize, usize),
-    /// Multiplies the alpha of cells and text painted next: 255 normally, `UNFOCUSED` for a pane without focus.
     dim: u32,
 }
 
@@ -178,7 +127,6 @@ impl Soft {
         s
     }
 
-    /// Leaves room beside the grid for the panel of windows and the settings panel.
     pub fn set_docks(&mut self, side: Dock, prefs: Dock) {
         if (side, prefs) != (self.side, self.prefs) {
             (self.side, self.prefs) = (side, prefs);
@@ -186,7 +134,6 @@ impl Soft {
         }
     }
 
-    /// Whether the title bar holds the tabs of the windows instead of the window's title.
     pub fn set_tabs_top(&mut self, on: bool) {
         if on != self.tabs_top {
             self.tabs_top = on;
@@ -194,32 +141,25 @@ impl Soft {
         }
     }
 
-    /// The room taken beside the grid at the left and at the right, in pixels: what the panels add up to.
     pub fn inset(&self) -> (u32, u32) {
         let at = |left: bool| [self.side, self.prefs].iter().filter(|d| d.left == left).map(|d| d.w).sum();
         (at(true), at(false))
     }
 
-    /// The panel of windows' box in framebuffer pixels (`x0, y0, x1, y1`): beside the grid, under the title
-    /// bar and above the status bar. None when there is no panel.
     pub fn side_rect(&self) -> Option<(usize, usize, usize, usize)> {
         let (ww, wh) = self.window();
         self.side_box((ww as u32, wh as u32)).map(|b| self.to_rect(b))
     }
 
-    /// The settings panel's box, in the same terms: next to the grid on its edge, inside the windows' panel.
     pub fn prefs_rect(&self) -> Option<(usize, usize, usize, usize)> {
         let (ww, wh) = self.window();
         self.prefs_box((ww as u32, wh as u32)).map(|b| self.to_rect(b))
     }
 
-    /// The panel of windows' box `(x, y, w, h)` in window pixels, for a window `ww` x `wh` (the app knows the
-    /// size before the next frame tells this renderer).
     pub fn side_box(&self, win: (u32, u32)) -> Option<(i32, i32, i32, i32)> {
         self.dock_box(self.side, 0, win)
     }
 
-    /// The settings panel's box in window pixels.
     pub fn prefs_box(&self, win: (u32, u32)) -> Option<(i32, i32, i32, i32)> {
         let outer = if self.side.left == self.prefs.left { self.side.w } else { 0 };
         self.dock_box(self.prefs, outer, win)
@@ -234,14 +174,12 @@ impl Soft {
         Some((x, TITLE_H as i32, d.w as i32, h))
     }
 
-    /// A box in window pixels as framebuffer pixels `(x0, y0, x1, y1)`.
     fn to_rect(&self, (x, y, w, h): (i32, i32, i32, i32)) -> (usize, usize, usize, usize) {
         let (ox, oy) = self.origin();
         let (x0, y0) = ((ox as i32 + x).max(0) as usize, (oy as i32 + y).max(0) as usize);
         (x0, y0, x0 + w.max(0) as usize, y0 + h.max(0) as usize)
     }
 
-    /// Paints the glass frame's background over `rect` (`side_rect`): the panel starts from a clean slate.
     pub fn clear_rect(&self, fb: &mut [u32], (x0, y0, x1, y1): (usize, usize, usize, usize)) {
         if fb.len() >= self.w * self.h {
             self.paint_bg(fb, y0, y1, x0, x1);
@@ -252,19 +190,16 @@ impl Soft {
         (self.fonts.cell_w, self.fonts.cell_h)
     }
 
-    /// Rebuilds the glyph tiles for a new size (scale / font size change).
     pub fn set_font_px(&mut self, px: f32) {
         self.fonts.set_px(px);
         self.reset_tiles(px);
     }
 
-    /// Loads the fonts again from a new configuration (reload).
     pub fn set_fonts(&mut self, cfg: &FontCfg) {
         self.fonts = Fonts::new(cfg);
         self.reset_tiles(cfg.size);
     }
 
-    /// Applies a configuration: the font file is read again only when the family changed.
     pub fn update_fonts(&mut self, cfg: &FontCfg) {
         if self.fonts.family() == cfg.family.as_deref() {
             self.fonts.reconfigure(cfg);
@@ -274,20 +209,13 @@ impl Soft {
         }
     }
 
-    /// The next frame repaints everything (an overlay was drawn over the grid, or taken away).
     pub fn invalidate(&mut self) {
         self.stale = true;
     }
 
-    /// Takes away what was drawn over window pixels `r` (a toast, the way it moved or faded) without painting the
-    /// whole window again: the next frame paints the glass over `r` and the status bar over it, and the caller
-    /// invalidates the rows `rows_under` says. False, and nothing done, when `r` is not a part of the frame that
-    /// can be painted alone: it reaches the title bar, a panel, or a pane's frame, which are painted whole or not
-    /// at all; the caller then repaints everything (`invalidate`).
     pub fn restore(&mut self, r: Rect) -> bool {
         let (ww, wh) = self.window();
         let ws = self.workspace(ww as u32, wh as u32);
-        // Past the window's bottom edge there is only the margin of its shadow, which nothing paints over.
         let r = Rect::new(r.x, r.y, r.w, r.y2().min(wh as i32) - r.y);
         if r.w <= 0 || r.h <= 0 || r.x < ws.x || r.x2() > ws.x2() || r.y < ws.y {
             return false;
@@ -306,7 +234,6 @@ impl Soft {
         true
     }
 
-    /// The rows of pane `i`'s text that window pixels `y0..y1` touch, as its last frame laid them out.
     pub fn rows_under(&self, i: usize, y0: i32, y1: i32) -> std::ops::Range<usize> {
         let slot = self.slot(i);
         let g = self.grid_of(&slot);
@@ -319,26 +246,20 @@ impl Soft {
         self.row_at_dy(&f, dy0)..self.row_at_dy(&f, dy1 - 1) + 1
     }
 
-    /// The row of pane `i` at window pixel row `y`, as its last frame laid them out: above the grid the first,
-    /// below it the last (a selection dragged past the text goes on in it).
     pub fn row_at(&self, i: usize, y: f32) -> usize {
         let slot = self.slot(i);
         let g = self.grid_of(&slot);
         self.row_at_dy(&self.fold_of(i, g.rows), y.floor() as i32 - g.y)
     }
 
-    /// Pane `i`'s layout of lines on rows at its last frame; the rows as the terminal has them before it had one.
     fn fold_of(&self, i: usize, rows: usize) -> Fold {
         self.folds.get(i).copied().filter(|f| f.rows == rows).unwrap_or(Fold::flat(rows, 0))
     }
 
-    /// Between the chips' row and the prompt, in pixels.
     fn chips_gap(&self) -> i32 {
         (CHIPS_GAP_EM * self.fonts.px).round() as i32
     }
 
-    /// Where row `r`'s cells start, below the top of the grid: a row of the composer lies below its gap, and below
-    /// the chips' gap too when it follows the chips' row.
     fn cells_top(&self, f: &Fold, r: usize) -> i32 {
         let mut y = r as i32 * self.fonts.cell_h as i32;
         if f.docked() && r >= f.split {
@@ -350,10 +271,6 @@ impl Soft {
         y
     }
 
-    /// The pixels row `r` owns, below the top of the grid: from where the row above it ends (so a gap belongs to the
-    /// row below it, the composer's hairline to its first row) to where its cells end, or for the last row to the end
-    /// of the space the grid keeps for the gaps. The rows tile that space whatever the layout, so a frame that lays
-    /// the lines out anew and repaints every row leaves nothing of the old layout.
     fn band(&self, f: &Fold, r: usize) -> (i32, i32) {
         let ch = self.fonts.cell_h as i32;
         let top = if r == 0 { 0 } else { self.cells_top(f, r - 1) + ch };
@@ -361,7 +278,6 @@ impl Soft {
         (top, bottom)
     }
 
-    /// The row whose band holds pixel row `dy` below the top of the grid, clamped to the rows.
     fn row_at_dy(&self, f: &Fold, dy: i32) -> usize {
         let ch = (self.fonts.cell_h as i32).max(1);
         let last = f.rows.saturating_sub(1);
@@ -371,14 +287,12 @@ impl Soft {
         (f.split..f.rows).find(|&r| dy < self.band(f, r).1).unwrap_or(last)
     }
 
-    /// The top of row `row`'s cells of the pane being built, in window pixels.
     pub fn row_top(&self, row: usize) -> usize {
         let g = self.grid_of(&self.slot(self.cur));
         let f = self.fold_of(self.cur, g.rows);
         (g.y + self.cells_top(&f, row)).max(0) as usize
     }
 
-    /// Changes the glass alpha (reload).
     pub fn set_opacity(&mut self, opacity: f32) {
         if opacity != self.opacity {
             self.opacity = opacity;
@@ -386,10 +300,6 @@ impl Soft {
         }
     }
 
-    /// The margins around the grid for a font of `px` pixels.
-    /// The margins round the grid: the reference's `.screen` and `.block` paddings added up (10 + 12 px beside the
-    /// text, 14 + 2 above it), whatever the font size, as CSS has them. Below it, the composer's bottom padding, and
-    /// the space its gaps take (`band`), kept whether it is shown or not: the rows do not change when it comes or goes.
     fn set_metrics(&mut self, _px: f32) {
         self.pad = PAD_X;
         self.top = TITLE_H as u32 + PAD_TOP;
@@ -406,8 +316,6 @@ impl Soft {
         self.bake_specials();
     }
 
-    /// Window state that changes the look. Square corners (maximized) change the whole frame; the
-    /// rest only the title bar.
     pub fn set_ui(&mut self, ui: Ui) {
         if ui == self.ui {
             return;
@@ -425,7 +333,6 @@ impl Soft {
         }
     }
 
-    /// What the status bar says; it is repainted when this changes.
     pub fn set_status(&mut self, shell: &str, branch: &str, cols: usize, rows: usize) {
         let new = Status { shell: shell.to_string(), branch: branch.to_string(), cols, rows };
         if new != self.status {
@@ -434,7 +341,6 @@ impl Soft {
         }
     }
 
-    /// The title bar's text: the window's name (bold) and, after it, dim, where it is (its directory).
     pub fn set_title(&mut self, name: &str, place: &str) {
         if (name, place) != (self.title.as_str(), self.place.as_str()) {
             self.title.clear();
@@ -452,14 +358,8 @@ impl Soft {
         }
     }
 
-    /// Starts the frame of the pane selected (`select`, 0 first) on a `w` x `h` framebuffer holding a grid of
-    /// `rows` x `cols` cells. Returns true when every row has to be written: first frame, the window size
-    /// changed, the panes moved, or the tiles were reassigned. Pane 0 begins the frame and paints what is not
-    /// a pane (the glass, the title bar, the status bar, the gaps); the others find that decided. A framed
-    /// pane has its border painted here, on a full frame: a row never touches it.
     pub fn begin_frame(&mut self, fb: &mut [u32], w: usize, h: usize, rows: usize, cols: usize, fold: &Fold) -> bool {
         if self.cur == 0 {
-            // The title and the status bar are not a pane's screen: never dimmed.
             let dim = std::mem::replace(&mut self.dim, 255);
             let full = self.stale || (self.w, self.h, self.shape0) != (w, h, (rows, cols));
             let (ox, oy) = self.origin();
@@ -508,7 +408,6 @@ impl Soft {
         self.full
     }
 
-    /// Paints `count` consecutive rows of the pane selected, starting at `first`, from `cells` (`count * cols` cells).
     pub fn paint_rows(&mut self, fb: &mut [u32], first: usize, count: usize, cells: &[Cell]) {
         if first + count > self.rows || fb.len() < self.w * self.h {
             return;
@@ -516,7 +415,6 @@ impl Soft {
         let slot = self.slot(self.cur);
         let g = self.grid_of(&slot);
         let f = self.fold_of(self.cur, self.rows);
-        // A row's background reaches the pane's edges; a frame's border and the pixel inside it are left alone.
         let edge = if slot.framed { 2 } else { 0 };
         let (ox, oy) = self.origin();
         let (x0, x1) = (ox + (slot.rect.x + edge).max(0) as usize, ox + (slot.rect.x2() - edge).max(0) as usize);
@@ -535,8 +433,6 @@ impl Soft {
         }
     }
 
-    /// The hairline over the composer (`.composer { border-top }`), across the pane at window pixel row `y`: as far
-    /// as a row's background (`paint_rows`), and short of the window's own edge.
     fn paint_composer_line(&self, fb: &mut [u32], slot: &Slot, y: i32) {
         let (ox, oy) = self.origin();
         let (ww, _) = self.window();
@@ -551,20 +447,12 @@ impl Soft {
         }
     }
 
-    // --------------------------------------------------------------- panes --
-
-    /// The workspace in window pixels, for a window `ww` x `wh`: between the title bar and the status bar and
-    /// beside the panel of windows. One pane fills it; several are laid out in it (`panes::rect`).
     pub fn workspace(&self, ww: u32, wh: u32) -> Rect {
         let (il, ir) = (self.inset().0 as i32, self.inset().1 as i32);
         let status = if self.ui.status { STATUS_H as i32 } else { 0 };
         Rect::new(il, TITLE_H as i32, ww as i32 - il - ir, wh as i32 - TITLE_H as i32 - status)
     }
 
-    /// The space between a pane's box and its text, `(left, top, right, bottom)`: for the only pane, the
-    /// window's own margins (which `grid_size` has always used); for one of several, its 1 px border and the same
-    /// margins inside it (the reference pads a split pane's screen as it pads the only one). Below, the space for the
-    /// composer's gaps is kept too (`band`, `set_metrics`).
     pub fn margins(&self, framed: bool) -> (i32, i32, i32, i32) {
         if framed {
             let (x, top, bottom) = (PAD_X as i32 + 1, PAD_TOP as i32 + 1, PAD_BOTTOM as i32 + 1);
@@ -576,19 +464,15 @@ impl Soft {
         }
     }
 
-    /// The text grid of a pane whose box is `rect`.
     pub fn grid(&self, rect: Rect, framed: bool) -> panes::Grid {
         panes::grid(rect, self.margins(framed), self.fonts.cell_w, self.fonts.cell_h)
     }
 
-    /// The least a framed pane may be, in pixels: `cols` x `rows` cells and its margins.
     pub fn min_pane(&self, cols: usize, rows: usize) -> (i32, i32) {
         let (ml, mt, mr, mb) = self.margins(true);
         (ml + mr + (cols as u32 * self.fonts.cell_w) as i32, mt + mb + (rows as u32 * self.fonts.cell_h) as i32)
     }
 
-    /// Tells the renderer where the panes are. When that differs from what the framebuffer shows, the next
-    /// frame repaints everything (the gaps, the borders and the focus ring are only painted then).
     pub fn set_layout(&mut self, slots: &[Slot]) {
         if self.slots.as_slice() != slots {
             self.slots.clear();
@@ -597,9 +481,6 @@ impl Soft {
         }
     }
 
-    /// Tells the renderer which line between two panes the pointer is on (`panes::edge_line`), and whether it drags it.
-    /// It lies in a gap, which only a full frame paints: a change repaints the frame, as a change of layout does (it
-    /// comes and goes as the pointer crosses a gap; while it drags, the layout changes anyway).
     pub fn set_handle(&mut self, handle: Option<(Rect, bool)>) {
         if self.handle != handle {
             self.handle = handle;
@@ -607,7 +488,6 @@ impl Soft {
         }
     }
 
-    /// The line `set_handle` gave, over the glass of the gap: the accent, stronger while it drags (ADR 0045).
     fn paint_handle(&self, fb: &mut [u32]) {
         let Some((r, drags)) = self.handle else { return };
         if fb.len() < self.w * self.h {
@@ -618,7 +498,6 @@ impl Soft {
         p.rrect(r.x, r.y, r.w, r.h, 1.0, palette::unit(palette::ACCENT), if drags { 0.85 } else { 0.5 });
     }
 
-    /// The pane `i` of the layout; with none set, the one pane that fills the workspace.
     fn slot(&self, i: usize) -> Slot {
         self.slots.get(i).copied().unwrap_or_else(|| {
             let (ww, wh) = self.window();
@@ -630,23 +509,18 @@ impl Soft {
         self.grid(slot.rect, slot.framed)
     }
 
-    /// Makes pane `i` the one whose rows, chips and geometry the next calls are about.
     pub fn select(&mut self, i: usize) {
         self.cur = i;
     }
 
-    /// Alpha (of 255) of the cells and text painted next: `UNFOCUSED` for a pane without focus, 255 otherwise.
     pub fn set_dim(&mut self, alpha: u32) {
         self.dim = alpha.min(255);
     }
 
-    /// The same as a fraction, for shapes.
     pub fn dim_alpha(&self) -> f32 {
         self.dim as f32 / 255.0
     }
 
-    /// The selected pane's text area in window pixels: where column 0 starts, the top of row 0, and the right
-    /// end of the usable width (what the prompt chips are laid out in).
     pub fn content_box(&self) -> (usize, usize, usize) {
         let slot = self.slot(self.cur);
         let g = self.grid_of(&slot);
@@ -654,8 +528,6 @@ impl Soft {
         (g.x.max(0) as usize, g.y.max(0) as usize, right.max(0) as usize)
     }
 
-    /// The border of a framed pane: a hairline, or the accent at 55 % with a ring of 18 % just outside when
-    /// it has the focus (the reference's `.is-focus-pane`).
     fn paint_frame(&self, fb: &mut [u32], slot: &Slot) {
         let (ox, oy) = self.origin();
         let mut p = Paint { fb, w: self.w, h: self.h, ox: ox as i32, oy: oy as i32, fade: 1.0 };
@@ -669,8 +541,6 @@ impl Soft {
         }
     }
 
-    /// The grid rows of pane `i` that the cross at its top right is drawn over: they are repainted before the
-    /// cross is, every frame, so it is never drawn twice over the same pixels.
     pub fn close_rows(&self, i: usize) -> std::ops::Range<usize> {
         let slot = self.slot(i);
         if !slot.framed {
@@ -680,8 +550,6 @@ impl Soft {
         self.rows_under(i, b.y, b.y2())
     }
 
-    /// Puts the glass back under the part of pane `i`'s cross that lies in its top margin, above the rows: the rows
-    /// under the rest are repainted (`close_rows`), that part never is. Called where the cross was, when it goes.
     pub fn clear_pane_close(&self, fb: &mut [u32], i: usize) {
         let slot = self.slot(i);
         if !slot.framed || fb.len() < self.w * self.h {
@@ -695,8 +563,6 @@ impl Soft {
         }
     }
 
-    /// The cross that closes pane `i`, over the rows `close_rows` repainted (and the margin above them, put back
-    /// first); `hot` when the pointer is on it.
     pub fn paint_pane_close(&self, fb: &mut [u32], i: usize, hot: bool) {
         let slot = self.slot(i);
         if !slot.framed || fb.len() < self.w * self.h {
@@ -715,15 +581,11 @@ impl Soft {
         });
     }
 
-    // ------------------------------------------------------------ painting --
-
-    /// Where the window starts in the framebuffer: the shadow margin (`geom::margins`).
     pub fn origin(&self) -> (usize, usize) {
         let (ml, mt, _) = geom::margins(self.ui.maximized);
         (ml, mt)
     }
 
-    /// Cells in a row starting at pixel `(left, y0)` of the framebuffer, not tied to the grid's columns.
     pub fn paint_cells_at(&self, fb: &mut [u32], left: usize, y0: usize, cells: &[Cell]) {
         let (cw, ch) = (self.fonts.cell_w as usize, self.fonts.cell_h as usize);
         let len = cw * ch * 3;
@@ -731,7 +593,7 @@ impl Soft {
         let dim = self.dim;
         for (col, cell) in cells.iter().enumerate() {
             if cell.tf == 0 && cell.bg >> 24 == 0 {
-                continue; // nothing to draw: the background is already there
+                continue;
             }
             let x0 = left + col * cw;
             if x0 + cw > self.w || y0 + ch > self.h {
@@ -748,8 +610,6 @@ impl Soft {
                 3 => T_BOX,
                 _ => 0,
             };
-            // With no background, line or cursor in the cell, a pixel the glyph does not cover is transparent (`text_px3`
-            // of nothing over nothing): what is under it stays, and most of a glyph's pixels are skipped at once.
             let bare = bg[3] == 0 && flags & 3 == 0 && shape == 0;
             for y in 0..ch {
                 let row = &mut fb[(y0 + y) * self.w + x0..][..cw];
@@ -777,18 +637,14 @@ impl Soft {
         }
     }
 
-    /// The metrics of text at `scale` times the grid's size (see `Fonts::small`).
     pub fn small(&self, scale: f32) -> crate::font::Small {
         self.fonts.small(scale)
     }
 
-    /// `text` in the colour `fg` at the metrics `m`, from pixel `left`, vertically centred on `cy`, bold or not,
-    /// over what is already in `fb`; the alpha of `fg` is its opacity. `scratch` holds one glyph's coverage between calls.
     pub fn paint_text(&self, fb: &mut [u32], left: usize, cy: usize, text: impl Iterator<Item = char>, fg: u32, bold: bool, m: &crate::font::Small, scratch: &mut Vec<u8>) {
         let (cw, ch) = (m.cell_w as usize, m.cell_h as usize);
         let Some(y0) = cy.checked_sub(ch / 2) else { return };
         let fg = unpack(fg);
-        // The colour's own alpha (straight, not premultiplied) is an opacity, like the pane's dimming.
         let dim = div255(self.dim * fg[3]);
         let fg = [fg[0], fg[1], fg[2], 255];
         for (i, c) in text.enumerate() {
@@ -810,9 +666,6 @@ impl Soft {
         }
     }
 
-    /// Interface text (the title, the panel of windows, the tabs): `s` with its left edge at window pixel `x` and
-    /// the middle of its capitals at `cy`, `px` high, in `c` at alpha `a`, of `weight` (400, `font::MEDIUM`,
-    /// `font::BOLD`). The UI font, or with none installed the grid's font at that size (no alpha, bold for `BOLD`).
     #[allow(clippy::too_many_arguments)]
     pub fn ui_text(&self, fb: &mut [u32], x: i32, cy: i32, s: &str, px: f32, c: Rgb, a: f32, weight: u16, scratch: &mut Vec<u8>) {
         let (ox, oy) = self.origin();
@@ -834,7 +687,6 @@ impl Soft {
         }
     }
 
-    /// How wide `ui_text` draws `s` at `px`.
     pub fn ui_width(&self, s: &str, px: f32) -> i32 {
         match &self.ui_font {
             Some(f) => f.width(s, px),
@@ -842,8 +694,6 @@ impl Soft {
         }
     }
 
-    /// The part of `s` that `ui_text` shows in `max` pixels at `px`, and whether it was cut (then an ellipsis goes
-    /// after it, `ui_cut_text`). No string is made: the prefix is found by halving.
     pub fn ui_cut<'a>(&self, s: &'a str, px: f32, max: i32) -> (&'a str, bool) {
         if self.ui_width(s, px) <= max {
             return (s, false);
@@ -862,7 +712,6 @@ impl Soft {
         (prefix(lo).trim_end(), true)
     }
 
-    /// `ui_text` of `s` cut to `max` pixels with an ellipsis (`ui_cut`). Returns how wide it was drawn.
     #[allow(clippy::too_many_arguments)]
     pub fn ui_cut_text(&self, fb: &mut [u32], x: i32, cy: i32, s: &str, max: i32, px: f32, c: Rgb, a: f32, weight: u16, scratch: &mut Vec<u8>) -> i32 {
         let (shown, cut) = self.ui_cut(s, px, max);
@@ -875,35 +724,26 @@ impl Soft {
         w + self.ui_width("\u{2026}", px)
     }
 
-    /// Whether grid row `row` was repainted in the last frame (all of them are after a full repaint).
     pub fn row_repainted(&self, row: usize) -> bool {
         self.touched.get(row).copied().unwrap_or(false)
     }
 
-    /// The framebuffer size of the last frame.
     pub fn fb_size(&self) -> (usize, usize) {
         (self.w, self.h)
     }
 
-    /// The window's size inside the framebuffer (without the shadow margin) of the last frame.
     pub fn window(&self) -> (usize, usize) {
         let (ml, mt, mb) = geom::margins(self.ui.maximized);
         (self.w.saturating_sub(2 * ml), self.h.saturating_sub(mt + mb))
     }
 
-    /// Background of pixels `x0..x1` of rows `y0..y1`: the glass frame and its shadow
-    /// (`chrome::pixel`). Row repaints pass the window's own columns only: the shadow beside a
-    /// row does not change between full repaints.
     fn paint_bg(&self, fb: &mut [u32], y0: usize, y1: usize, x0: usize, x1: usize) {
-        // Nothing to paint in an empty or inverted span (a pane narrower than its frame): `clamp` would abort.
         if x0 >= x1 {
             return;
         }
         let (w, h) = (self.w, self.h);
         for y in y0..y1.min(h) {
             let row = &mut fb[y * w..][..w];
-            // Between the side bands a row is one value (`chrome::flat_from`, and its test): in the window's body that is
-            // all but its outermost pixels, so a grid row's background is a fill.
             let (b0, b1) = match chrome::flat_from(y, h, self.ui.maximized) {
                 Some(band) => (band.clamp(x0, x1), w.saturating_sub(band).clamp(x0, x1)),
                 None => (x1, x1),
@@ -921,15 +761,10 @@ impl Soft {
         chrome::pixel(x, y, self.w, self.h, self.opacity, &self.ui)
     }
 
-    /// The title, centred in the part of the bar between the panel button and the gear (`.win-title`: `flex: 1` between them, so
-    /// its middle is 34 px right of the window's), over the title bar background. A `user@host:` prefix is dim, the rest the
-    /// foreground colour.
     fn paint_title(&mut self, fb: &mut [u32]) {
         if self.tabs_top {
             return;
         }
-        // `.win-title`: 12.5 px, the name medium in the text colour, then (0.6 em on) the place, dim; centred in the
-        // part of the bar between the panel button and the gear. What does not fit is cut from the end, the place first.
         const PX: f32 = 12.5;
         let (ox, _) = self.origin();
         let span = (self.w as i32 - 2 * ox as i32 - TITLE_X0 as i32 - TITLE_FROM_RIGHT as i32).max(0);
@@ -949,8 +784,6 @@ impl Soft {
         (self.title, self.place, self.scratch) = (name, place, scratch);
     }
 
-    /// The status bar: shell, encoding and branch on the left; key hints and the grid size on the
-    /// right. Hints that do not fit are dropped from the left.
     fn paint_status(&mut self, fb: &mut [u32]) {
         if !self.ui.status {
             return;
@@ -958,7 +791,7 @@ impl Soft {
         let (ox, oy) = self.origin();
         let (ww, wh) = self.window();
         let (w, h) = (self.w, self.h);
-        let top = wh - STATUS_H; // the hairline row, in window pixels
+        let top = wh - STATUS_H;
         let m = self.small(0.82);
         let (cw, tw) = (m.cell_w as usize, m.cell_h as usize);
         let cy = top + 1 + (STATUS_H - 1) / 2;
@@ -972,7 +805,6 @@ impl Soft {
             x + s.chars().count() * cw
         };
 
-        // Left: a live dot, the shell, the encoding, the branch.
         let mut x = 14usize;
         {
             let mut p = Paint { fb: &mut *fb, w, h, ox: ox as i32, oy: oy as i32, fade: 1.0 };
@@ -987,7 +819,6 @@ impl Soft {
             x = text(self, fb, x + 19, &status.branch, dim, &mut scratch) + 16;
         }
 
-        // Right: the grid size, then as many hints as fit.
         let size = format!("{}\u{d7}{}", status.cols, status.rows);
         let size_w = size.chars().count() * cw;
         let right = ww.saturating_sub(14);
@@ -1017,7 +848,7 @@ impl Soft {
                     p.rrect(at as i32, by, bw as i32, bh as i32, 4.0, [1.0; 3], 0.04);
                     p.outline(at as i32, by, bw as i32, bh as i32, 4.0, [1.0; 3], 0.07);
                     for dx in 3..bw as i32 - 3 {
-                        p.put(at as i32 + dx, by + bh as i32 - 2, [1.0; 3], 0.07); // the thicker bottom edge
+                        p.put(at as i32 + dx, by + bh as i32 - 2, [1.0; 3], 0.07);
                     }
                 }
                 text(self, fb, at + 5, k, fg, &mut scratch);
@@ -1044,7 +875,7 @@ impl Glyphs for Soft {
         }
         let need = if wide { 2 } else { 1 };
         if self.next_tile + need > MAX_TILES {
-            return T_BLANK; // out of tiles
+            return T_BLANK;
         }
         let tile = self.next_tile;
         self.next_tile += need;
@@ -1067,7 +898,6 @@ impl Glyphs for Soft {
     }
 }
 
-/// What the status bar says.
 #[derive(Default, PartialEq)]
 struct Status {
     shell: String,
@@ -1075,9 +905,6 @@ struct Status {
     cols: usize,
     rows: usize,
 }
-
-// ------------------------------------------------------------ pixel maths --
-// Pixels are `[r, g, b, a]` in 0..=255, premultiplied unless said otherwise.
 
 fn unpack(c: u32) -> [u32; 4] {
     [c & 255, (c >> 8) & 255, (c >> 16) & 255, c >> 24]
@@ -1091,14 +918,10 @@ fn from_argb(c: u32) -> [u32; 4] {
     [(c >> 16) & 255, (c >> 8) & 255, c & 255, c >> 24]
 }
 
-/// `x / 255` rounded to nearest, for `x <= 255 * 255`.
 fn div255(x: u32) -> u32 {
     (x + 127) / 255
 }
 
-/// shader.wgsl `fs_cell` before the overlays: the glyph (`fg` at coverage `c`) over the cell
-/// background, premultiplied. Plain source-over, so a cell with no background (alpha 0) keeps the
-/// glyph at full strength: `fg * c`, alpha `c`.
 #[cfg(test)]
 fn text_px(fg: [u32; 4], bg: [u32; 4], c: u32) -> [u32; 4] {
     let a = bg[3] + div255((255 - bg[3]) * c);
@@ -1106,16 +929,12 @@ fn text_px(fg: [u32; 4], bg: [u32; 4], c: u32) -> [u32; 4] {
     [m(0), m(1), m(2), a]
 }
 
-/// `text_px` with a coverage for each of the red, green and blue stripes of the pixel (LCD text). The
-/// alpha follows the strongest one, so no colour channel can exceed it; with three equal coverages the
-/// result is exactly `text_px`.
 fn text_px3(fg: [u32; 4], bg: [u32; 4], c: [u32; 3]) -> [u32; 4] {
     let a = bg[3] + div255((255 - bg[3]) * c[0].max(c[1]).max(c[2]));
     let m = |i: usize| (fg[i] * c[i] * 255 + bg[i] * bg[3] * (255 - c[i]) + 32512) / 65025;
     [m(0), m(1), m(2), a]
 }
 
-/// shader.wgsl `overlay`: `color` at coverage `c` over the premultiplied `dst`.
 fn overlay(dst: [u32; 4], color: [u32; 4], c: u32) -> [u32; 4] {
     if c == 0 {
         return dst;
@@ -1124,7 +943,6 @@ fn overlay(dst: [u32; 4], color: [u32; 4], c: u32) -> [u32; 4] {
     [m(0), m(1), m(2), (c + div255(dst[3] * (255 - c))).min(255)]
 }
 
-/// `px` with its alpha (and so its colour: premultiplied) scaled by `dim` / 255: what CSS `opacity` does to a layer.
 fn dimmed(px: [u32; 4], dim: u32) -> [u32; 4] {
     if dim >= 255 {
         return px;
@@ -1132,7 +950,6 @@ fn dimmed(px: [u32; 4], dim: u32) -> [u32; 4] {
     px.map(|c| div255(c * dim))
 }
 
-/// Blend state of the shader's pipeline: `src + dst * (1 - src.a)`, both premultiplied.
 fn over(src: [u32; 4], dst: u32) -> u32 {
     if src[3] == 255 {
         return argb(src);
@@ -1142,7 +959,6 @@ fn over(src: [u32; 4], dst: u32) -> u32 {
     argb([m(0), m(1), m(2), m(3)])
 }
 
-/// A `Soft` painting into one framebuffer for one frame: what `View::build` drives.
 pub struct Target<'a> {
     pub soft: &'a mut Soft,
     pub fb: &'a mut [u32],
@@ -1180,40 +996,31 @@ mod tests {
         s.set_ui(Ui { status: true, ..Ui::IDLE });
         let (win, body) = ((1000, 640), 640 - TITLE_H as i32 - STATUS_H as i32);
         assert_eq!((s.side_box(win), s.prefs_box(win), s.inset()), (None, None, (0, 0)));
-        // The reference's usual: the windows at the left, the settings at the right.
         s.set_docks(Dock { w: 220, left: true }, Dock { w: 372, left: false });
         assert_eq!(s.inset(), (220, 372));
         assert_eq!(s.side_box(win), Some((0, TITLE_H as i32, 220, body)));
         assert_eq!(s.prefs_box(win), Some((628, TITLE_H as i32, 372, body)));
-        // The windows at the right: the settings go to the left, and the room adds up the other way round.
         s.set_docks(Dock { w: 220, left: false }, Dock { w: 372, left: true });
         assert_eq!(s.inset(), (372, 220));
         assert_eq!((s.side_box(win).unwrap().0, s.prefs_box(win).unwrap().0), (780, 0));
-        // Two panels on one edge stack: the windows outermost, the settings next to the grid.
         s.set_docks(Dock { w: 200, left: false }, Dock { w: 300, left: false });
         assert_eq!((s.side_box(win).unwrap().0, s.prefs_box(win).unwrap().0, s.inset()), (800, 500, (0, 500)));
         s.set_docks(Dock { w: 200, left: true }, Dock { w: 300, left: true });
         assert_eq!((s.side_box(win).unwrap().0, s.prefs_box(win).unwrap().0, s.inset()), (0, 200, (500, 0)));
-        // The status bar's 28 px belong to the grid column when it is off.
         s.set_ui(Ui { status: false, ..Ui::IDLE });
         assert_eq!(s.prefs_box(win).map(|b| b.3), Some(body + STATUS_H as i32));
-        // Nothing: no box.
         s.set_docks(Dock::default(), Dock::default());
         assert_eq!((s.side_box(win), s.prefs_box(win)), (None, None));
     }
 
     #[test]
     fn the_title_is_centred_between_the_panel_button_and_the_gear() {
-        // The reference's `.win-title` is `flex: 1` from 114 (the panel button ends at 104, 10 px of gap) to 76 px short of
-        // the right edge (the servers' button and the gear, 28 px each and 2 between, 8 of padding and 10 of gap): its middle
-        // is 19 px right of the window's.
         let mut s = Soft::new(&FontCfg::sized(15.0), 0.88);
         let (w, h) = (1000, 700);
         let ink = |s: &mut Soft| {
             let mut fb = vec![0u32; w * h];
             s.begin_frame(&mut fb, w, h, 10, 40, &Fold::default());
             let (ox, oy) = s.origin();
-            // The bar's text rows, between the buttons' columns and the servers' button.
             let mut xs = (usize::MAX, 0);
             for y in oy + 4..oy + TITLE_H - 4 {
                 for x in ox + 100..w - ox - 68 {
@@ -1231,7 +1038,6 @@ mod tests {
         let mid = ((a + z) / 2) as i32;
         assert!((mid - want).abs() <= 8, "the text's middle is {mid}, the part's {want}");
         assert!(a >= TITLE_X0 && z < ww - TITLE_FROM_RIGHT, "{a}..{z} stays inside the part");
-        // A title too long for it is cut to it, not run under the buttons.
         s.set_title(&"x".repeat(200), "");
         let (a, z) = ink(&mut s);
         assert!(a >= TITLE_X0 && z < ww - TITLE_FROM_RIGHT, "{a}..{z} stays inside the part");
@@ -1254,7 +1060,6 @@ mod tests {
 
     #[test]
     fn rows_are_painted_without_aborting_when_the_panels_leave_the_grid_no_width() {
-        // A 500 px window with the windows' panel (220) and the settings (310): the workspace is 30 px short.
         let mut s = Soft::new(&FontCfg::sized(15.0), 0.88);
         let (w, h) = (500, 400);
         let mut fb = vec![0u32; w * h];
@@ -1262,7 +1067,6 @@ mod tests {
         assert!(s.workspace(w as u32, h as u32).w < 0);
         s.begin_frame(&mut fb, w, h, 4, 10, &Fold::default());
         s.paint_rows(&mut fb, 0, 2, &[bytemuck::Zeroable::zeroed(); 20]);
-        // A framed pane narrower than its border is the same.
         s.set_docks(Dock::default(), Dock::default());
         s.set_layout(&[Slot { rect: Rect::new(10, 40, 3, 100), focus: true, framed: true }]);
         s.begin_frame(&mut fb, w, h, 4, 10, &Fold::default());
@@ -1280,7 +1084,6 @@ mod tests {
 
     #[test]
     fn stripes_with_different_coverage_colour_the_edge_and_never_exceed_the_alpha() {
-        // Only the red stripe covered, over glass: red at its own strength, and alpha at least that.
         let p = text_px3([255, 255, 255, 255], [0, 0, 0, 0], [200, 0, 0]);
         assert_eq!((p[0], p[1], p[2]), (200, 0, 0));
         for c in [[0, 90, 255], [255, 0, 3], [17, 130, 255]] {
@@ -1296,7 +1099,6 @@ mod tests {
 
     #[test]
     fn partial_coverage_over_transparent_is_plain_source_over() {
-        // Half coverage of white is half white at half alpha, not a quarter: edges keep their weight.
         let p = text_px([255, 255, 255, 255], [0, 0, 0, 0], 128);
         assert_eq!(p, [128, 128, 128, 128]);
     }
