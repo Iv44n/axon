@@ -1,19 +1,3 @@
-//! The settings panel (ADR 0026): docked beside the terminal, not modal, after the reference's
-//! `.prefs`. A header with a close button, three tabs with a sliding marker (Font, Input, Windows),
-//! rows with the label at the left and the control at the right (a font picker, sliders with a number
-//! box, switches, radio groups, the chips to switch and reorder), a note and a footer with the reset
-//! button. The grid is narrower while it is open; every change applies at once and is saved by the app
-//! (`wlapp.rs`) when the gesture ends, so there is no Save and no Cancel.
-//!
-//! Like the chrome, nothing here is kept between frames but the state in `Settings`: the panel is a pure
-//! function of that state and its box, painted into the cleared box (`Soft::clear_rect`) whenever
-//! something in it changed. The geometry is computed when asked (the layout depends on the width of the
-//! labels, which depends on the language), never stored. The text is rasterized when drawn, with the
-//! desktop's proportional font loaded only while the panel is open (`UiFont`), so it costs no memory the
-//! rest of the time and does not move while the font being edited does.
-//!
-//! Coordinates in this module are panel-local (the origin is the box's top-left corner) unless the
-//! function says window pixels; the body scrolls, and its content coordinates start under the tabs.
 use std::{path::PathBuf, rc::Rc};
 
 use crate::{
@@ -29,11 +13,6 @@ use crate::{
     soft::Dock,
 };
 
-// ----------------------------------------------------------------- layout --
-
-/// Header: 10 px above the 28 px close button (the tabs start at 48). Tabs: a 34 px container (3 + 28 + 3 px),
-/// 6 px below it (the body starts at 88). Body: 4 px above its first row, 8 px below its last. Footer: a
-/// hairline, 10 px, the 34 px button, 14 px.
 const CLOSE: i32 = 28;
 const TABS_Y: i32 = 48;
 const TABS_H: i32 = 34;
@@ -44,18 +23,14 @@ const BODY_TOP: i32 = 4;
 const BODY_BOTTOM: i32 = 8;
 const FOOT_H: i32 = 59;
 const BTN_H: i32 = 34;
-/// Header, tabs and footer are inset by this much; a row is inset by the body's 8 px plus its own 10.
 const EDGE: i32 = 18;
 const ROW_X: i32 = 8;
 const ROW_PAD: i32 = 10;
 const ROW_MIN: i32 = 40;
-/// The label column, and the gap before the control.
 const LABEL_W: i32 = 112;
-/// A label may run this far into the gap before it wraps (the reference's font is a little narrower than ours).
 const LABEL_SLACK: i32 = 6;
 const COL_GAP: i32 = 10;
 
-/// Text sizes: labels and controls, the title, the notes, the keycaps and the code in a note.
 const PX: f32 = 13.0;
 const PX_TITLE: f32 = 15.0;
 const PX_NOTE: f32 = 12.0;
@@ -63,7 +38,6 @@ const PX_KBD: f32 = 10.5;
 const PX_CODE: f32 = 11.5;
 const NOTE_LINE: f32 = 20.4;
 
-/// A radio's box: padding 6 and 8, a 14 px ring, an 8 px gap to its label; radios sit 6 px apart, lines 2 px.
 const RADIO_H: i32 = 30;
 const RADIO_GAP: i32 = 6;
 const RADIO_LINE_GAP: i32 = 2;
@@ -75,7 +49,6 @@ const VALUE_W: i32 = 58;
 const VALUE_GAP: i32 = 14;
 const VALUE_H: i32 = 26;
 const THUMB_R: i32 = 7;
-/// The chips: two columns, 6 px apart, each 34 px high; the row has 10 px above and below.
 const CHIP_H: i32 = 34;
 const CHIP_GAP: i32 = 6;
 const CHIP_COLS: i32 = 2;
@@ -83,11 +56,9 @@ const CHIPS_PAD: i32 = 10;
 const NOTE_MARGIN_TOP: i32 = 8;
 const NOTE_MARGIN_BOTTOM: i32 = 6;
 
-/// How long the panel takes to appear, a hover to fade and the tab marker to slide, in seconds.
 const FADE_IN: f32 = 0.16;
 const FADE_HOVER: f32 = 0.12;
 const SLIDE: f32 = 0.22;
-/// Pixels a wheel notch scrolls the body.
 pub const WHEEL_PX: i32 = 48;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -112,7 +83,6 @@ impl Page {
         Page::ALL.iter().position(|&p| p == self).unwrap_or(0)
     }
 
-    /// The paragraph under the rows, if the page has one.
     fn note(self) -> Option<Str> {
         match self {
             Page::Font => None,
@@ -131,26 +101,18 @@ pub enum Row {
     Spacing,
     Line,
     Opacity,
-    /// Whether the compositor blurs what is behind the glass.
     Blur,
-    /// Input type: the shell's own prompt, or the context chips.
     Mode,
     Clock,
-    /// The shape of the cursor.
     Cursor,
     Chips,
-    /// Suggest the rest of a command while it is typed (read and saved; the editor that draws it comes later).
     Autosuggest,
-    /// Where the list of windows lives.
     Tabs,
-    /// Whether the panel of windows is shown.
     Side,
     SideW,
-    /// The language of the interface.
     Language,
 }
 
-/// How a row's control works and looks.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
     Picker,
@@ -173,7 +135,6 @@ fn rows(page: Page) -> &'static [Row] {
     }
 }
 
-/// The options of a radio row, in order, and how many there are.
 fn options(row: Row) -> ([&'static str; 3], usize) {
     match row {
         Row::Mode => ([tr(Str::OptShell), tr(Str::OptChips), ""], 2),
@@ -221,8 +182,6 @@ impl Row {
         Page::ALL.into_iter().find(|&p| rows(p).contains(&self)).unwrap_or(Page::Font)
     }
 
-    /// `(min, max, step)` of a slider row, in the unit the setting is written in. The panel's own ranges are
-    /// tighter than the file's (`config.rs` clamps those): what is useful to drag.
     fn range(self) -> (f32, f32, f32) {
         match self {
             Row::Size => (8.0, 40.0, 1.0),
@@ -235,7 +194,6 @@ impl Row {
         }
     }
 
-    /// What may be typed into the row's box: the file's own limits, wider than the slider's.
     fn limits(self) -> (f32, f32) {
         match self {
             Row::Size => config::SIZE,
@@ -252,43 +210,28 @@ impl Row {
         self.kind() == Kind::Slider
     }
 
-    /// Its place in its page.
     fn index(self) -> usize {
         rows(self.page()).iter().position(|&r| r == self).unwrap_or(0)
     }
 }
 
-/// What is under the pointer.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Hit {
-    /// The cross in the header.
     Close,
-    /// A page's tab.
     Tab(Page),
-    /// A slider, and where on its track (0..1).
     Slider(Row, f32),
-    /// The number at a slider's right: click to type it.
     Value(Row),
-    /// The font picker's arrows: previous (-1) and next (+1).
     Arrow(i32),
-    /// A switch.
     Toggle(Row),
-    /// Option `n` of a radio row.
     Choice(Row, usize),
-    /// A chip.
     Chip(Chip),
-    /// A live row, on none of its controls: the row is lit all the same.
     Row(Row),
-    /// The reset button.
     Defaults,
-    /// On the panel, on nothing in particular.
     Panel,
-    /// Off the panel.
     Outside,
 }
 
 impl Hit {
-    /// The row the pointer is in, for the row's hover highlight.
     fn row(self) -> Option<Row> {
         match self {
             Hit::Slider(r, _) | Hit::Value(r) | Hit::Toggle(r) | Hit::Choice(r, _) | Hit::Row(r) => Some(r),
@@ -299,7 +242,6 @@ impl Hit {
     }
 }
 
-/// The name of a chip in the grid, in the language in use (the file always says `chip.name()`).
 fn chip_label(chip: Chip) -> &'static str {
     tr(match chip {
         Chip::Time => Str::ChipTime,
@@ -314,19 +256,13 @@ fn chip_label(chip: Chip) -> &'static str {
     })
 }
 
-// ------------------------------------------------------------------ notes --
-
-/// How a piece of a note is drawn.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Ink {
     Text,
-    /// `` `code` ``
     Code,
-    /// `[Key]`
     Key,
 }
 
-/// A word of a note: its text, how it is drawn, whether a space came before it and whether a line ended before.
 struct Tok<'a> {
     text: &'a str,
     ink: Ink,
@@ -334,9 +270,7 @@ struct Tok<'a> {
     brk: bool,
 }
 
-/// Splits a note into words. `\n` ends a line, `` `code` `` and `[Key]` are one unbreakable word each.
 fn tokens(s: &str) -> Vec<Tok<'_>> {
-    /// Ends the plain word that started at `start`, if one did, at byte `end`.
     fn flush<'a>(s: &'a str, out: &mut Vec<Tok<'a>>, start: &mut Option<usize>, end: usize, (space, brk): (&mut bool, &mut bool)) {
         if let Some(a) = start.take() {
             out.push(Tok { text: &s[a..end], ink: Ink::Text, space: *space, brk: *brk });
@@ -376,8 +310,6 @@ fn tokens(s: &str) -> Vec<Tok<'_>> {
     out
 }
 
-/// Lays a note out in lines `max_w` wide: calls `put(word, ink, x, line)` for each word and returns how many
-/// lines there are. `width` measures a word as it is drawn (keycaps and code are wider than their text).
 fn flow(s: &str, max_w: i32, width: &dyn Fn(&str, Ink) -> i32, mut put: impl FnMut(&str, Ink, i32, i32)) -> i32 {
     let space_w = width(" ", Ink::Text);
     let (mut x, mut line) = (0, 0);
@@ -401,22 +333,16 @@ fn flow(s: &str, max_w: i32, width: &dyn Fn(&str, Ink) -> i32, mut put: impl FnM
     line + 1
 }
 
-// ------------------------------------------------------------------ state --
-
-/// A chip held by the pointer: pressed on it, and moved far enough to be a drag rather than a click.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct ChipDrag {
     chip: Chip,
-    /// Where it was pressed and where the pointer is, in body content coordinates.
     from: (i32, i32),
     at: (i32, i32),
     moved: bool,
 }
 
-/// How far the pointer must go before a press on a chip is a drag and not a click.
 const DRAG_SLOP: i32 = 5;
 
-/// The values being edited.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Draft {
     pub font: FontCfg,
@@ -451,13 +377,11 @@ impl Draft {
         }
     }
 
-    /// Sets a slider row, snapped to its step and kept inside the panel's range.
     fn set(&mut self, row: Row, v: f32) {
         let (lo, hi, step) = row.range();
         self.store(row, ((v.clamp(lo, hi) - lo) / step).round() * step + lo);
     }
 
-    /// Sets a row to a typed number: only the file's limits apply (and weights are tens).
     fn set_exact(&mut self, row: Row, v: f32) {
         let (lo, hi) = row.limits();
         let v = v.clamp(lo, hi);
@@ -465,7 +389,7 @@ impl Draft {
     }
 
     fn store(&mut self, row: Row, v: f32) {
-        let v = (v * 1000.0).round() / 1000.0; // 0.88, not 0.8800001
+        let v = (v * 1000.0).round() / 1000.0;
         match row {
             Row::Size => self.font.size = v,
             Row::Weight => self.font.weight = v as u16,
@@ -488,19 +412,16 @@ impl Draft {
     }
 }
 
-/// A number being typed into a row's box.
 #[derive(Clone, Debug, PartialEq)]
 struct Edit {
     row: Row,
     text: String,
-    /// Opened by a click: the shown number is selected, so the first key replaces it.
     selected: bool,
 }
 
 const EDIT_MAX: usize = 7;
 
 impl Edit {
-    /// Adds a typed character if it can be part of a number; the first one replaces a selection.
     fn push(&mut self, c: char) {
         let c = if c == ',' { '.' } else { c };
         if !(c.is_ascii_digit() || c == '.' || c == '-') {
@@ -520,103 +441,74 @@ impl Edit {
     }
 }
 
-/// What the caller has to do after an input.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Effect {
     None,
-    /// Only the panel changed: repaint it.
     Redraw,
-    /// A value changed: apply `draft` to the window, repaint, and save it once `settled`.
     Apply,
-    /// A gesture ended (a slider or a chip let go): save what changed.
     Settled,
-    /// Close the panel.
     Close,
 }
 
 pub struct Settings {
     pub draft: Draft,
-    /// What the file says: what the draft is compared with to know what to write.
     orig: Draft,
-    /// Installed monospaced families `(name, file)`; the picker has one more stop before them: the default.
     families: Vec<(String, PathBuf)>,
-    /// 0 = the default font, `n` = `families[n - 1]`.
     fam: usize,
     pub page: Page,
-    /// The selected row of the page (the keyboard's), and on the input page the selected chip of the grid.
     pub sel: usize,
     chip_sel: usize,
-    /// A chip picked up with the pointer.
     chip_drag: Option<ChipDrag>,
     pub hover: Hit,
-    /// What was under the pointer before `hover`, and how far (0 to 1) the change has faded in.
     prev: Hit,
     mix: f32,
-    /// How visible the panel is: 0 when it has just opened, 1 once it has faded in.
     fade: f32,
-    /// The tab marker slides: it left `ind_from` (x and width) and is `ind_t` (0 to 1) of the way.
     ind_from: (f32, f32),
     ind_t: f32,
-    /// When the animation was last advanced.
     clock: Option<std::time::Instant>,
     drag: Option<Row>,
-    /// A number being typed.
     edit: Option<Edit>,
     ui: Fonts,
-    /// The proportional font the labels are drawn in, when the machine has one (`open` loads it).
     prop: Option<Rc<UiFont>>,
-    /// The compositor can blur behind the window: when it cannot, the switch says so.
     blur_supported: bool,
-    /// A line in the footer (a save that failed).
     pub notice: Option<String>,
-    /// The keyboard is on the panel: the selected row is lit and keys act on it. Clicking the terminal takes it away.
     pub focus: bool,
-    /// ... and on the tab bar rather than on a row (the reference focuses the active tab when it opens): a ring
-    /// around the tab, and left and right change page.
     pub tabs_focus: bool,
-    /// How far the body is scrolled, in pixels.
     scroll: i32,
-    /// The panel's box in window pixels, and whether the hairline is at its left edge (it is at the grid's side).
     rect: Rect,
     hairline_left: bool,
 }
 
 impl Settings {
-    /// Opens the panel on the current look, listing the fonts installed.
     pub fn open(font: &FontCfg, opacity: f32) -> Settings {
         let mut s = Settings::new(font, opacity, font::monospaced_families()).with_ui_font();
         s.tabs_focus = true;
         s
     }
 
-    /// Draws the labels in the desktop's proportional font, if the machine has one.
     pub fn with_ui_font(mut self) -> Settings {
         self.prop = UiFont::shared();
         self
     }
 
-    /// The input settings the panel opens with (it starts from the defaults).
     pub fn with_input(mut self, input: &InputCfg) -> Settings {
         self.draft.input = input.clone();
         self.orig.input = input.clone();
         self
     }
 
-    /// The language setting the panel opens with.
     pub fn with_lang(mut self, lang: i18n::Setting) -> Settings {
         self.draft.lang = lang;
         self.orig.lang = lang;
         self
     }
 
-    /// The windows' settings the panel opens with.
     pub fn with_windows(mut self, windows: &WindowsCfg) -> Settings {
         self.draft.windows = windows.clone();
         self.orig.windows = windows.clone();
         self
     }
 
-    /// The blur setting the panel opens with, and whether the compositor offers blur at all.
     pub fn with_blur(mut self, on: bool, supported: bool) -> Settings {
         self.draft.blur = on;
         self.orig.blur = on;
@@ -631,7 +523,6 @@ impl Settings {
             fam = match found {
                 Some(i) => i + 1,
                 None => {
-                    // A font the file names that the scan did not list (a path, a proportional font).
                     families.push((f.rsplit('/').next().unwrap_or(f).to_string(), font::expand_home(f)));
                     families.len()
                 }
@@ -656,7 +547,6 @@ impl Settings {
             clock: None,
             drag: None,
             edit: None,
-            // The default family at a fixed size: never the font being edited.
             ui: Fonts::new(&FontCfg::sized(13.0)),
             prop: None,
             blur_supported: true,
@@ -669,27 +559,21 @@ impl Settings {
         }
     }
 
-    /// Puts the panel's box (window pixels) and says whether it is at the window's left edge, so the
-    /// hairline is on the grid's side. Called when it opens and whenever the window or the docks change.
     pub fn place(&mut self, rect: Rect, left: bool) {
         self.rect = rect;
         self.hairline_left = !left;
         self.scroll = self.scroll.clamp(0, self.max_scroll());
     }
 
-    /// No gesture is in progress: nothing is being dragged and no number is being typed, so what the draft
-    /// says may be written to the file.
     pub fn settled(&self) -> bool {
         self.drag.is_none() && self.edit.is_none() && self.chip_drag.is_none_or(|d| !d.moved)
     }
 
-    /// Takes in a number still being typed, and returns the draft (before it is written).
     pub fn commit(&mut self) -> &Draft {
         self.commit_edit();
         &self.draft
     }
 
-    /// The settings that differ from what the file says, as `config::save` takes them.
     pub fn changes(&self) -> Vec<(&'static str, Option<String>)> {
         let (d, o) = (&self.draft, &self.orig);
         let mut out = Vec::new();
@@ -716,7 +600,6 @@ impl Settings {
         if d.font.bold != o.font.bold {
             out.push(("font.bold", Some(d.font.bold.to_string())));
         }
-        // No control edits these two yet, but *Reset to defaults* puts them back on screen, so it must write them too.
         if d.font.smoothing != o.font.smoothing {
             out.push(("font.smoothing", Some(format!("{:?}", d.font.smoothing.name()))));
         }
@@ -747,20 +630,16 @@ impl Settings {
         out
     }
 
-    /// After a successful save the draft is what the file says.
     pub fn saved(&mut self) {
         self.orig = self.draft.clone();
         self.notice = None;
     }
 
-    /// The windows' settings changed outside the panel (`Alt+B`): the switch follows, and it is not a change to save.
     pub fn follow_windows(&mut self, windows: &WindowsCfg) {
         self.draft.windows.side = windows.side;
         self.orig.windows.side = windows.side;
     }
 
-    /// The windows' panel was moved outside the panel and already written to the file (the command palette's
-    /// "windows and groups on the left / right / top"): the position follows, and it is not a change to save.
     pub fn follow_tabs(&mut self, windows: &WindowsCfg) {
         self.follow_windows(windows);
         self.draft.windows.tabs = windows.tabs;
@@ -774,7 +653,6 @@ impl Settings {
         }
     }
 
-    /// Moves the picker `dir` stops, wrapping, and points the draft's `family` at the choice.
     fn pick(&mut self, dir: i32) {
         let stops = self.families.len() as i32 + 1;
         self.fam = (self.fam as i32 + dir).rem_euclid(stops) as usize;
@@ -792,9 +670,6 @@ impl Settings {
         self.fam = 0;
     }
 
-    // --------------------------------------------------------- geometry --
-
-    /// The box's left edge inside it (past the hairline) and the width of what the hairline leaves.
     fn x0(&self) -> i32 {
         if self.hairline_left { 1 } else { 0 }
     }
@@ -803,7 +678,6 @@ impl Settings {
         self.rect.2 - 1
     }
 
-    /// Where the controls start and how wide their column is (213 px in the 372 px panel).
     fn ctrl_x(&self) -> i32 {
         self.x0() + ROW_X + ROW_PAD + LABEL_W + COL_GAP
     }
@@ -828,7 +702,6 @@ impl Settings {
         }
     }
 
-    /// Where radio `n` of `row` is: its x in the control column and its line, and how many lines there are.
     fn radio_at(&self, row: Row, n: usize) -> (i32, i32, i32) {
         let (labels, count) = options(row);
         let (mut x, mut line) = (0, 0);
@@ -856,8 +729,6 @@ impl Settings {
         lines * CHIP_H + (lines - 1) * CHIP_GAP
     }
 
-    /// A label broken into lines that fit the label column (up to three, the last takes what is left): the
-    /// reference lets a long label ("Espaciado de letras") wrap and the row grow with it.
     fn label_lines<'a>(&self, s: &'a str) -> ([&'a str; 3], usize) {
         let mut out = [""; 3];
         let (mut n, mut start, mut end) = (0, 0, 0);
@@ -865,7 +736,6 @@ impl Settings {
             if c != ' ' {
                 continue;
             }
-            // The words from `start` to `i`: if they do not fit and there is a line before the word, break there.
             if end > start && self.width(&s[start..i], PX) > LABEL_W + LABEL_SLACK && n < 2 {
                 out[n] = &s[start..end];
                 (n, start) = (n + 1, end + 1);
@@ -876,7 +746,6 @@ impl Settings {
         (out, n + 1)
     }
 
-    /// The height `lines` lines of label need (the reference's line height is 18.2 px, with the row's 4 px padding).
     fn label_h(lines: usize) -> i32 {
         if lines <= 1 { 0 } else { (lines as f32 * 18.2).round() as i32 + 8 }
     }
@@ -893,12 +762,10 @@ impl Settings {
         own.max(Settings::label_h(self.label_lines(row.label()).1))
     }
 
-    /// The note's text width: its box is inset by the body's padding and its margin, and has 12 px inside.
     fn note_w(&self) -> i32 {
         self.cw() - 2 * (ROW_X + ROW_PAD) - 24
     }
 
-    /// The width of a piece of a note as it is drawn.
     fn ink_width(&self, s: &str, ink: Ink) -> i32 {
         match ink {
             Ink::Text => self.width(s, PX_NOTE),
@@ -912,7 +779,6 @@ impl Settings {
         flow(tr(note), self.note_w(), &|s, ink| self.ink_width(s, ink), |_, _, _, _| {})
     }
 
-    /// Rows' tops and heights in content coordinates (0 is the first row's top), and the note's box.
     fn lay(&self, page: Page) -> Lay {
         let mut l = Lay { n: rows(page).len(), top: [0; MAX_ROWS], h: [0; MAX_ROWS], note: None, end: 0 };
         let mut y = 0;
@@ -933,7 +799,6 @@ impl Settings {
         (BODY_TOP + self.lay(self.page).end + BODY_BOTTOM - self.viewport_h()).max(0)
     }
 
-    /// Panel-local y of content coordinate `cy`.
     fn body_y(&self, cy: i32) -> i32 {
         BODY_Y + BODY_TOP + cy - self.scroll
     }
@@ -959,7 +824,6 @@ impl Settings {
         (self.x0() + EDGE, self.foot_top() + 1 + 10, self.width(tr(Str::Reset), PX) + 32, BTN_H)
     }
 
-    /// Chip slot `i` in the grid: x in the panel and y in content coordinates.
     fn slot_rect(&self, i: usize) -> Rect {
         let (col, line) = (i as i32 % CHIP_COLS, i as i32 / CHIP_COLS);
         let w = (self.ctrl_w() - (CHIP_COLS - 1) * CHIP_GAP) / CHIP_COLS;
@@ -967,26 +831,20 @@ impl Settings {
         (self.ctrl_x() + col * (w + CHIP_GAP), top + line * (CHIP_H + CHIP_GAP), w, CHIP_H)
     }
 
-    /// A slider's track: where it starts and how long it is.
     fn track(&self) -> (i32, i32) {
         (self.ctrl_x(), (self.ctrl_w() - VALUE_W - VALUE_GAP).max(3 * THUMB_R))
     }
 
-    /// The number box at a slider's right, in a row whose vertical centre is `cy`.
     fn value_rect(&self, cy: i32) -> Rect {
         let (tx, tw) = self.track();
         (tx + tw + VALUE_GAP, cy - VALUE_H / 2, VALUE_W, VALUE_H)
     }
 
-    /// Where along its track (0..1) the pointer's panel x is: the knob's centre travels 7 px inside the ends.
     fn along(&self, lx: f32) -> f32 {
         let (tx, tw) = self.track();
         ((lx - tx as f32 - THUMB_R as f32) / (tw - 2 * THUMB_R) as f32).clamp(0.0, 1.0)
     }
 
-    // ---------------------------------------------------------- pointer --
-
-    /// What is at window pixel `(x, y)`.
     pub fn hit(&self, x: f32, y: f32) -> Hit {
         let (bx, by, bw, bh) = self.rect;
         let (lx, ly) = (x.floor() as i32 - bx, y.floor() as i32 - by);
@@ -1069,7 +927,6 @@ impl Settings {
         Hit::Row(row)
     }
 
-    /// The pointer moved to window pixel `(x, y)`. Returns what the caller has to do.
     pub fn pointer(&mut self, x: f32, y: f32) -> Effect {
         let bx = self.rect.0;
         if let Some(row) = self.drag {
@@ -1094,7 +951,6 @@ impl Settings {
             return if self.draft.input.chips != before { Effect::Apply } else { Effect::Redraw };
         }
         let now = self.hit(x, y);
-        // A slider's hover does not depend on where along the track the pointer is.
         let same = |a: Hit, b: Hit| match (a, b) {
             (Hit::Slider(r, _), Hit::Slider(s, _)) => r == s,
             _ => a == b,
@@ -1104,12 +960,10 @@ impl Settings {
         if changed { Effect::Redraw } else { Effect::None }
     }
 
-    /// Window pixel `(x, y)` in body content coordinates (panel x, y under the tabs plus the scroll).
     fn content_at(&self, x: f32, y: f32) -> (i32, i32) {
         (x.floor() as i32 - self.rect.0, y.floor() as i32 - self.rect.1 - BODY_Y - BODY_TOP + self.scroll)
     }
 
-    /// The primary button went down at window pixel `(x, y)`.
     pub fn press(&mut self, x: f32, y: f32) -> Effect {
         self.focus = true;
         let hit = self.hit(x, y);
@@ -1117,7 +971,6 @@ impl Settings {
         if hit.row().is_some() {
             self.tabs_focus = false;
         }
-        // Any press ends a number being typed, keeping it; clicking the same box again starts over.
         let committed = self.commit_edit();
         let again = matches!((hit, committed), (Hit::Value(r), Some((c, _))) if r == c);
         let e = self.press_on(hit, again);
@@ -1170,7 +1023,6 @@ impl Settings {
                 Effect::Apply
             }
             Hit::Chip(c) => {
-                // A click switches the chip; moving first turns the press into a drag (see `pointer`).
                 self.sel = Row::Chips.index();
                 self.chip_sel = self.slots().iter().position(|&x| x == c).unwrap_or(0);
                 Effect::Redraw
@@ -1184,7 +1036,6 @@ impl Settings {
         }
     }
 
-    /// Shows another page, with its first row selected, scrolled to the top.
     fn set_page(&mut self, page: Page) {
         self.commit_edit();
         if page != self.page {
@@ -1200,7 +1051,6 @@ impl Settings {
         }
     }
 
-    /// Option `n` of a radio row.
     fn choose(&mut self, row: Row, n: usize) {
         match row {
             Row::Mode => self.draft.input.inline = n == 1,
@@ -1209,7 +1059,6 @@ impl Settings {
             Row::Language => self.draft.lang = i18n::Setting::ALL[n.min(2)],
             Row::Tabs => {
                 self.draft.windows.tabs = TabsPos::ALL[n.min(2)];
-                // Picking a side shows the panel there, as the reference does.
                 if self.draft.windows.tabs != TabsPos::Top {
                     self.draft.windows.side = true;
                 }
@@ -1218,7 +1067,6 @@ impl Settings {
         }
     }
 
-    /// The option a radio row is on.
     fn chosen(&self, row: Row) -> usize {
         match row {
             Row::Mode => self.draft.input.inline as usize,
@@ -1229,8 +1077,6 @@ impl Settings {
         }
     }
 
-    /// The chips in the order the grid shows them: the ones on, in the order the bar has them, then the
-    /// ones off, in the default order.
     fn slots(&self) -> [Chip; Chip::COUNT] {
         let on = &self.draft.input.chips;
         let mut out = [Chip::Time; Chip::COUNT];
@@ -1241,7 +1087,6 @@ impl Settings {
         out
     }
 
-    /// Adds `c` at the end of the bar, or takes it out.
     fn toggle_chip(&mut self, c: Chip) {
         let chips = &mut self.draft.input.chips;
         match chips.iter().position(|&x| x == c) {
@@ -1252,8 +1097,6 @@ impl Settings {
         }
     }
 
-    /// Moves `c` to slot `to` of the grid: among the chips that are on it takes that place (a chip that
-    /// was off comes on); into the part of the grid that is off it goes off.
     fn place_chip(&mut self, c: Chip, to: usize) {
         let chips = &mut self.draft.input.chips;
         let at = chips.iter().position(|&x| x == c);
@@ -1271,7 +1114,6 @@ impl Settings {
         }
     }
 
-    /// The slot nearest to content position `(x, y)`: the pointer may leave the grid while dragging.
     fn slot_near(&self, (x, y): (i32, i32)) -> usize {
         let (x0, y0, w, h) = self.slot_rect(0);
         let lines = (Chip::COUNT as i32 + CHIP_COLS - 1) / CHIP_COLS;
@@ -1280,7 +1122,6 @@ impl Settings {
         ((line * CHIP_COLS + col) as usize).min(Chip::COUNT - 1)
     }
 
-    /// Moves the chip the keyboard is on one place left or right among the ones that are on.
     fn nudge(&mut self, dir: i32) -> Effect {
         let on = self.draft.input.chips.len();
         let from = self.chip_sel;
@@ -1293,20 +1134,17 @@ impl Settings {
         Effect::Apply
     }
 
-    /// Shows chip `chip` picked up and held at body content position `at` (the design board's drag scene).
     #[cfg(test)]
     pub fn hold(&mut self, chip: Chip, at: (i32, i32)) {
         self.chip_drag = Some(ChipDrag { chip, from: at, at, moved: true });
         self.hover = Hit::Chip(chip);
     }
 
-    /// The primary button went up: a drag ends, and a press on a chip that never moved switches it.
     pub fn release(&mut self) -> Effect {
         let dragged = self.drag.take().is_some();
         match self.chip_drag.take() {
             Some(d) if !d.moved => {
                 self.toggle_chip(d.chip);
-                // The grid reorders (a chip that went off moves to the end): the cursor stays on the chip.
                 self.chip_sel = self.slots().iter().position(|&c| c == d.chip).unwrap_or(0);
                 Effect::Apply
             }
@@ -1316,7 +1154,6 @@ impl Settings {
         }
     }
 
-    /// The wheel: scrolls the body by `px` pixels (positive is down).
     pub fn scroll_by(&mut self, px: i32) -> Effect {
         let to = (self.scroll + px).clamp(0, self.max_scroll());
         if to == self.scroll {
@@ -1326,7 +1163,6 @@ impl Settings {
         Effect::Redraw
     }
 
-    /// Scrolls just enough to show content rows `top..top + h`.
     fn reveal(&mut self, top: i32, h: i32) {
         let view = self.viewport_h() - BODY_TOP - BODY_BOTTOM;
         if top < self.scroll {
@@ -1337,7 +1173,6 @@ impl Settings {
         self.scroll = self.scroll.clamp(0, self.max_scroll());
     }
 
-    /// Brings the selected row into view.
     fn reveal_sel(&mut self) {
         if self.tabs_focus {
             self.scroll = 0;
@@ -1345,7 +1180,6 @@ impl Settings {
         }
         let lay = self.lay(self.page);
         let i = self.sel.min(lay.n - 1);
-        // The first row also shows what is above it (the body's padding), the last what is below.
         let (top, h) = (lay.top[i], lay.h[i]);
         self.reveal(top, h);
         if i == 0 {
@@ -1355,9 +1189,6 @@ impl Settings {
         }
     }
 
-    // --------------------------------------------------------- keyboard --
-
-    /// A key while the panel has the keyboard.
     pub fn key(&mut self, k: &Key) -> Effect {
         if self.edit.is_some() {
             return self.edit_key(k);
@@ -1365,7 +1196,6 @@ impl Settings {
         let row = self.row();
         if self.tabs_focus && !k.mods.ctrl && !k.mods.alt {
             match k.sym {
-                // On the tab bar the arrows change page; down, or Tab, go to the rows, up to the last row.
                 sym::LEFT | sym::RIGHT => {
                     let n = (self.page.index() as i32 + if k.sym == sym::RIGHT { 1 } else { -1 }).rem_euclid(Page::ALL.len() as i32);
                     self.set_page(Page::ALL[n as usize]);
@@ -1378,7 +1208,6 @@ impl Settings {
                 _ => return Effect::None,
             }
         }
-        // Typing a number on a slider row starts typing it.
         if row.is_number() && !self.inert(row) && !k.mods.ctrl && !k.mods.alt
             && k.text.chars().next().is_some_and(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-'))
         {
@@ -1409,22 +1238,19 @@ impl Settings {
         }
     }
 
-    /// Puts what is under the pointer; a change starts the fade between the old and the new look.
     fn set_hover(&mut self, now: Hit) {
         let same = match (now, self.hover) {
             (Hit::Slider(a, _), Hit::Slider(b, _)) => a == b,
             (a, b) => a == b,
         };
         if !same {
-            // A change in the middle of a fade starts from what is on screen: the old target is forgotten.
             self.prev = self.hover;
             self.mix = 0.0;
-            self.clock = None; // the first frame of the fade is the old look: time counts from the next one
+            self.clock = None;
         }
         self.hover = now;
     }
 
-    /// Moves the animations to `now`. True while there is more to show, so the caller asks for another frame.
     pub fn step(&mut self, now: std::time::Instant) -> bool {
         let dt = self.clock.map_or(0.0, |t| now.saturating_duration_since(t).as_secs_f32());
         self.clock = Some(now);
@@ -1438,20 +1264,17 @@ impl Settings {
         self.fade < 1.0 || self.mix < 1.0 || self.ind_t < 1.0
     }
 
-    /// Starts the panel invisible, to fade in.
     pub fn start_faded(&mut self) {
         self.fade = 0.0;
         self.clock = None;
     }
 
-    /// Where the tab marker is: its x and width.
     fn marker(&self) -> (f32, f32) {
         let r = self.tab_rect(self.page);
         let t = ease(self.ind_t);
         (mix(self.ind_from.0, r.0 as f32, t), mix(self.ind_from.1, r.2 as f32, t))
     }
 
-    /// How lit (0 to 1) the part of the panel `is` picks out is: 1 under the pointer, fading in and out.
     fn lit(&self, is: &dyn Fn(Hit) -> bool) -> f32 {
         match (is(self.hover), is(self.prev)) {
             (true, true) => 1.0,
@@ -1461,7 +1284,6 @@ impl Settings {
         }
     }
 
-    /// Opens the row's box: with the keys typed so far, or with the current number selected.
     fn start_edit(&mut self, row: Row, typed: Option<&str>) {
         let mut e = Edit { row, text: String::new(), selected: typed.is_none() };
         match typed {
@@ -1471,7 +1293,6 @@ impl Settings {
         self.edit = Some(e);
     }
 
-    /// Ends the box, keeping a valid number. Returns the row and whether the draft changed.
     fn commit_edit(&mut self) -> Option<(Row, bool)> {
         let e = self.edit.take()?;
         let before = self.draft.get(e.row);
@@ -1513,7 +1334,6 @@ impl Settings {
         }
     }
 
-    /// Commits the box and moves the selection by `d` rows (0 stays).
     fn finish_edit(&mut self, d: i32) -> Effect {
         let changed = self.commit_edit().is_some_and(|(_, c)| c);
         if d != 0 {
@@ -1522,11 +1342,8 @@ impl Settings {
         if changed { Effect::Apply } else { Effect::Redraw }
     }
 
-    /// Moves the keyboard `d` stops: the tab bar, then the rows of the page, round again; the rows that are
-    /// inert are skipped.
     fn move_sel(&mut self, d: i32) -> Effect {
         let n = rows(self.page).len() as i32 + 1;
-        // Stop 0 is the tab bar, stop `i + 1` is row `i`.
         let mut i = if self.tabs_focus { 0 } else { self.sel as i32 + 1 };
         for _ in 0..n {
             i = (i + d).rem_euclid(n);
@@ -1542,12 +1359,10 @@ impl Settings {
         Effect::Redraw
     }
 
-    /// The selected row of the current page.
     fn row(&self) -> Row {
         rows(self.page)[self.sel.min(rows(self.page).len() - 1)]
     }
 
-    /// Flips a switch row.
     fn flip(&mut self, row: Row) {
         match row {
             Row::Bold => self.draft.font.bold = !self.draft.font.bold,
@@ -1558,7 +1373,6 @@ impl Settings {
         }
     }
 
-    /// Space on a row: flips the switch, picks the next radio, switches the chip under the cursor.
     fn space(&mut self) -> Effect {
         let row = self.row();
         match row.kind() {
@@ -1573,7 +1387,6 @@ impl Settings {
         Effect::Apply
     }
 
-    /// Left and right on the selected row: `n` steps of its slider, the next font, the switch, the other radio.
     fn adjust(&mut self, n: f32) -> Effect {
         let row = self.row();
         match row.kind() {
@@ -1597,10 +1410,6 @@ impl Settings {
         Effect::Apply
     }
 
-    // ------------------------------------------------------------- paint --
-
-    /// Paints the panel in its box, which the caller has cleared (`Soft::clear_rect`). `(ox, oy)` is where
-    /// the window starts in the `w` x `h` framebuffer.
     pub fn draw(&self, fb: &mut [u32], w: usize, h: usize, (ox, oy): (usize, usize)) {
         let (_, _, bw, bh) = self.rect;
         if fb.len() < w * h || bw <= 0 || bh <= 0 {
@@ -1613,7 +1422,6 @@ impl Settings {
         let accent = palette::unit(palette::ACCENT);
         let x0 = self.x0();
 
-        // Header, tabs, hairline.
         {
             let mut p = Paint { fb: &mut *fb, w, h, ox: px0, oy: py0, fade };
             let hx = if self.hairline_left { 0 } else { bw - 1 };
@@ -1632,7 +1440,6 @@ impl Settings {
                 (1.1 - d).clamp(0.0, 1.0)
             });
 
-            // The tabs: a rounded container with a marker that slides to the page being shown.
             p.rrect(x0 + EDGE, TABS_Y, self.tabs_w(), TABS_H, 10.0, WHITE, 0.05);
             let (mxp, mwp) = self.marker();
             p.rrect(mxp.round() as i32, TABS_Y + 3, mwp.round() as i32, TAB_H, 8.0, WHITE, 0.10);
@@ -1642,7 +1449,6 @@ impl Settings {
                 let label = page.label();
                 let c = if on { fg } else { mix3(dim, fg, lit) };
                 self.text(&mut p, x + (tw - self.width(label, PX)) / 2, y + th / 2, label, PX, c, 1.0, font::MEDIUM);
-                // The keyboard is on the tab bar: a 2 px ring, 2 px off the active tab (the reference's focus outline).
                 if on && self.focus && self.tabs_focus {
                     p.outline(x - 3, y - 3, tw + 6, th + 6, 11.0, accent, 0.7);
                     p.outline(x - 4, y - 4, tw + 8, th + 8, 12.0, accent, 0.7);
@@ -1650,15 +1456,12 @@ impl Settings {
             }
         }
 
-        // The body, clipped to its viewport: only the rows of the framebuffer between the tabs and the footer
-        // are lent to the painter, so what is scrolled out of view cannot draw over the header or the footer.
         let (r0, r1) = ((py0 + BODY_Y).max(0) as usize, ((py0 + self.foot_top()).max(0) as usize).min(h));
         if r0 < r1 {
             let mut p = Paint { fb: &mut fb[r0 * w..r1 * w], w, h: r1 - r0, ox: px0, oy: -BODY_Y, fade };
             self.draw_body(&mut p, fg, dim, accent);
         }
 
-        // The footer: a hairline and the reset button, and a line when a save failed.
         {
             let mut p = Paint { fb: &mut *fb, w, h, ox: px0, oy: py0, fade };
             let ft = self.foot_top();
@@ -1679,11 +1482,10 @@ impl Settings {
         }
     }
 
-    /// The rows, the note and the scrollbar, in panel-local y (the painter is clipped to the body).
     fn draw_body(&self, p: &mut Paint, fg: [f32; 3], dim: [f32; 3], accent: [f32; 3]) {
-        const OFF: [f32; 3] = [0.173, 0.173, 0.192]; // #2c2c31: a switch or a slider track at rest
-        const RING: [f32; 3] = [0.353, 0.353, 0.384]; // #5a5a62: an unchosen radio
-        const THUMB: [f32; 3] = [0.957, 0.957, 0.961]; // #f4f4f5
+        const OFF: [f32; 3] = [0.173, 0.173, 0.192];
+        const RING: [f32; 3] = [0.353, 0.353, 0.384];
+        const THUMB: [f32; 3] = [0.957, 0.957, 0.961];
         let x0 = self.x0();
         let lay = self.lay(self.page);
         let (cx, cwid) = (self.ctrl_x(), self.ctrl_w());
@@ -1700,11 +1502,9 @@ impl Settings {
             if a > 0.0 {
                 p.rrect(x0 + ROW_X, top, self.cw() - 2 * ROW_X, h, 10.0, WHITE, a);
             }
-            // A row that does nothing now is faded, as the reference's inert rows.
             let live = if inert { 0.38 } else { 1.0 };
             let glow = if selected { 1.0f32.max(hovered) } else { hovered };
             let (lines, n) = self.label_lines(row.label());
-            // Centred on the row (the chips' row starts at its top); a wrapped label's lines are 18.2 px apart.
             let first = if row.kind() == Kind::Chips { top + CHIPS_PAD + 9 } else { mid - ((n as f32 - 1.0) * 9.1).round() as i32 };
             for (k, line) in lines[..n].iter().enumerate() {
                 let y = first + (k as f32 * 18.2).round() as i32;
@@ -1758,7 +1558,6 @@ impl Settings {
                         if lit > 0.0 {
                             p.rrect(x, y, rw, RADIO_H, 8.0, WHITE, 0.04 * lit);
                         }
-                        // A radio button: a ring, a dot when chosen (the accent).
                         let (rcx, rcy) = ((x + 8 + 7) as f32, (y + RADIO_H / 2) as f32);
                         p.ring(rcx, rcy, 6.25, 1.5, if on { accent } else { RING }, live);
                         if on {
@@ -1787,7 +1586,6 @@ impl Settings {
         if let Some((nt, nh)) = lay.note {
             self.draw_note(p, self.body_y(nt), nh, fg, dim);
         }
-        // A thin scrollbar at the right edge when the body is longer than its window.
         let (total, view) = (BODY_TOP + lay.end + BODY_BOTTOM, self.viewport_h());
         if total > view && view > 0 {
             let (th, travel) = ((view * view / total).max(24), view - (view * view / total).max(24));
@@ -1796,12 +1594,10 @@ impl Settings {
         }
     }
 
-    /// The number at a slider's right: plain, outlined under the pointer, or the box being typed into.
     fn draw_value(&self, p: &mut Paint, row: Row, mid: i32, fg: [f32; 3], accent: [f32; 3]) {
         let (vx, vy, vw, vh) = self.value_rect(mid);
         let right = vx + vw - 6;
         match self.edit.as_ref().filter(|e| e.row == row) {
-            // The box being typed into: a lit field, the text, a caret after it.
             Some(e) => {
                 p.rrect(vx, vy, vw, vh, 6.0, BLACK, 0.35);
                 p.outline(vx, vy, vw, vh, 6.0, accent, 0.6);
@@ -1825,14 +1621,11 @@ impl Settings {
         }
     }
 
-    /// The chips' grid of the input page.
     fn draw_chips(&self, p: &mut Paint, selected: bool, dim: [f32; 3], accent: [f32; 3]) {
         let inert = self.inert(Row::Chips);
         let live = if inert { 0.38 } else { 1.0 };
         let slots = self.slots();
         let held = self.chip_drag.filter(|d| d.moved);
-        // Every enabled chip is green here (`.chip { --c: var(--green) }` comes after the per-chip hues, which are the
-        // prompt's own); a disabled one is grey.
         let color = palette::unit(palette::GREEN);
         let chip_at = |p: &mut Paint, chip: Chip, (x, y, cw, ch): Rect, on: bool, a: f32, lit: f32, focus: bool| {
             let r = 9.0;
@@ -1857,7 +1650,6 @@ impl Settings {
         for (n, &chip) in slots.iter().enumerate() {
             let (x, cy, cw, ch) = self.slot_rect(n);
             let on = self.draft.input.chips.contains(&chip);
-            // The chip being dragged leaves its slot as a faint ghost; it is drawn again under the pointer.
             let ghost = held.is_some_and(|d| d.chip == chip);
             let a = if ghost { 0.35 } else { live };
             let lit = if ghost || inert { 0.0 } else { self.lit(&|hh| hh == Hit::Chip(chip)) };
@@ -1866,14 +1658,12 @@ impl Settings {
         if let Some(d) = held {
             let (_, _, cw, ch) = self.slot_rect(0);
             let (x, y) = (d.at.0 - cw / 2, self.body_y(d.at.1) - ch / 2);
-            // Lifted: a soft shadow under it, then the chip itself.
             p.rrect(x + 1, y + 4, cw, ch, 9.0, BLACK, 0.35);
             p.rrect(x, y, cw, ch, 9.0, [0.06, 0.06, 0.07], 1.0);
             chip_at(p, d.chip, (x, y, cw, ch), self.draft.input.chips.contains(&d.chip), 1.0, 1.0, false);
         }
     }
 
-    /// The note under the rows: a quiet box with the paragraphs wrapped, keycaps and code drawn as such.
     fn draw_note(&self, p: &mut Paint, top: i32, h: i32, fg: [f32; 3], dim: [f32; 3]) {
         let Some(note) = self.page.note() else { return };
         let x = self.x0() + ROW_X + ROW_PAD;
@@ -1892,7 +1682,6 @@ impl Settings {
                 }
                 Ink::Key => {
                     let bw = self.ink_width(word, ink);
-                    // A keycap: a hairline border, a thicker foot, a faint fill.
                     p.rrect(x, cy - 8, bw, 17, 4.0, WHITE, 0.07);
                     p.rrect(x + 1, cy - 7, bw - 2, 14, 3.0, [0.07, 0.07, 0.08], 1.0);
                     p.rrect(x + 1, cy - 7, bw - 2, 14, 3.0, WHITE, 0.04);
@@ -1913,11 +1702,9 @@ impl Settings {
         });
     }
 
-    /// `s` with its left edge at `x` and its vertical centre at `cy` (panel-local pixels), `px` high.
     #[allow(clippy::too_many_arguments)]
     fn text(&self, p: &mut Paint, x: i32, cy: i32, s: &str, px: f32, c: [f32; 3], a: f32, weight: u16) {
         if let Some(f) = &self.prop {
-            // Centred on the middle of the capitals, the way the eye reads a label.
             let base = cy + (f.cap_height(px) / 2.0).round() as i32;
             f.draw(s, px, x, base, weight, |gx, gy, cov| p.put(gx, gy, c, a * cov as f32 / 255.0));
             return;
@@ -1941,7 +1728,6 @@ impl Settings {
         }
     }
 
-    /// The width of `s` at `px` as `text` draws it.
     fn width(&self, s: &str, px: f32) -> i32 {
         match &self.prop {
             Some(f) => f.width(s, px),
@@ -1950,14 +1736,11 @@ impl Settings {
     }
 }
 
-/// Where the rows and the note of a page are, in content coordinates.
 struct Lay {
     n: usize,
     top: [i32; MAX_ROWS],
     h: [i32; MAX_ROWS],
-    /// The note's top and height.
     note: Option<(i32, i32)>,
-    /// Where the content ends, margins included.
     end: i32,
 }
 
@@ -1971,7 +1754,6 @@ mod tests {
         vec![("Alpha Mono".into(), "/fonts/Alpha.ttf".into()), ("Beta Mono".into(), "/fonts/Beta.ttf".into())]
     }
 
-    /// A panel in its default box: `(0, 0, 372, 570)`, the hairline at its left edge.
     fn open() -> Settings {
         Settings::new(&FontCfg::default(), 0.88, fams())
     }
@@ -1994,7 +1776,6 @@ mod tests {
         Key { sym, text: String::new(), mods: Mods { alt: true, ..Mods::default() } }
     }
 
-    /// Window pixel of the panel-local point `(x, y)`.
     fn win(s: &Settings, x: i32, y: i32) -> (f32, f32) {
         ((s.rect.0 + x) as f32 + 0.5, (s.rect.1 + y) as f32 + 0.5)
     }
@@ -2014,14 +1795,12 @@ mod tests {
         s.pointer(fx, fy)
     }
 
-    /// Panel-local y of the middle of a row on the page being shown.
     fn mid(s: &Settings, row: Row) -> i32 {
         let lay = s.lay(row.page());
         let i = row.index();
         s.body_y(lay.top[i] + lay.h[i] / 2)
     }
 
-    /// The panel on the input page with the chips on: the clock and the chips answer only then.
     fn on_chips_page() -> Settings {
         let mut s = open();
         s.set_page(Page::Input);
@@ -2029,8 +1808,6 @@ mod tests {
         s.orig.input.inline = true;
         s
     }
-
-    // ----------------------------------------------------------------- geometry --
 
     #[test]
     fn the_box_is_372_px_or_62_percent_of_a_narrow_window() {
@@ -2043,7 +1820,6 @@ mod tests {
     #[test]
     fn the_reference_measures_come_out_of_the_layout() {
         let s = open();
-        // 372 px with the hairline: the controls start at 141 and are 213 px wide, as measured in the reference.
         assert_eq!((s.ctrl_x(), s.ctrl_w()), (141, 213));
         let lay = s.lay(Page::Font);
         assert_eq!((lay.top[0], lay.h[0], lay.top[1]), (0, 40, 40), "rows are 40 px, no gap");
@@ -2051,9 +1827,7 @@ mod tests {
         assert_eq!(s.tab_rect(Page::Font).1, 51, "the tabs' container starts at 48 and has 3 px of padding");
         assert_eq!(s.foot_top(), 570 - 59);
         assert_eq!(s.close_rect(), (1 + 371 - 8 - 28, 10, 28, 28));
-        // A chip row is 10 + five lines of 34 and four gaps of 6 + 10 = 214 (the reference measured 214.9).
         assert_eq!(s.row_h(Row::Chips), 214);
-        // The panel on the other side has its hairline on the right: everything shifts left by one pixel.
         let mut r = open();
         r.place((0, 0, 372, 570), true);
         assert_eq!((r.x0(), r.ctrl_x()), (0, 140));
@@ -2062,15 +1836,12 @@ mod tests {
     #[test]
     fn a_radio_row_wraps_its_options_and_grows() {
         let s = open();
-        // The mode row has two long labels: they do not fit one line of 213 px, so the row is two lines tall.
         let (x0, l0, lines) = s.radio_at(Row::Mode, 0);
         let (x1, l1, _) = s.radio_at(Row::Mode, 1);
         assert_eq!((x0, l0, x1, l1, lines), (0, 0, 0, 1, 2));
         assert_eq!(s.row_h(Row::Mode), 2 * RADIO_H + RADIO_LINE_GAP + 8);
-        // The clock row's two short ones share a line and the row keeps its 40 px.
         assert_eq!(s.radio_at(Row::Clock, 1).1, 0);
         assert_eq!(s.row_h(Row::Clock), 40);
-        // Whatever the language, every option lies inside the control column.
         for row in [Row::Mode, Row::Clock, Row::Cursor, Row::Tabs, Row::Language] {
             for n in 0..options(row).1 {
                 let (x, _, _) = s.radio_at(row, n);
@@ -2084,7 +1855,6 @@ mod tests {
         let s = open();
         assert!(s.tabs_w() + 2 * EDGE <= Dock::PANEL_W, "{}", s.tabs_w());
         assert!(Page::ALL.iter().all(|&p| s.tab_rect(p).0 + s.tab_rect(p).2 <= s.x0() + EDGE + s.tabs_w()));
-        // The font page and the windows page fit the default window without scrolling; the input page scrolls.
         let mut t = open();
         assert_eq!(t.max_scroll(), 0);
         t.page = Page::Windows;
@@ -2092,8 +1862,6 @@ mod tests {
         t.page = Page::Input;
         assert!(t.max_scroll() > 0);
     }
-
-    // --------------------------------------------------------------- hit testing --
 
     #[test]
     fn hit_testing_finds_each_control() {
@@ -2128,24 +1896,20 @@ mod tests {
         let y = mid(&s, Row::Bold);
         assert_eq!(s.hit(600.0 + s.ctrl_x() as f32 + 10.0, 42.0 + y as f32), Hit::Toggle(Row::Bold));
         assert_eq!(s.hit(10.0, 42.0 + y as f32), Hit::Outside);
-        // The hairline is at the grid's side: left for a box at the right.
         assert_eq!(s.x0(), 1);
     }
-
-    // ------------------------------------------------------------------ sliders --
 
     #[test]
     fn dragging_a_slider_sets_snapped_values_and_settles_on_release() {
         let mut s = open();
         let (tx, tw) = s.track();
         let y = mid(&s, Row::Size);
-        // The knob's centre travels 7 px inside the ends: pressing there is the end of the range.
         assert_eq!(click(&mut s, tx + 7, y), Effect::Apply);
         assert_eq!(s.draft.font.size, 8.0);
         assert!(!s.settled(), "a drag is not a moment to write the file");
         assert_eq!(move_to(&mut s, tx + tw + 300, y), Effect::Apply, "past the end: clamped");
         assert_eq!(s.draft.font.size, 40.0);
-        move_to(&mut s, tx + tw / 2, y + 200); // the pointer may leave the row while dragging
+        move_to(&mut s, tx + tw / 2, y + 200);
         assert_eq!(s.draft.font.size, 24.0);
         assert_eq!(s.release(), Effect::Settled);
         assert!(s.settled());
@@ -2171,7 +1935,6 @@ mod tests {
         d.set(Row::Size, 1000.0);
         assert_eq!(d.font.size, 40.0);
         assert_eq!(d.text(Row::Opacity), "0.88");
-        // The panel's width moves in steps of 4 inside the file's limits.
         d.set(Row::SideW, 221.0);
         assert_eq!(d.windows.side_w, 220);
         d.set(Row::SideW, 1000.0);
@@ -2180,8 +1943,6 @@ mod tests {
         assert_eq!((d.windows.side_w, d.text(Row::SideW)), (160, "160".to_string()));
     }
 
-    // ----------------------------------------------------------------- keyboard --
-
     #[test]
     fn the_keyboard_moves_between_rows_and_adjusts_values() {
         let mut s = open();
@@ -2189,12 +1950,12 @@ mod tests {
         assert_eq!(s.row(), Row::Size);
         assert_eq!(s.key(&key(sym::RIGHT, false)), Effect::Apply);
         assert_eq!(s.draft.font.size, 16.0);
-        s.key(&key(sym::LEFT, true)); // shift: five steps
+        s.key(&key(sym::LEFT, true));
         assert_eq!(s.draft.font.size, 11.0);
-        s.key(&key(sym::UP, false)); // the first row
-        s.key(&key(sym::UP, false)); // the tab bar is the stop before it
+        s.key(&key(sym::UP, false));
+        s.key(&key(sym::UP, false));
         assert!(s.tabs_focus);
-        s.key(&key(sym::UP, false)); // and round again to the last row of the page, the blur switch
+        s.key(&key(sym::UP, false));
         assert_eq!((s.row(), s.tabs_focus), (Row::Blur, false));
         s.key(&key(sym::RIGHT, false));
         assert!(s.draft.blur, "left and right flip a switch");
@@ -2202,7 +1963,6 @@ mod tests {
         assert_eq!(s.row(), Row::Opacity);
         s.key(&key(sym::LEFT, false));
         assert_eq!(s.draft.opacity, 0.86);
-        // Space flips the switch only on a switch's row.
         assert_eq!(s.key(&key(0x20, false)), Effect::None);
         s.sel = Row::Bold.index();
         assert_eq!(s.key(&key(0x20, false)), Effect::Apply);
@@ -2210,14 +1970,13 @@ mod tests {
         s.key(&key(sym::RETURN, false));
         assert!(s.draft.font.bold, "Enter does what Space does on a switch");
         assert_eq!(s.key(&key(0x61, false)), Effect::None);
-        // Escape closes the panel; on its own it saves nothing (the app writes when a change settles).
         assert_eq!(s.key(&key(sym::ESCAPE, false)), Effect::Close);
     }
 
     #[test]
     fn the_keyboard_skips_rows_that_do_nothing_now() {
         let mut s = open();
-        s.set_page(Page::Input); // the shell's prompt: the clock and the chips are inert
+        s.set_page(Page::Input);
         assert_eq!(s.row(), Row::Mode);
         s.key(&key(sym::DOWN, false));
         assert_eq!(s.row(), Row::Cursor);
@@ -2233,7 +1992,6 @@ mod tests {
         s.draft.input.inline = true;
         s.key(&key(sym::UP, false));
         assert_eq!(s.row(), Row::Chips);
-        // The windows page with the tabs at the top: the panel's rows are inert.
         s.set_page(Page::Windows);
         s.choose(Row::Tabs, 2);
         s.key(&key(sym::DOWN, false));
@@ -2256,7 +2014,6 @@ mod tests {
         assert_eq!(s.page, Page::Windows);
         s.key(&Key { sym: sym::TAB, text: String::new(), mods: Mods { ctrl: true, ..Mods::default() } });
         assert_eq!(s.page, Page::Font);
-        // Up and down stay inside the page: four rows on the windows page.
         s.set_page(Page::Windows);
         for _ in 0..4 {
             s.key(&key(sym::DOWN, false));
@@ -2269,7 +2026,7 @@ mod tests {
     #[test]
     fn the_tab_bar_has_the_keyboard_first_and_the_arrows_change_page_there() {
         let mut s = open();
-        s.tabs_focus = true; // as `Settings::open` starts, the reference focuses the active tab
+        s.tabs_focus = true;
         assert_eq!(s.key(&key(sym::RIGHT, false)), Effect::Redraw);
         assert_eq!((s.page, s.tabs_focus), (Page::Input, true));
         s.key(&key(sym::RIGHT, false));
@@ -2279,7 +2036,6 @@ mod tests {
         assert_eq!(s.page, Page::Windows);
         s.key(&key(sym::LEFT, false));
         s.key(&key(sym::LEFT, false));
-        // Typing and space do nothing there; Escape closes; down goes to the first row, up from it comes back.
         assert_eq!((s.key(&typed("5")), s.key(&key(0x20, false))), (Effect::None, Effect::None));
         assert!(s.edit.is_none() && s.draft == open().draft);
         s.key(&key(sym::DOWN, false));
@@ -2287,7 +2043,6 @@ mod tests {
         s.key(&key(sym::UP, false));
         assert!(s.tabs_focus);
         assert_eq!(s.key(&key(sym::ESCAPE, false)), Effect::Close);
-        // Clicking a tab puts the keyboard there; pressing on a row's control takes it off.
         let t = s.tab_rect(Page::Input);
         s.tabs_focus = false;
         click(&mut s, t.0 + 3, t.1 + 3);
@@ -2295,7 +2050,6 @@ mod tests {
         let (cx, y) = (s.ctrl_x(), mid(&s, Row::Mode));
         click(&mut s, cx + 10, y);
         assert!(!s.tabs_focus);
-        // The ring around the active tab is drawn only while the keyboard is on the bar.
         let (w, h) = (400usize, 600usize);
         let frame = |s: &Settings| {
             let mut fb = vec![0u32; w * h];
@@ -2314,7 +2068,6 @@ mod tests {
     #[test]
     fn a_long_label_wraps_inside_its_column_and_the_row_grows() {
         let s = open();
-        // The fallback font is 8 px a character: 112 px is 14 of them.
         let (l, n) = s.label_lines("Letter spacing");
         assert_eq!((n, l[0]), (1, "Letter spacing"));
         let (l, n) = s.label_lines("Espaciado de letras");
@@ -2324,11 +2077,8 @@ mod tests {
         let (l, n) = s.label_lines("uno dos tres cuatro cinco seis siete ocho");
         assert_eq!(n, 3);
         assert!(l.iter().all(|x| !x.is_empty()) && l.join(" ") == "uno dos tres cuatro cinco seis siete ocho");
-        // Two lines of 18.2 px and the row's 4 px above and below: the reference measured 44.4.
         assert_eq!((Settings::label_h(1), Settings::label_h(2), Settings::label_h(3)), (0, 44, 63));
     }
-
-    // -------------------------------------------------------------- font picker --
 
     #[test]
     fn the_font_picker_cycles_through_default_and_the_installed_families() {
@@ -2343,7 +2093,6 @@ mod tests {
         assert_eq!(s.draft.font.family, None);
         s.pick(-1);
         assert_eq!(s.family_label(), "Beta Mono");
-        // The arrows of the picker do the same.
         let (cx, y) = (s.ctrl_x(), mid(&s, Row::Family));
         assert_eq!(click(&mut s, cx + 5, y), Effect::Apply);
         assert_eq!(s.family_label(), "Alpha Mono");
@@ -2356,8 +2105,6 @@ mod tests {
         let cfg = FontCfg { family: Some("beta mono".into()), ..FontCfg::default() };
         assert_eq!(Settings::new(&cfg, 0.88, fams()).family_label(), "Beta Mono");
     }
-
-    // ---------------------------------------------------------- what is written --
 
     #[test]
     fn changes_lists_only_what_differs_and_defaults_resets_everything() {
@@ -2380,7 +2127,6 @@ mod tests {
 
     #[test]
     fn reset_writes_the_smoothing_and_hinting_it_puts_back() {
-        // A file with grey text and no hinting: Reset shows RGB and hinted at once, so the file has to follow.
         let cfg = FontCfg { smoothing: crate::config::Smoothing::Gray, hinting: false, ..FontCfg::default() };
         let mut s = Settings::new(&cfg, 0.88, fams());
         assert!(s.changes().is_empty());
@@ -2391,7 +2137,6 @@ mod tests {
         let get = |k: &str| c.iter().find(|x| x.0 == k).and_then(|x| x.1.clone());
         assert_eq!(get("font.smoothing").as_deref(), Some("\"rgb\""));
         assert_eq!(get("font.hinting").as_deref(), Some("true"));
-        // Written and read back, the file says what the screen shows.
         let mut text = String::new();
         for (full, v) in &c {
             let (sec, key) = full.split_once('.').unwrap();
@@ -2420,7 +2165,6 @@ mod tests {
         assert_eq!(get("input.mode").as_deref(), Some("\"chips\""));
         assert_eq!(get("input.clock").as_deref(), Some("\"24h\""));
         assert_eq!(get("input.cursor").as_deref(), Some("\"bar\""));
-        // What `config::save` makes of it reads back as the same settings.
         let mut text = String::new();
         for (full, v) in &c {
             let (sec, key) = full.split_once('.').unwrap();
@@ -2430,11 +2174,9 @@ mod tests {
         let back = config::parse(&text, &mut w);
         assert!(w.is_empty(), "{w:?}");
         assert_eq!((back.windows, back.input.autosuggest, back.input.cursor), (s.draft.windows.clone(), false, CursorKind::Bar));
-        // Alt+B outside the panel moves the switch without making it something to save.
         let mut t = open();
         t.follow_windows(&WindowsCfg { side: false, ..WindowsCfg::default() });
         assert!(!t.draft.windows.side && t.changes().is_empty());
-        // The palette moving the panel does the same for its position, and Alt+B leaves a position still to save alone.
         let mut t = open();
         t.follow_tabs(&WindowsCfg { tabs: TabsPos::Top, ..WindowsCfg::default() });
         assert_eq!(t.draft.windows.tabs, TabsPos::Top);
@@ -2453,8 +2195,6 @@ mod tests {
         assert_eq!(s.draft.input, InputCfg::default());
         assert!(s.changes().iter().any(|c| c.0 == "windows.tabs"));
     }
-
-    // ------------------------------------------------------------------ painting --
 
     #[test]
     fn the_panel_paints_only_inside_its_box_and_premultiplied() {
@@ -2477,7 +2217,6 @@ mod tests {
             }
         }
         assert!(inside_changed > 5000, "{inside_changed}");
-        // Premultiplied: no channel above alpha, anywhere.
         for &p in &fb {
             assert!((p >> 16 & 255) <= (p >> 24) + 1 && (p >> 8 & 255) <= (p >> 24) + 1 && (p & 255) <= (p >> 24) + 1);
         }
@@ -2500,7 +2239,6 @@ mod tests {
         assert_ne!(top, end, "the rows moved");
         let w = 400;
         let rows = |fb: &[u32], a: usize, b: usize| fb[a * w..b * w].to_vec();
-        // The header and tabs (above 88) and the footer (below it) are the same at both scroll positions.
         assert_eq!(rows(&top, 0, BODY_Y as usize), rows(&end, 0, BODY_Y as usize));
         let ft = s.foot_top() as usize;
         assert_eq!(rows(&top, ft, 570), rows(&end, ft, 570));
@@ -2513,7 +2251,6 @@ mod tests {
         let (w, h) = (400usize, 600usize);
         let mut fb = vec![0u32; w * h];
         s.draw(&mut fb, w, h, (0, 0));
-        // An enabled chip's cell is green whatever its hue in the prompt is (the time chip's is red).
         let slot = |chip: Chip| s.slot_rect(s.slots().iter().position(|&c| c == chip).unwrap());
         let probe = |fb: &[u32], chip: Chip| {
             let (x, y, cw, ch) = slot(chip);
@@ -2524,7 +2261,6 @@ mod tests {
             let (r, g, b) = probe(&fb, chip);
             assert!(g > r + 8 && g > b + 8, "{chip:?}: {r} {g} {b}");
         }
-        // The disabled one is grey.
         let (r, g, b) = probe(&fb, Chip::Kube);
         assert!((r - g).abs() < 6 && (g - b).abs() < 6, "{r} {g} {b}");
     }
@@ -2544,8 +2280,6 @@ mod tests {
         assert!(col(&s) > 20, "{}", col(&s));
     }
 
-    // ------------------------------------------------------------- typed numbers --
-
     #[test]
     fn clicking_a_number_opens_its_box_with_the_value_selected() {
         let mut s = open();
@@ -2555,7 +2289,6 @@ mod tests {
         assert_eq!(s.edit, Some(Edit { row: Row::Size, text: "15".into(), selected: true }));
         assert_eq!(s.sel, Row::Size.index());
         assert!(!s.settled(), "while a number is typed nothing is written");
-        // The first key replaces the selected number; later ones add to it.
         type_all(&mut s, "2");
         assert_eq!(s.edit.as_ref().unwrap().text, "2");
         type_all(&mut s, "4");
@@ -2568,7 +2301,7 @@ mod tests {
     fn typed_numbers_may_go_past_the_slider_but_not_the_files_limits() {
         let mut s = open();
         s.sel = Row::Size.index();
-        type_all(&mut s, "60"); // the slider ends at 40, the file allows 96
+        type_all(&mut s, "60");
         s.key(&key(sym::RETURN, false));
         assert_eq!(s.draft.font.size, 60.0);
         s.sel = Row::Size.index();
@@ -2576,7 +2309,6 @@ mod tests {
         s.key(&key(sym::RETURN, false));
         assert_eq!(s.draft.font.size, 96.0);
         assert_eq!(s.draft.text(Row::Size), "96");
-        // The panel's width is a number too, and the file's limits (160 to 320) are its own.
         s.page = Page::Windows;
         s.sel = Row::SideW.index();
         type_all(&mut s, "250");
@@ -2598,7 +2330,7 @@ mod tests {
         };
         enter(&mut s, Row::Size, "17.25");
         assert_eq!(s.draft.font.size, 17.25);
-        enter(&mut s, Row::Spacing, "-1,5"); // a decimal comma is fine
+        enter(&mut s, Row::Spacing, "-1,5");
         assert_eq!(s.draft.font.letter_spacing, -1.5);
         enter(&mut s, Row::Spacing, "-9");
         assert_eq!(s.draft.font.letter_spacing, -8.0, "clamped to the file's limit");
@@ -2642,7 +2374,6 @@ mod tests {
         assert!(s.edit.is_none());
         assert_eq!(s.draft.font.weight, 400, "Escape discards what was typed");
         assert_eq!(s.key(&key(sym::ESCAPE, false)), Effect::Close, "with no box open it closes the panel");
-        // Tab commits and moves on; so does a click anywhere; so does closing (`commit`).
         type_all(&mut s, "700");
         assert_eq!(s.key(&key(sym::TAB, false)), Effect::Apply);
         assert_eq!((s.draft.font.weight, s.row()), (700, Row::Bold));
@@ -2658,14 +2389,13 @@ mod tests {
     #[test]
     fn digits_do_nothing_on_the_font_and_switch_rows_and_keys_with_ctrl_are_not_typing() {
         let mut s = open();
-        assert_eq!(s.key(&typed("5")), Effect::None); // the font row
+        assert_eq!(s.key(&typed("5")), Effect::None);
         s.sel = Row::Bold.index();
         assert_eq!(s.key(&typed("5")), Effect::None);
         s.sel = Row::Size.index();
         let ctrl = Key { sym: 0, text: "5".into(), mods: Mods { ctrl: true, shift: false, alt: false } };
         assert_eq!(s.key(&ctrl), Effect::None);
         assert!(s.edit.is_none());
-        // Clicking the same box twice does not reopen it over the typed text.
         let v = s.value_rect(mid(&s, Row::Size));
         click(&mut s, v.0 + 10, v.1 + 10);
         type_all(&mut s, "33");
@@ -2689,15 +2419,12 @@ mod tests {
         assert_ne!(frame(&s), plain);
     }
 
-    // --------------------------------------------------------------------- pages --
-
     #[test]
     fn the_tabs_switch_pages_and_each_page_has_its_own_rows() {
         let mut s = open();
         let t = s.tab_rect(Page::Input);
         assert_eq!(click(&mut s, t.0 + 3, t.1 + 3), Effect::Redraw);
         assert_eq!((s.page, s.row(), s.scroll), (Page::Input, Row::Mode, 0));
-        // The font rows are not under the pointer any more: a click where the opacity slider was does nothing.
         let (tx, tw) = s.track();
         let before = s.draft.clone();
         click(&mut s, tx + tw / 2, 92 + 6 * 40 + 20);
@@ -2730,8 +2457,6 @@ mod tests {
         assert_eq!(s.marker(), (to.0 as f32, to.2 as f32));
     }
 
-    // ------------------------------------------------------------------- choices --
-
     #[test]
     fn the_choices_set_the_mode_the_clock_the_cursor_and_the_language() {
         let mut s = open();
@@ -2746,7 +2471,6 @@ mod tests {
             let block = lines * RADIO_H + (lines - 1) * RADIO_LINE_GAP;
             (s.ctrl_x() + x + 20, top + (h - block) / 2 + line * (RADIO_H + RADIO_LINE_GAP) + RADIO_H / 2)
         };
-        // Without the chips the clock is inert.
         let (x, y) = opt(&s, Row::Clock, 1);
         assert_eq!(click(&mut s, x, y), Effect::None);
         assert!(!s.draft.input.clock24);
@@ -2760,7 +2484,6 @@ mod tests {
         let (x, y) = opt(&s, Row::Mode, 0);
         click(&mut s, x, y);
         assert!(!s.draft.input.inline);
-        // The cursor row has three options, on two lines.
         let (x, y) = opt(&s, Row::Cursor, 2);
         click(&mut s, x, y);
         assert_eq!(s.draft.input.cursor, CursorKind::Underline);
@@ -2774,7 +2497,6 @@ mod tests {
         assert_eq!(s.draft.input.cursor, CursorKind::Block, "space goes to the next one");
         s.draft.input.cursor = CursorKind::Underline;
         assert_eq!(s.changes().last().map(|(k, v)| (*k, v.clone())), Some(("input.cursor", Some("\"underline\"".to_string()))));
-        // Autosuggest is a switch, on by default.
         assert!(s.draft.input.autosuggest);
         s.sel = Row::Autosuggest.index();
         s.key(&key(0x20, false));
@@ -2793,12 +2515,10 @@ mod tests {
         assert_eq!(s.draft.windows.tabs, TabsPos::Top);
         assert!(s.draft.windows.side, "top keeps what it was");
         assert!(s.inert(Row::Side) && s.inert(Row::SideW), "with the tabs at the top there is no panel to configure");
-        // An inert row answers nothing to the pointer.
         let (tx, tw) = s.track();
         assert_eq!(hit_at(&s, tx + tw / 2, mid(&s, Row::SideW)), Hit::Panel);
         s.choose(Row::Tabs, 0);
         assert!(!s.inert(Row::SideW));
-        // The switch and the width answer.
         let (cx, y) = (s.ctrl_x(), mid(&s, Row::Side));
         assert_eq!(click(&mut s, cx + 10, y), Effect::Apply);
         assert!(!s.draft.windows.side);
@@ -2807,7 +2527,6 @@ mod tests {
         click(&mut s, tx + tw - 7, y);
         assert_eq!(s.draft.windows.side_w, 320);
         s.release();
-        // The language is on this page too: Left/Right pick it.
         s.sel = Row::Language.index();
         s.key(&key(sym::RIGHT, false));
         assert_eq!(s.draft.lang, i18n::Setting::En);
@@ -2836,7 +2555,6 @@ mod tests {
         assert!(s.draft.blur, "opacity does not touch blur");
         s.defaults();
         assert!(!s.draft.blur);
-        // A compositor without blur is told so on the row.
         let (w, h) = (400usize, 600usize);
         let frame = |s: &Settings| {
             let mut fb = vec![0u32; w * h];
@@ -2848,15 +2566,11 @@ mod tests {
         assert_ne!(frame(&yes), frame(&no));
     }
 
-    // --------------------------------------------------------------------- chips --
-
-    /// Where chip `c` is in the grid now, as panel-local x and y of its middle.
     fn centre(s: &Settings, c: Chip) -> (i32, i32) {
         let (x, y, w, h) = s.slot_rect(s.slots().iter().position(|&x| x == c).unwrap());
         (x + w / 2, s.body_y(y + h / 2))
     }
 
-    /// Presses on a chip, moves the pointer to panel position `to` in steps, and lets go.
     fn drag(s: &mut Settings, from: (i32, i32), to: (i32, i32)) {
         click(s, from.0, from.1);
         for step in 1..=8 {
@@ -2874,7 +2588,6 @@ mod tests {
             assert_eq!((x - s.ctrl_x() > 0), i % 2 == 1);
             assert_eq!(hit_at(&s, x + w / 2, s.body_y(y + h / 2)), Hit::Chip(c));
         }
-        // The grid is inert with the shell's own prompt.
         let mut t = open();
         t.set_page(Page::Input);
         let (x, y, w, h) = t.slot_rect(0);
@@ -2886,16 +2599,13 @@ mod tests {
         let mut s = on_chips_page();
         assert_eq!(s.draft.input.chips, Chip::ALL);
         let c = centre(&s, Chip::Dir);
-        // Pressing alone changes nothing; letting go without having moved is the click.
         assert_eq!(click(&mut s, c.0, c.1), Effect::Redraw);
         assert_eq!(s.draft.input.chips, Chip::ALL);
         assert_eq!(s.release(), Effect::Apply);
         assert!(s.settled(), "a click is over once it is let go");
         assert!(!s.draft.input.chips.contains(&Chip::Dir));
-        // It is listed with the chips that are off, after the ones that are on.
         assert_eq!(*s.slots().last().unwrap(), Chip::Dir);
         assert_eq!(s.chip_sel, Chip::COUNT - 1, "the cursor follows the chip");
-        // Back on: at the end of the bar, not in its old place.
         let c = centre(&s, Chip::Dir);
         click(&mut s, c.0, c.1);
         s.release();
@@ -2913,15 +2623,12 @@ mod tests {
         }
         assert!(!s.settled(), "while it is held nothing is written");
         assert_eq!(s.release(), Effect::Settled);
-        // Time went to Host's place (slot 4) and the ones between moved up one.
         assert_eq!(s.draft.input.chips, [Chip::User, Chip::Env, Chip::Pyenv, Chip::Host, Chip::Time, Chip::Dir, Chip::Branch, Chip::Changes, Chip::Kube]);
         assert_eq!(s.chip_sel, 4);
-        // And back to the front.
         let (from, to) = (centre(&s, Chip::Time), centre(&s, Chip::User));
         drag(&mut s, from, to);
         assert_eq!(s.draft.input.chips[0], Chip::Time);
         assert!(s.changes().is_empty(), "the default order again: nothing to save");
-        // Any other order is a setting: it is written as the list.
         let (from, to) = (centre(&s, Chip::Kube), centre(&s, Chip::User));
         drag(&mut s, from, to);
         let c = s.changes();
@@ -2938,8 +2645,6 @@ mod tests {
         assert_eq!(move_to(&mut s, c.0 + 2, c.1 + 1), Effect::None, "inside the slop nothing moves");
         s.release();
         assert!(!s.draft.input.chips.contains(&Chip::Env));
-        // Two chips off, so the last slots of the grid are the "off" part. Dragging far to the right and below
-        // the grid lands on the last one: the chip goes off.
         let mut s = on_chips_page();
         for c in [Chip::Kube, Chip::Changes] {
             let at = centre(&s, c);
@@ -2950,7 +2655,6 @@ mod tests {
         drag(&mut s, c, (Dock::PANEL_W + 40, 520));
         assert!(!s.draft.input.chips.contains(&Chip::Time));
         assert_eq!(s.draft.input.chips.len(), Chip::COUNT - 3);
-        // Dragging a chip that is off into the bar turns it on, in the slot it is dropped on.
         let slot = s.slots().iter().position(|&x| x == Chip::Dir).unwrap();
         let (c, to) = (centre(&s, Chip::Time), centre(&s, Chip::Dir));
         drag(&mut s, c, to);
@@ -2962,7 +2666,7 @@ mod tests {
     fn alt_and_the_arrows_move_the_chip_the_cursor_is_on() {
         let mut s = on_chips_page();
         s.sel = Row::Chips.index();
-        s.key(&key(sym::RIGHT, false)); // on User
+        s.key(&key(sym::RIGHT, false));
         assert_eq!(s.key(&alt(sym::RIGHT)), Effect::Apply);
         assert_eq!(&s.draft.input.chips[..3], [Chip::Time, Chip::Env, Chip::User]);
         assert_eq!(s.chip_sel, 2, "the cursor goes with the chip");
@@ -2970,7 +2674,6 @@ mod tests {
         s.key(&alt(sym::LEFT));
         assert_eq!(s.draft.input.chips[0], Chip::User);
         assert_eq!(s.key(&alt(sym::LEFT)), Effect::None, "it stops at the front");
-        // A chip that is off has no place to move in.
         s.chip_sel = Chip::COUNT - 1;
         s.toggle_chip(s.slots()[Chip::COUNT - 1]);
         let kept = s.draft.input.chips.clone();
@@ -3009,16 +2712,12 @@ mod tests {
         assert_eq!(&t.slots()[..Chip::COUNT], &order[..], "reopened with that list, the grid shows it");
     }
 
-    // ----------------------------------------------------------- autosave contract --
-
     #[test]
     fn a_change_asks_to_be_saved_only_when_nothing_is_in_the_middle_of_being_done() {
         let mut s = open();
-        // A switch: changed and settled at once.
         let (cx, y) = (s.ctrl_x(), mid(&s, Row::Bold));
         assert_eq!(click(&mut s, cx + 10, y), Effect::Apply);
         assert!(s.settled());
-        // A slider held: changes apply but the file waits; the release says it is time.
         let (tx, tw) = s.track();
         let y = mid(&s, Row::Weight);
         click(&mut s, tx + tw / 2, y);
@@ -3027,11 +2726,9 @@ mod tests {
         assert!(!s.settled());
         assert_eq!(s.release(), Effect::Settled);
         assert!(s.settled());
-        // The keyboard changes a value one step at a time: each is settled (the app debounces them).
         s.sel = Row::Size.index();
         assert_eq!(s.key(&key(sym::RIGHT, false)), Effect::Apply);
         assert!(s.settled());
-        // A number typed is in the middle of something until it is committed.
         type_all(&mut s, "2");
         assert!(!s.settled());
         s.key(&key(sym::RETURN, false));
@@ -3047,7 +2744,6 @@ mod tests {
         assert_eq!(s.scroll_by(100_000), Effect::Redraw);
         assert_eq!(s.scroll, s.max_scroll());
         assert_eq!(s.scroll_by(1), Effect::None, "and at the bottom");
-        // The first row is in view again when the keyboard goes there; so is the chips row coming up from below.
         s.sel = Row::Autosuggest.index();
         s.key(&key(sym::DOWN, false));
         assert_eq!((s.tabs_focus, s.scroll), (true, 0), "the tab bar is at the top");
@@ -3057,12 +2753,10 @@ mod tests {
         s.key(&key(sym::UP, false));
         assert_eq!(s.row(), Row::Autosuggest);
         assert!(s.scroll > 0);
-        // The same point on the screen shows another chip once the body has scrolled.
         s.scroll = 0;
         let c = centre(&s, Chip::Time);
         s.scroll = s.max_scroll();
         assert_ne!(hit_at(&s, c.0, c.1), Hit::Chip(Chip::Time));
-        // Changing page starts at the top again; a smaller box clamps the scroll.
         s.set_page(Page::Font);
         assert_eq!(s.scroll, 0);
         s.set_page(Page::Input);
@@ -3078,7 +2772,6 @@ mod tests {
         let lines = flow("aaaa bbbb cccc", 90, &w, |t, _, x, l| seen.push((t.to_string(), x, l)));
         assert_eq!(lines, 2);
         assert_eq!(seen, [("aaaa".to_string(), 0, 0), ("bbbb".to_string(), 50, 0), ("cccc".to_string(), 0, 1)]);
-        // A hard break starts a line even when the next word would fit.
         assert_eq!(flow("a\nb\n\nc", 500, &w, |_, _, _, _| {}), 3, "a blank line is not kept, only breaks before words");
         let t = tokens("Press [Alt] + [←] / `x y`.");
         let got: Vec<(&str, Ink, bool)> = t.iter().map(|t| (t.text, t.ink, t.space)).collect();
@@ -3086,18 +2779,14 @@ mod tests {
             got,
             [("Press", Ink::Text, false), ("Alt", Ink::Key, true), ("+", Ink::Text, true), ("←", Ink::Key, true), ("/", Ink::Text, true), ("x y", Ink::Code, true), (".", Ink::Text, false)]
         );
-        // The real notes: wider box, fewer lines; they have the lines the strings say.
         let s = open();
         assert!(s.note_lines(Str::NoteWindows) >= 3 && s.note_lines(Str::NoteInput) >= 4);
         let mut wide = open();
         wide.place((0, 0, 700, 570), false);
         assert!(wide.note_lines(Str::NoteWindows) < s.note_lines(Str::NoteWindows));
-        // Keycaps and code are wider than their text.
         assert!(s.ink_width("Alt", Ink::Key) > s.width("Alt", PX_KBD));
         assert!(s.ink_width("$", Ink::Code) > s.width("$", PX_CODE));
     }
-
-    // ----------------------------------------------------------------- animations --
 
     #[test]
     fn the_panel_fades_in_and_a_hover_fades_between_looks() {
@@ -3121,7 +2810,6 @@ mod tests {
         assert_eq!(s.fade, 1.0);
         assert_eq!(frame(&s), frame(&open()), "faded in it is exactly the panel");
 
-        // Moving onto the reset button starts a fade of 0.12 s from the old look to the new one.
         let b = s.button_rect();
         let rest = frame(&s);
         move_to(&mut s, b.0 + 5, b.1 + 5);
@@ -3135,7 +2823,6 @@ mod tests {
         assert!(mid > 0.3 && mid < 0.7, "{mid}");
         assert!(!s.step(t1 + Duration::from_millis(300)));
         assert_eq!(s.lit(&|h| h == Hit::Defaults), 1.0);
-        // Leaving fades it out the same way, and moving along a slider does not restart anything.
         move_to(&mut s, -5, -5);
         assert_eq!(s.lit(&|h| h == Hit::Defaults), 1.0, "still lit on the frame it is left");
         s.step(Instant::now());
@@ -3168,7 +2855,6 @@ mod tests {
         let on = frame(&s);
         s.focus = false;
         assert_ne!(frame(&s), on, "the selected row's light goes with the focus");
-        // Pressing on the panel gives it back.
         let c = s.close_rect();
         click(&mut s, c.0 + 2, c.1 + 2);
         assert!(s.focus);
