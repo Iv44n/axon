@@ -23,12 +23,12 @@ pub fn kbd_width(t: &Text, cap: Cap) -> i32 {
 pub fn kbd(p: &mut Paint, t: &Text, x: i32, cy: i32, cap: Cap, a: f32) -> i32 {
     let w = kbd_width(t, cap);
     let y = cy - KBD_H / 2;
-    p.rrect(x, y, w, KBD_H, 4.0, WHITE, 0.04 * a);
-    p.outline(x, y, w, KBD_H, 4.0, WHITE, 0.07 * a);
-    p.shape(x + 2, y + KBD_H - 2, x + w - 2, y + KBD_H - 1, WHITE, 0.07 * a, &|_, _| 1.0);
+    p.rrect((x, y, w, KBD_H), 4.0, WHITE, 0.04 * a);
+    p.outline((x, y, w, KBD_H), 4.0, WHITE, 0.07 * a);
+    p.shape((x + 2, y + KBD_H - 2, x + w - 2, y + KBD_H - 1), WHITE, 0.07 * a, &|_, _| 1.0);
     match cap {
         Cap::Text(s) => t.draw(p, x + 1 + KBD_PAD, cy - 1, s, Ink::new(PX_KBD, fg()).alpha(a)),
-        Cap::Icon(i) => icons::paint(p, i, x as f32 + w as f32 / 2.0, cy as f32 - 1.0, 10.0, 1.7, fg(), a),
+        Cap::Icon(i) => icons::paint(p, i, (x as f32 + w as f32 / 2.0, cy as f32 - 1.0), 10.0, 1.7, fg(), a),
     }
     w
 }
@@ -53,9 +53,9 @@ pub fn button_width(t: &Text, label: &str) -> i32 {
 
 pub fn button(p: &mut Paint, t: &Text, (x, y, w, h): Rect, label: &str, primary: bool, lit: bool) {
     if primary {
-        p.rrect(x, y, w, h, 9.0, [if lit { 1.0 } else { 0.957 }; 3], 1.0);
+        p.rrect((x, y, w, h), 9.0, [if lit { 1.0 } else { 0.957 }; 3], 1.0);
     } else {
-        p.rrect(x, y, w, h, 9.0, WHITE, if lit { 0.12 } else { 0.07 });
+        p.rrect((x, y, w, h), 9.0, WHITE, if lit { 0.12 } else { 0.07 });
     }
     let ink = if primary { [0.067, 0.067, 0.075] } else { fg() };
     t.draw(p, x + (w - t.width(label, PX)) / 2, y + h / 2, label, Ink::new(PX, ink).medium());

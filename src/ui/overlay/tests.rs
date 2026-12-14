@@ -130,7 +130,7 @@ fn a_fill_blends_like_put_stores_when_opaque_and_stays_inside_the_buffer() {
         let mut slow = vec![start; w * h];
         fill(&mut Paint { fb: &mut fast, w, h, ox: 2, oy: 1, fade }, 1, 1, 5, 3, c, a);
         let mut p = Paint { fb: &mut slow, w, h, ox: 2, oy: 1, fade };
-        p.shape(1, 1, 6, 4, c, a, &|_, _| 1.0);
+        p.shape((1, 1, 6, 4), c, a, &|_, _| 1.0);
         for (i, (f, s)) in fast.iter().zip(&slow).enumerate() {
             for shift in [0, 8, 16, 24] {
                 let d = (f >> shift & 255).abs_diff(s >> shift & 255);

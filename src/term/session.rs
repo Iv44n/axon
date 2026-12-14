@@ -96,10 +96,7 @@ fn windows_shell() -> String {
 
 pub fn spawn<L: EventListener + Clone + Send + 'static>(
     listener: L,
-    cols: usize,
-    rows: usize,
-    cw: u32,
-    ch: u32,
+    (cols, rows, cw, ch): (usize, usize, u32, u32),
     id: u64,
     env: HashMap<String, String>,
     cursor: CursorKind,

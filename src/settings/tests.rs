@@ -1019,25 +1019,25 @@ fn the_wheel_scrolls_the_body_and_the_keyboard_brings_the_selected_row_into_view
 
 #[test]
 fn a_note_is_wrapped_and_its_words_are_told_apart() {
-    let w = |s: &str, _: Ink| s.chars().count() as i32 * 10;
+    let w = |s: &str, _: Mark| s.chars().count() as i32 * 10;
     let mut seen = Vec::new();
     let lines = flow("aaaa bbbb cccc", 90, &w, |t, _, x, l| seen.push((t.to_string(), x, l)));
     assert_eq!(lines, 2);
     assert_eq!(seen, [("aaaa".to_string(), 0, 0), ("bbbb".to_string(), 50, 0), ("cccc".to_string(), 0, 1)]);
     assert_eq!(flow("a\nb\n\nc", 500, &w, |_, _, _, _| {}), 3, "a blank line is not kept, only breaks before words");
     let t = tokens("Press [Alt] + [←] / `x y`.");
-    let got: Vec<(&str, Ink, bool)> = t.iter().map(|t| (t.text, t.ink, t.space)).collect();
+    let got: Vec<(&str, Mark, bool)> = t.iter().map(|t| (t.text, t.mark, t.space)).collect();
     assert_eq!(
         got,
-        [("Press", Ink::Text, false), ("Alt", Ink::Key, true), ("+", Ink::Text, true), ("←", Ink::Key, true), ("/", Ink::Text, true), ("x y", Ink::Code, true), (".", Ink::Text, false)]
+        [("Press", Mark::Text, false), ("Alt", Mark::Key, true), ("+", Mark::Text, true), ("←", Mark::Key, true), ("/", Mark::Text, true), ("x y", Mark::Code, true), (".", Mark::Text, false)]
     );
     let s = open();
     assert!(s.note_lines(Str::NoteWindows) >= 3 && s.note_lines(Str::NoteInput) >= 4);
     let mut wide = open();
     wide.place((0, 0, 700, 570), false);
     assert!(wide.note_lines(Str::NoteWindows) < s.note_lines(Str::NoteWindows));
-    assert!(s.ink_width("Alt", Ink::Key) > s.width("Alt", PX_KBD));
-    assert!(s.ink_width("$", Ink::Code) > s.width("$", PX_CODE));
+    assert!(s.mark_width("Alt", Mark::Key) > s.width("Alt", PX_KBD));
+    assert!(s.mark_width("$", Mark::Code) > s.width("$", PX_CODE));
 }
 
 #[test]

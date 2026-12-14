@@ -64,7 +64,7 @@ impl Soft {
         self.fonts.small(scale)
     }
 
-    pub fn paint_text(&self, fb: &mut [u32], left: usize, cy: usize, text: impl Iterator<Item = char>, fg: u32, bold: bool, m: &crate::render::font::Small, scratch: &mut Vec<u8>) {
+    pub fn paint_text(&self, fb: &mut [u32], (left, cy): (usize, usize), text: impl Iterator<Item = char>, (fg, bold): (u32, bool), m: &crate::render::font::Small, scratch: &mut Vec<u8>) {
         let (cw, ch) = (m.cell_w as usize, m.cell_h as usize);
         let Some(y0) = cy.checked_sub(ch / 2) else { return };
         let fg = unpack(fg);
@@ -89,8 +89,7 @@ impl Soft {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn ui_text(&self, fb: &mut [u32], x: i32, cy: i32, s: &str, px: f32, c: Rgb, a: f32, weight: u16, scratch: &mut Vec<u8>) {
+    pub fn ui_text(&self, fb: &mut [u32], (x, cy): (i32, i32), s: &str, Pen { px, c, a, weight }: Pen, scratch: &mut Vec<u8>) {
         let (ox, oy) = self.origin();
         if fb.len() < self.w * self.h {
             return;
@@ -105,7 +104,7 @@ impl Soft {
             None => {
                 let m = self.fonts.small(px / self.fonts.px);
                 let (Ok(x), Ok(cy)) = (usize::try_from(ox as i32 + x), usize::try_from(oy as i32 + cy)) else { return };
-                self.paint_text(fb, x, cy, s.chars(), pack(c.r, c.g, c.b, 255), weight > crate::render::font::MEDIUM, &m, scratch);
+                self.paint_text(fb, (x, cy), s.chars(), (pack(c.r, c.g, c.b, 255), weight > crate::render::font::MEDIUM), &m, scratch);
             }
         }
     }
@@ -135,15 +134,14 @@ impl Soft {
         (prefix(lo).trim_end(), true)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn ui_cut_text(&self, fb: &mut [u32], x: i32, cy: i32, s: &str, max: i32, px: f32, c: Rgb, a: f32, weight: u16, scratch: &mut Vec<u8>) -> i32 {
+    pub fn ui_cut_text(&self, fb: &mut [u32], (x, cy): (i32, i32), s: &str, max: i32, Pen { px, c, a, weight }: Pen, scratch: &mut Vec<u8>) -> i32 {
         let (shown, cut) = self.ui_cut(s, px, max);
-        self.ui_text(fb, x, cy, shown, px, c, a, weight, scratch);
+        self.ui_text(fb, (x, cy), shown, Pen { px, c, a, weight }, scratch);
         let w = self.ui_width(shown, px);
         if !cut {
             return w;
         }
-        self.ui_text(fb, x + w, cy, "\u{2026}", px, c, a, weight, scratch);
+        self.ui_text(fb, (x + w, cy), "\u{2026}", Pen { px, c, a, weight }, scratch);
         w + self.ui_width("\u{2026}", px)
     }
 
@@ -162,10 +160,10 @@ impl Soft {
         let x0 = TITLE_X0 as i32 + ((span - total) / 2).max(0);
         let cy = (TITLE_H as i32 - 1) / 2;
         let a = if self.ui.focused { 1.0 } else { 0.55 };
-        let drawn = self.ui_cut_text(fb, x0, cy, &name, span, PX, palette::FG, a, crate::render::font::MEDIUM, &mut scratch);
+        let drawn = self.ui_cut_text(fb, (x0, cy), &name, span, Pen { px: PX, c: palette::FG, a, weight: crate::render::font::MEDIUM }, &mut scratch);
         let room = span - drawn - gap;
         if !place.is_empty() && room >= self.ui_width("\u{2026}", PX) * 3 {
-            self.ui_cut_text(fb, x0 + drawn + gap, cy, &place, room, PX, palette::DIM, a, 400, &mut scratch);
+            self.ui_cut_text(fb, (x0 + drawn + gap, cy), &place, room, Pen { px: PX, c: palette::DIM, a, weight: 400 }, &mut scratch);
         }
         (self.title, self.place, self.scratch) = (name, place, scratch);
     }
@@ -187,7 +185,7 @@ impl Soft {
         let mut scratch = std::mem::take(&mut self.scratch);
         let status = std::mem::take(&mut self.status);
         let text = |this: &Self, fb: &mut [u32], x: usize, s: &str, colour: u32, scratch: &mut Vec<u8>| {
-            this.paint_text(fb, ox + x, oy + cy, s.chars(), colour, false, &m, scratch);
+            this.paint_text(fb, (ox + x, oy + cy), s.chars(), (colour, false), &m, scratch);
             x + s.chars().count() * cw
         };
 
@@ -231,8 +229,8 @@ impl Soft {
                 {
                     let mut p = Paint { fb: &mut *fb, w, h, ox: ox as i32, oy: oy as i32, fade: 1.0 };
                     let by = (cy + 1) as i32 - bh as i32 / 2;
-                    p.rrect(at as i32, by, bw as i32, bh as i32, 4.0, [1.0; 3], 0.04);
-                    p.outline(at as i32, by, bw as i32, bh as i32, 4.0, [1.0; 3], 0.07);
+                    p.rrect((at as i32, by, bw as i32, bh as i32), 4.0, [1.0; 3], 0.04);
+                    p.outline((at as i32, by, bw as i32, bh as i32), 4.0, [1.0; 3], 0.07);
                     for dx in 3..bw as i32 - 3 {
                         p.put(at as i32 + dx, by + bh as i32 - 2, [1.0; 3], 0.07);
                     }

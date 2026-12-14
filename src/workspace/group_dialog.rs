@@ -647,7 +647,7 @@ impl Overlay for GroupDialog {
             let mut b = clipped(p, l.body.1, l.body.1 + l.body.3);
             self.draw_body(&mut b, t, &l);
         }
-        p.shape(x + 1, l.foot, x + w - 1, l.foot + 1, WHITE, 0.07, &|_, _| 1.0);
+        p.shape((x + 1, l.foot, x + w - 1, l.foot + 1), WHITE, 0.07, &|_, _| 1.0);
         if !self.is_edit() {
             let n = self.total();
             let sum = fill("{} {}", &[&n.to_string(), tr(if n == 1 { Str::WinOne } else { Str::WinMany })]);
@@ -696,11 +696,11 @@ impl GroupDialog {
                 let (x, y, w, h) = l.tpls[i];
                 let on = self.template == Template::ALL[i];
                 if on {
-                    p.rrect(x, y, w, h, 10.0, accent(), 0.09);
-                    p.outline(x, y, w, h, 10.0, accent(), 0.55);
+                    p.rrect((x, y, w, h), 10.0, accent(), 0.09);
+                    p.outline((x, y, w, h), 10.0, accent(), 0.55);
                 } else {
-                    p.rrect(x, y, w, h, 10.0, WHITE, 0.025);
-                    p.outline(x, y, w, h, 10.0, WHITE, if self.hover == Hover::Tpl(i) { 0.16 } else { 0.07 });
+                    p.rrect((x, y, w, h), 10.0, WHITE, 0.025);
+                    p.outline((x, y, w, h), 10.0, WHITE, if self.hover == Hover::Tpl(i) { 0.16 } else { 0.07 });
                 }
                 let room = w - 2 - 20;
                 t.draw(p, x + 11, y + 20, title, Ink::new(PX, fg()).bold());
@@ -714,8 +714,8 @@ impl GroupDialog {
 
     fn draw_members(&self, p: &mut Paint, t: &Text, m: Rect) {
         let (x, y, w, h) = m;
-        p.rrect(x, y, w, h, 10.0, BLACK, 0.25);
-        p.outline(x, y, w, h, 10.0, WHITE, 0.07);
+        p.rrect((x, y, w, h), 10.0, BLACK, 0.25);
+        p.outline((x, y, w, h), 10.0, WHITE, 0.07);
         let mut b = clipped(p, y + 1, y + h - 1);
         for (i, row) in self.wins.iter().enumerate() {
             let r = self.member_rect(m, i);
@@ -726,24 +726,24 @@ impl GroupDialog {
             let cy = ry + rh / 2;
             let lit = self.hover == Hover::Member(i) || (self.zone == Zone::Members && self.cursor == i);
             if lit {
-                b.rrect(rx, ry, rw, rh, 7.0, WHITE, 0.05);
+                b.rrect((rx, ry, rw, rh), 7.0, WHITE, 0.05);
             }
             let on = self.picked[i];
             let (bx, by) = (rx + 8, cy - 8);
             if on {
-                b.rrect(bx, by, 16, 16, 5.0, accent(), 1.0);
+                b.rrect((bx, by, 16, 16), 5.0, accent(), 1.0);
                 let (mx, my) = (bx as f32 + 8.0, cy as f32);
                 let dark = [0.102, 0.075, 0.031];
-                b.shape(bx, by, bx + 16, by + 16, dark, 1.0, &|px, py| (1.1 - seg(px, py, (mx - 3.6, my + 0.2), (mx - 1.0, my + 2.8)).min(seg(px, py, (mx - 1.0, my + 2.8), (mx + 3.8, my - 2.6)))).clamp(0.0, 1.0));
+                b.shape((bx, by, bx + 16, by + 16), dark, 1.0, &|px, py| (1.1 - seg(px, py, (mx - 3.6, my + 0.2), (mx - 1.0, my + 2.8)).min(seg(px, py, (mx - 1.0, my + 2.8), (mx + 3.8, my - 2.6)))).clamp(0.0, 1.0));
             } else {
-                b.outline(bx, by, 16, 16, 5.0, [0.353, 0.353, 0.384], 1.0);
+                b.outline((bx, by, 16, 16), 5.0, [0.353, 0.353, 0.384], 1.0);
             }
             let mut right = rx + rw - 8;
             if let Some((g, c)) = &row.group {
                 let name = t.fit(g, 11.0, 90);
                 let bw = t.width(&name, 11.0) + 14;
                 let gc = group_color(*c);
-                b.rrect(right - bw, cy - 9, bw, 18, 6.0, gc, 0.22);
+                b.rrect((right - bw, cy - 9, bw, 18), 6.0, gc, 0.22);
                 let text = [0, 1, 2].map(|i| gc[i] * 0.8 + 0.2);
                 t.draw(&mut b, right - bw + 7, cy, &name, Ink::new(11.0, text));
                 right -= bw + 10;
@@ -761,7 +761,7 @@ impl GroupDialog {
             let (view, content) = (GroupDialog::list_view(h), self.list_content());
             let th = (view * view / content).max(24);
             let ty = y + 1 + BOX_PAD + (view - th) * self.list_scroll.clamp(0, self.list_max(h)) / self.list_max(h).max(1);
-            b.rrect(x + w - 1 - 7, ty, 4, th, 2.0, [0.165, 0.165, 0.180], 1.0);
+            b.rrect((x + w - 1 - 7, ty, 4, th), 2.0, [0.165, 0.165, 0.180], 1.0);
         }
     }
 }

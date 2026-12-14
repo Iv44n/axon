@@ -224,7 +224,7 @@ impl App {
         let sh = self.shown();
         let Some(g) = sh.group else { return };
         let (ws, min) = (self.soft.workspace(self.w, self.h), self.min_track(a));
-        if panes::grow(&mut self.groups[g].tracks, sh.kind, sh.n, sh.focus, ws, a, dir, min) {
+        if panes::grow(&mut self.groups[g].tracks, sh.kind, sh.n, sh.focus, ws, (a, dir), min) {
             self.split_resized();
         }
     }

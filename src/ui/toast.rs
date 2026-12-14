@@ -127,7 +127,7 @@ impl Toast {
         t.draw(p, x + 1 + PAD_L, cy, &msg, Ink::new(PX_MENU, fg()));
         if let (Some(act), Some((ax, ay, aw, ah))) = (&self.action, pl.action) {
             if self.over {
-                p.rrect(ax, ay + rise, aw, ah, 6.0, accent(), 0.12);
+                p.rrect((ax, ay + rise, aw, ah), 6.0, accent(), 0.12);
             }
             t.draw(p, ax + HIT, cy, act, Ink::new(PX_MENU, accent()).bold());
         }

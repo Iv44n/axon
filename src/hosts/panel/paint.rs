@@ -25,7 +25,7 @@ impl Hosts {
         {
             let mut p = Paint { fb: &mut *fb, w, h, ox: px0, oy: py0, fade };
             let hx = if self.hairline_left { 0 } else { bw - 1 };
-            p.shape(hx, 0, hx + 1, bh, WHITE, 0.07, &|_, _| 1.0);
+            p.shape((hx, 0, hx + 1, bh), WHITE, 0.07, &|_, _| 1.0);
             let mut tx = x0 + 10;
             if self.view != View::List {
                 self.square(&mut p, self.back_rect(), Icon::Back, self.hover == Hit::Back);
@@ -75,7 +75,7 @@ impl Hosts {
         }
 
         let mut p = Paint { fb: &mut *fb, w, h, ox: px0, oy: py0, fade };
-        p.shape(x0, foot_top, x0 + self.cw(), foot_top + 1, WHITE, 0.07, &|_, _| 1.0);
+        p.shape((x0, foot_top, x0 + self.cw(), foot_top + 1), WHITE, 0.07, &|_, _| 1.0);
         for b in &buttons {
             self.draw_button(&mut p, b);
         }
@@ -83,9 +83,9 @@ impl Hosts {
 
     pub(super) fn square(&self, p: &mut Paint, (x, y, w, h): Rect, icon: Icon, lit: bool) {
         if lit {
-            p.rrect(x, y, w, h, 8.0, WHITE, 0.07);
+            p.rrect((x, y, w, h), 8.0, WHITE, 0.07);
         }
-        icons::paint(p, icon, x as f32 + w as f32 / 2.0, y as f32 + h as f32 / 2.0, 16.0, 1.5, if lit { fg() } else { dim() }, 1.0);
+        icons::paint(p, icon, (x as f32 + w as f32 / 2.0, y as f32 + h as f32 / 2.0), 16.0, 1.5, if lit { fg() } else { dim() }, 1.0);
     }
 
     pub(super) fn draw_button(&self, p: &mut Paint, b: &Button) {
@@ -96,25 +96,25 @@ impl Hosts {
             p.fade *= 0.4;
         }
         let ink = if b.primary {
-            p.rrect(x, y, w, h, 9.0, [if lit { 1.0 } else { 0.957 }; 3], 1.0);
+            p.rrect((x, y, w, h), 9.0, [if lit { 1.0 } else { 0.957 }; 3], 1.0);
             [0.067, 0.067, 0.075]
         } else if b.danger {
             if lit {
-                p.rrect(x, y, w, h, 9.0, palette::unit(palette::RED), 0.14);
+                p.rrect((x, y, w, h), 9.0, palette::unit(palette::RED), 0.14);
             } else {
-                p.rrect(x, y, w, h, 9.0, WHITE, 0.07);
+                p.rrect((x, y, w, h), 9.0, WHITE, 0.07);
             }
             RED
         } else {
-            p.rrect(x, y, w, h, 9.0, WHITE, if lit { 0.12 } else { 0.07 });
+            p.rrect((x, y, w, h), 9.0, WHITE, if lit { 0.12 } else { 0.07 });
             fg()
         };
         let label = self.text.fit(&b.label, PX, w - 8);
         self.text.draw(p, x + (w - self.text.width(&label, PX)) / 2, y + h / 2, &label, Ink::new(PX, ink).medium());
         p.fade = keep;
         if self.focused && self.ring && self.focus == Focus::Btn(b.b) {
-            p.outline(x - 2, y - 2, w + 4, h + 4, 11.0, accent(), 0.7);
-            p.outline(x - 3, y - 3, w + 6, h + 6, 12.0, accent(), 0.7);
+            p.outline((x - 2, y - 2, w + 4, h + 4), 11.0, accent(), 0.7);
+            p.outline((x - 3, y - 3, w + 6, h + 6), 12.0, accent(), 0.7);
         }
     }
 
@@ -164,9 +164,9 @@ impl Hosts {
             let Some(host) = hosts.get(hi) else { continue };
             let over = matches!(self.hover, Hit::Row(r) | Hit::Tool(r, _) if r == i);
             if i == self.sel {
-                p.rrect(x, y, w, h, 8.0, WHITE, 0.08);
+                p.rrect((x, y, w, h), 8.0, WHITE, 0.08);
             } else if over {
-                p.rrect(x, y, w, h, 8.0, WHITE, 0.05);
+                p.rrect((x, y, w, h), 8.0, WHITE, 0.05);
             }
             let cy = y + h / 2;
             let (dx, dy) = (x as f32 + 10.0 + 3.5, cy as f32);
@@ -193,10 +193,10 @@ impl Hosts {
                     let (bx, by, bw2, bh2) = self.tool_rect(i, t);
                     let lit = self.hover == Hit::Tool(i, t);
                     if lit {
-                        p.rrect(bx, by, bw2, bh2, 6.0, WHITE, 0.10);
+                        p.rrect((bx, by, bw2, bh2), 6.0, WHITE, 0.10);
                     }
                     let icon = if t == Tool::Window { Icon::Open } else { Icon::Pencil };
-                    icons::paint(p, icon, bx as f32 + bw2 as f32 / 2.0, by as f32 + bh2 as f32 / 2.0, 13.0, 1.5, if lit { fg() } else { dim() }, 1.0);
+                    icons::paint(p, icon, (bx as f32 + bw2 as f32 / 2.0, by as f32 + bh2 as f32 / 2.0), 13.0, 1.5, if lit { fg() } else { dim() }, 1.0);
                 }
             } else if !meta.is_empty() {
                 self.text.draw(p, x + w - 8 - meta_w, cy, &meta, Ink::new(PX_SMALL, if live { green } else { faint() }));
@@ -243,23 +243,23 @@ impl Hosts {
                 }
                 Block::Code { x, y, w, h, lines, first } => {
                     let y = dy + y;
-                    p.rrect(*x, y, *w, *h, 9.0, [0.0; 3], 0.35);
-                    p.outline(*x, y, *w, *h, 9.0, WHITE, 0.07);
+                    p.rrect((*x, y, *w, *h), 9.0, [0.0; 3], 0.35);
+                    p.outline((*x, y, *w, *h), 9.0, WHITE, 0.07);
                     for (i, l) in lines.iter().enumerate() {
                         let cy = y + 1 + 10 + i as i32 * MONO_LINE + MONO_LINE / 2;
                         let lx = x + 1 + 12;
                         if i == 0 && l.starts_with('$') {
-                            self.mono_text(p, lx, cy, "$", accent(), true, (*x, x + w));
-                            self.mono_text(p, lx + self.mono_w() * 18 / 10, cy, l[1..].trim_start(), fg(), false, (*x, x + w));
+                            self.mono_text(p, (lx, cy), "$", accent(), true, (*x, x + w));
+                            self.mono_text(p, (lx + self.mono_w() * 18 / 10, cy), l[1..].trim_start(), fg(), false, (*x, x + w));
                         } else {
-                            self.mono_text(p, lx, cy, l, if i < *first { fg() } else { dim() }, false, (*x, x + w));
+                            self.mono_text(p, (lx, cy), l, if i < *first { fg() } else { dim() }, false, (*x, x + w));
                         }
                     }
                 }
                 Block::Area { x, y, w, h, export } => {
                     let y = dy + y;
-                    p.rrect(*x, y, *w, *h, 10.0, [0.0; 3], 0.35);
-                    p.outline(*x, y, *w, *h, 10.0, WHITE, 0.07);
+                    p.rrect((*x, y, *w, *h), 10.0, [0.0; 3], 0.35);
+                    p.outline((*x, y, *w, *h), 10.0, WHITE, 0.07);
                     let text = if *export { &self.export_text } else { &self.import_text };
                     let clip = (x + 1 + 12, x + w - 1 - 12);
                     for (i, l) in text.lines().take(AREA_MAX).enumerate() {
@@ -267,15 +267,14 @@ impl Hosts {
                         if cy < top - MONO_LINE || cy > bottom + MONO_LINE {
                             continue;
                         }
-                        self.mono_text(p, clip.0, cy, l, fg(), false, clip);
+                        self.mono_text(p, (clip.0, cy), l, fg(), false, clip);
                     }
                 }
             }
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn mono_text(&self, p: &mut Paint, x: i32, cy: i32, s: &str, c: [f32; 3], bold: bool, clip: (i32, i32)) {
+    pub(super) fn mono_text(&self, p: &mut Paint, (x, cy): (i32, i32), s: &str, c: [f32; 3], bold: bool, clip: (i32, i32)) {
         let m = self.mono.grid();
         let (cw, ch) = (m.cell_w as i32, m.cell_h as i32);
         let mut buf = self.scratch.borrow_mut();

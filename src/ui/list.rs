@@ -475,7 +475,7 @@ pub const FOOT_H: i32 = 35;
 pub type Hint<'a> = (&'a [Cap<'a>], &'a str);
 
 pub fn paint_footer(p: &mut Paint, t: &Text, (x, y, w, _): Rect, hints: &[Hint]) {
-    p.shape(x, y, x + w, y + 1, WHITE, 0.07, &|_, _| 1.0);
+    p.shape((x, y, x + w, y + 1), WHITE, 0.07, &|_, _| 1.0);
     let cy = y + 1 + (FOOT_H - 1) / 2;
     let mut at = x + 16;
     for (caps, label) in hints {
@@ -542,7 +542,7 @@ pub fn paint(p: &mut Paint, t: &Text, l: &List, r: Rect, empty: &str) {
         }
     }
     if let Some((ty, th)) = l.thumb_in(h) {
-        p.rrect(x + w - 8, y + ty, 5, th, 2.5, WHITE, 0.16);
+        p.rrect((x + w - 8, y + ty, 5, th), 2.5, WHITE, 0.16);
     }
 }
 
@@ -550,13 +550,13 @@ fn paint_item(p: &mut Paint, t: &Text, l: &List, n: usize, (x, y, w, h): Rect) {
     let Some(e) = l.index(n) else { return };
     let cy = y + h / 2;
     if n == l.selected() {
-        p.rrect(x, y, w, h, 9.0, WHITE, 0.09);
+        p.rrect((x, y, w, h), 9.0, WHITE, 0.09);
     }
     let (bx, by) = (x + 10, cy - 12);
-    p.rrect(bx, by, 24, 24, 7.0, WHITE, 0.05);
+    p.rrect((bx, by, 24, 24), 7.0, WHITE, 0.05);
     match l.mark(e) {
         Mark::None => {}
-        Mark::Icon(i) => icons::paint(p, i, bx as f32 + 12.0, cy as f32, 13.0, 1.5, dim(), 1.0),
+        Mark::Icon(i) => icons::paint(p, i, (bx as f32 + 12.0, cy as f32), 13.0, 1.5, dim(), 1.0),
         Mark::Dot(c) => p.disc(bx as f32 + 12.0, cy as f32, 4.5, group_color(c), 1.0),
     }
     let tx = bx + 24 + 11;

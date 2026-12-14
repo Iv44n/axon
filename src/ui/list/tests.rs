@@ -287,7 +287,7 @@ fn a_paint_cannot_spill_out_of_its_band() {
     let mut p = Paint { fb: &mut fb, w: 50, h: 100, ox: 5, oy: 3, fade: 1.0 };
     {
         let mut c = clipped(&mut p, 20, 40);
-        c.rrect(-5, 0, 40, 100, 0.0, WHITE, 1.0);
+        c.rrect((-5, 0, 40, 100), 0.0, WHITE, 1.0);
         c.put(0, 19, WHITE, 1.0);
         c.put(0, 40, WHITE, 1.0);
     }

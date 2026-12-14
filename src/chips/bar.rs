@@ -103,7 +103,7 @@ pub fn layout(ctx: &Context, chips: &[Chip], d: &Dims, left: usize, right: usize
 pub fn paint(soft: &Soft, fb: &mut [u32], ctx: &Context, chips: &[Chip], row: usize, scratch: &mut Vec<u8>) {
     let (_, ch) = soft.cell();
     let (left, _, right) = soft.content_box();
-    paint_line(soft, fb, ctx, chips, (soft.row_top(row), ch as usize), (left, right), soft.dim_alpha(), scratch);
+    paint_line(soft, fb, ctx, chips, (soft.row_top(row), ch as usize), (left, right), scratch);
 }
 
 fn paint_hint(soft: &mut Soft, fb: &mut [u32], (row, col): (usize, usize), cols: usize, cells: &mut Vec<Cell>) {
@@ -119,8 +119,8 @@ fn paint_hint(soft: &mut Soft, fb: &mut [u32], (row, col): (usize, usize), cols:
     soft.paint_cells_at(fb, ox + left + (col + 1) * cw as usize, oy + soft.row_top(row), cells);
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn paint_line(soft: &Soft, fb: &mut [u32], ctx: &Context, chips: &[Chip], (wy, ch): (usize, usize), (left, right): (usize, usize), fade: f32, scratch: &mut Vec<u8>) {
+pub fn paint_line(soft: &Soft, fb: &mut [u32], ctx: &Context, chips: &[Chip], (wy, ch): (usize, usize), (left, right): (usize, usize), scratch: &mut Vec<u8>) {
+    let fade = soft.dim_alpha();
     let (w, h) = soft.fb_size();
     let (ox, oy) = soft.origin();
     if fb.len() < w * h || ch < 8 {
@@ -138,7 +138,7 @@ pub fn paint_line(soft: &Soft, fb: &mut [u32], ctx: &Context, chips: &[Chip], (w
         let text = ctx.get(slot.chip);
         let cut = text.chars().count() > slot.chars;
         let chars = text.chars().take(slot.chars).enumerate().map(|(i, c)| if cut && i + 1 == slot.chars { '\u{2026}' } else { c });
-        soft.paint_text(fb, ox + slot.x + d.icon + d.icon_gap, oy + cy.round() as usize, chars, fg, false, &small, scratch);
+        soft.paint_text(fb, (ox + slot.x + d.icon + d.icon_gap, oy + cy.round() as usize), chars, (fg, false), &small, scratch);
     }
 }
 
@@ -175,7 +175,7 @@ fn paint_run(soft: &Soft, fb: &mut [u32], run: &Run, (cy, right): (f32, usize), 
         let mut p = Paint { fb: &mut *fb, w, h, ox: ox as i32, oy: oy as i32, fade };
         let (mx, my, k) = (x0 as f32 + size as f32 / 2.0, cy, size as f32 / 16.0);
         let t = 1.8 * k;
-        p.shape(x0 as i32 - 1, (cy - size as f32) as i32, (x0 + size) as i32 + 2, (cy + size as f32) as i32 + 1, hue, 1.0, &|px, py| {
+        p.shape((x0 as i32 - 1, (cy - size as f32) as i32, (x0 + size) as i32 + 2, (cy + size as f32) as i32 + 1), hue, 1.0, &|px, py| {
             let (gx, gy) = ((px - mx) / k + 8.0, (py - my) / k + 8.0);
             let d = if ok {
                 icons::dist_poly(gx, gy, &[(3.5, 8.5), (6.5, 11.5), (12.5, 4.5)], false)
@@ -189,10 +189,10 @@ fn paint_run(soft: &Soft, fb: &mut [u32], run: &Run, (cy, right): (f32, usize), 
     let cyi = oy + cy.round() as usize;
     let mut x = ox + x0 + size;
     if !ok {
-        soft.paint_text(fb, x + gap, cyi, code.chars(), hue8(palette::RED), false, &m, scratch);
+        soft.paint_text(fb, (x + gap, cyi), code.chars(), (hue8(palette::RED), false), &m, scratch);
         x += code_w;
     }
-    soft.paint_text(fb, x + sep, cyi, time.chars(), hue8(palette::FAINT), false, &m, scratch);
+    soft.paint_text(fb, (x + sep, cyi), time.chars(), (hue8(palette::FAINT), false), &m, scratch);
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -219,6 +219,14 @@ impl Drawn {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct Frame {
+    pub on: bool,
+    pub changed: bool,
+    pub focused: bool,
+    pub hover: Option<usize>,
+}
+
 #[derive(Default)]
 pub struct Chips {
     last: Vec<Drawn>,
@@ -235,20 +243,7 @@ impl Chips {
         self.rows.iter().rev().find(|&&(row, _)| row <= y).map(|&(row, _)| row)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn frame<L: EventListener>(
-        &mut self,
-        on: bool,
-        changed: bool,
-        history: &History,
-        term: &mut Term<L>,
-        view: &mut View,
-        soft: &mut Soft,
-        fb: &mut [u32],
-        (w, h): (usize, usize),
-        focused: bool,
-        hover: Option<usize>,
-    ) {
+    pub fn frame<L: EventListener>(&mut self, Frame { on, changed, focused, hover }: Frame, history: &History, term: &mut Term<L>, view: &mut View, out: &mut Target) {
         self.now.clear();
         let fold = view::fold(term, true);
         if on {
@@ -289,7 +284,7 @@ impl Chips {
             }
         }
         std::mem::swap(&mut self.last, &mut self.now);
-        view.build_folded(term, focused, fold, &mut Target { soft: &mut *soft, fb: &mut *fb, w, h });
+        view.build_folded(term, focused, fold, out);
         self.used.clear();
         self.used.extend(self.last.iter().map(|d| match d.show {
             Show::Run => fold.line(d.line()).map_or(0, |l| used_cols(term, l)),

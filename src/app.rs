@@ -30,7 +30,7 @@ use crate::{
     hosts::panel::Hosts,
     settings::{self, Effect, Settings},
     term::shell, hosts::ssh,
-    render::soft::{Dock, Slot, Soft, UNFOCUSED},
+    render::soft::{Dock, Slot, Soft, Target, UNFOCUSED},
     term::view::View,
     platform::{Event, Key, Mods, Plat, Wake, cursor},
 };
@@ -389,7 +389,7 @@ impl Pane {
         let shell_path = session::shell_path();
         let inherited = std::env::var("PROMPT_COMMAND").ok();
         let env = shell::env_vars(&shell_path, report.as_deref(), flag.as_deref(), inherited.as_deref()).into_iter().collect();
-        let (term, pty, shell) = session::spawn(proxy.clone(), cols, rows, cw, ch, n, env, cursor, dir, scope);
+        let (term, pty, shell) = session::spawn(proxy.clone(), (cols, rows, cw, ch), n, env, cursor, dir, scope);
         let mut pane = Pane {
             term,
             pty,

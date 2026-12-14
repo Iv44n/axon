@@ -85,36 +85,34 @@ pub(super) fn edit_of(f: &field::Field) -> window_list::Edit<'_> {
     window_list::Edit { text: f.text(), caret: f.caret(), sel: f.selection() }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn paint_side(soft: &Soft, fb: &mut [u32], items: &window_list::Items, groups: &[GroupItem], entries: &[window_list::Entry], right: bool, look: window_list::Look, edit: Editing, scratch: &mut Vec<u8>) {
+pub(super) fn paint_side(soft: &Soft, fb: &mut [u32], scene: window_list::Scene, right: bool, edit: Editing, scratch: &mut Vec<u8>) {
     let (Some(rect), Some(b)) = (soft.side_rect(), side_box(soft)) else { return };
     soft.clear_rect(fb, rect);
-    window_list::paint(soft, fb, b, !right, tr(Str::Windows), entries, groups, items, look, scratch);
+    window_list::paint(soft, fb, b, !right, tr(Str::Windows), scene, scratch);
     if let Some((wi, f)) = edit {
-        window_list::paint_rename(soft, fb, window_list::Layout::Side { x0: b.0, y0: b.1, w: b.2, entries }, wi, &edit_of(f), look.hover, scratch);
+        window_list::paint_rename(soft, fb, window_list::Layout::Side { x0: b.0, y0: b.1, w: b.2, entries: scene.entries }, wi, &edit_of(f), scene.look.hover, scratch);
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn paint_tabs(soft: &Soft, fb: &mut [u32], items: &window_list::Items, groups: &[GroupItem], entries: &[window_list::Entry], (w, first): (u32, usize), look: window_list::Look, edit: Editing, scratch: &mut Vec<u8>) {
+pub(super) fn paint_tabs(soft: &Soft, fb: &mut [u32], scene: window_list::Scene, (w, first): (u32, usize), edit: Editing, scratch: &mut Vec<u8>) {
     let (ox, oy) = soft.origin();
     let (x0, x1) = tabs_span(w);
     soft.clear_rect(fb, (ox + x0 as usize, oy, ox + x1 as usize, oy + chrome::TITLE_H));
-    window_list::paint_top(soft, fb, (x0, x1), first, entries, groups, items, look, scratch);
+    window_list::paint_top(soft, fb, (x0, x1), first, scene, scratch);
     if let Some((wi, f)) = edit {
-        window_list::paint_rename(soft, fb, window_list::Layout::Top { x0, x1, entries, groups, first }, wi, &edit_of(f), look.hover, scratch);
+        window_list::paint_rename(soft, fb, window_list::Layout::Top { x0, x1, entries: scene.entries, groups: scene.groups, first }, wi, &edit_of(f), scene.look.hover, scratch);
     }
 }
 
-pub(super) fn spin_side(soft: &Soft, fb: &mut [u32], items: &window_list::Items, groups: &[GroupItem], entries: &[window_list::Entry], look: window_list::Look) {
+pub(super) fn spin_side(soft: &Soft, fb: &mut [u32], scene: window_list::Scene) {
     let Some(b) = side_box(soft) else { return };
-    window_list::paint_spin(soft, fb, window_list::Layout::Side { x0: b.0, y0: b.1, w: b.2, entries }, b.1 + b.3, entries, groups, items, look);
+    window_list::paint_spin(soft, fb, window_list::Layout::Side { x0: b.0, y0: b.1, w: b.2, entries: scene.entries }, b.1 + b.3, scene);
 }
 
-pub(super) fn spin_tabs(soft: &Soft, fb: &mut [u32], items: &window_list::Items, groups: &[GroupItem], entries: &[window_list::Entry], (w, first): (u32, usize), look: window_list::Look) {
+pub(super) fn spin_tabs(soft: &Soft, fb: &mut [u32], scene: window_list::Scene, (w, first): (u32, usize)) {
     let (x0, x1) = tabs_span(w);
-    let lay = window_list::Layout::Top { x0, x1, entries, groups, first };
-    window_list::paint_spin(soft, fb, lay, 0, entries, groups, items, look);
+    let lay = window_list::Layout::Top { x0, x1, entries: scene.entries, groups: scene.groups, first };
+    window_list::paint_spin(soft, fb, lay, 0, scene);
 }
 
 impl App {

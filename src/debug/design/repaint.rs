@@ -212,14 +212,14 @@ fn chips_repaint_incrementally_like_a_full_frame() {
         if *change {
             history.set_ctx(&other);
         }
-        chips_state.frame(*on, false, &history, &mut term, &mut view, &mut soft, &mut fb, (w, h), true, None);
+        chips_state.frame(bar::Frame { on: *on, changed: false, focused: true, hover: None }, &history, &mut term, &mut view, &mut Target { soft: &mut soft, fb: &mut fb, w, h });
         chips_state.paint(&history, &chips, &view, &mut soft, &mut fb, (w, h));
 
         let (mut fsoft, mut fterm) = make();
         Processor::<crate::term::StdSyncHandler>::new().advance(&mut fterm, seen.as_bytes());
         let mut full = vec![0u32; w * h];
         let (mut fchips, mut fview) = (bar::Chips::default(), View::new());
-        fchips.frame(*on, true, &history, &mut fterm, &mut fview, &mut fsoft, &mut full, (w, h), true, None);
+        fchips.frame(bar::Frame { on: *on, changed: true, focused: true, hover: None }, &history, &mut fterm, &mut fview, &mut Target { soft: &mut fsoft, fb: &mut full, w, h });
         fchips.paint(&history, &chips, &fview, &mut fsoft, &mut full, (w, h));
         let diff = fb.iter().zip(&full).filter(|(a, b)| a != b).count();
         assert_eq!(diff, 0, "step {i}: {diff} pixels differ from a full repaint");
@@ -254,7 +254,7 @@ fn panes_repaint_incrementally_like_a_full_frame() {
         for (i, p) in panes.iter_mut().enumerate() {
             soft.select(i);
             soft.set_dim(if i == focus { 255 } else { UNFOCUSED });
-            p.chips.frame(false, false, &History::default(), &mut p.term, &mut p.view, soft, fb, (w, h), i == focus, None);
+            p.chips.frame(bar::Frame { on: false, changed: false, focused: i == focus, hover: None }, &History::default(), &mut p.term, &mut p.view, &mut Target { soft, fb, w, h });
             p.chips.paint(&History::default(), &[], &p.view, soft, fb, (w, h));
         }
         soft.set_dim(255);

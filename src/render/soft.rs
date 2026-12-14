@@ -351,6 +351,14 @@ impl Glyphs for Soft {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct Pen {
+    pub px: f32,
+    pub c: Rgb,
+    pub a: f32,
+    pub weight: u16,
+}
+
 pub struct Target<'a> {
     pub soft: &'a mut Soft,
     pub fb: &'a mut [u32],

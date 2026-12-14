@@ -11,6 +11,7 @@ use crate::{
     base::palette,
     platform::Key,
     render::soft::Dock,
+    ui::overlay::Ink,
 };
 
 mod rows;

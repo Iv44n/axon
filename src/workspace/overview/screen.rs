@@ -207,14 +207,14 @@ impl Overlay for Overview {
         field::paint(p, t, &self.field, h.search, Look::Search, true);
         let lit = |hit| self.over == Some(hit);
         if let (Some(g), Some(w)) = (h.group, h.window) {
-            ghost(p, t, g, Icon::Group, h.labels.then(|| tr(Str::OvBtnNewGroup)), PX, lit(Hit::NewGroup), 8.0);
-            ghost(p, t, w, Icon::Plus, h.labels.then(|| tr(Str::OvActNewWindow)), PX, lit(Hit::NewWindow), 8.0);
+            ghost(p, t, g, Icon::Group, h.labels.then(|| tr(Str::OvBtnNewGroup)), PX, lit(Hit::NewGroup));
+            ghost(p, t, w, Icon::Plus, h.labels.then(|| tr(Str::OvActNewWindow)), PX, lit(Hit::NewWindow));
         }
         let c = h.close;
         if lit(Hit::Close) {
-            p.rrect(c.0, c.1, c.2, c.3, 8.0, WHITE, 0.07);
+            p.rrect(c, 8.0, WHITE, 0.07);
         }
-        icons::paint(p, Icon::Cross, (c.0 + c.2 / 2) as f32, (c.1 + c.3 / 2) as f32, 14.0, 1.5, if lit(Hit::Close) { fg() } else { dim() }, 1.0);
+        icons::paint(p, Icon::Cross, ((c.0 + c.2 / 2) as f32, (c.1 + c.3 / 2) as f32), 14.0, 1.5, if lit(Hit::Close) { fg() } else { dim() }, 1.0);
         fill(p, ax, ay + HEAD_H - 1, aw, 1, WHITE, 0.07);
 
         let (vy0, vy1) = (ay + HEAD_H, ay + ah);
@@ -265,7 +265,7 @@ impl Overlay for Overview {
             }
         });
         if let Some((ty, th)) = thumb(content, vy1 - vy0, self.scroll) {
-            q.rrect(ax + aw - 8, vy0 + ty, 5, th, 2.5, WHITE, 0.16);
+            q.rrect((ax + aw - 8, vy0 + ty, 5, th), 2.5, WHITE, 0.16);
         }
     }
 

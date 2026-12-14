@@ -139,7 +139,7 @@ impl Soft {
         }
         let (ox, oy) = self.origin();
         let mut p = Paint { fb, w: self.w, h: self.h, ox: ox as i32, oy: oy as i32, fade: 1.0 };
-        p.rrect(r.x, r.y, r.w, r.h, 1.0, palette::unit(palette::ACCENT), if drags { 0.85 } else { 0.5 });
+        p.rrect((r.x, r.y, r.w, r.h), 1.0, palette::unit(palette::ACCENT), if drags { 0.85 } else { 0.5 });
     }
 
     pub(super) fn slot(&self, i: usize) -> Slot {
@@ -178,10 +178,10 @@ impl Soft {
         let r = slot.rect;
         if slot.focus {
             let accent = palette::unit(palette::ACCENT);
-            p.outline(r.x, r.y, r.w, r.h, panes::RADIUS, accent, 0.55);
-            p.outline(r.x - 1, r.y - 1, r.w + 2, r.h + 2, panes::RADIUS + 1.0, accent, 0.18);
+            p.outline((r.x, r.y, r.w, r.h), panes::RADIUS, accent, 0.55);
+            p.outline((r.x - 1, r.y - 1, r.w + 2, r.h + 2), panes::RADIUS + 1.0, accent, 0.18);
         } else {
-            p.outline(r.x, r.y, r.w, r.h, panes::RADIUS, WHITE, 0.07);
+            p.outline((r.x, r.y, r.w, r.h), panes::RADIUS, WHITE, 0.07);
         }
     }
 
@@ -216,10 +216,10 @@ impl Soft {
         let b = panes::close_box(slot.rect);
         let (ox, oy) = self.origin();
         let mut p = Paint { fb, w: self.w, h: self.h, ox: ox as i32, oy: oy as i32, fade: 1.0 };
-        p.rrect(b.x, b.y, b.w, b.h, 6.0, WHITE, if hot { 0.16 } else { 0.08 });
+        p.rrect((b.x, b.y, b.w, b.h), 6.0, WHITE, if hot { 0.16 } else { 0.08 });
         let (cx, cy) = (b.x as f32 + b.w as f32 / 2.0, b.y as f32 + b.h as f32 / 2.0);
         let fg = palette::unit(palette::FG);
-        p.shape(b.x, b.y, b.x2(), b.y2(), fg, 1.0, &|px, py| {
+        p.shape((b.x, b.y, b.x2(), b.y2()), fg, 1.0, &|px, py| {
             let d = seg(px, py, (cx - 2.5, cy - 2.5), (cx + 2.5, cy + 2.5)).min(seg(px, py, (cx + 2.5, cy - 2.5), (cx - 2.5, cy + 2.5)));
             (1.2 - d).clamp(0.0, 1.0)
         });

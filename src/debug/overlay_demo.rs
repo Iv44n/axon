@@ -232,7 +232,7 @@ impl Overlay for Dialog {
             field::paint(p, t, &self.fields[i], r, look, i == self.focus);
         }
         if self.shape == Shape::Group {
-            p.shape(x + 1, y + h - 1 - 63, x + w - 1, y + h - 1 - 62, WHITE, 0.07, &|_, _| 1.0);
+            p.shape((x + 1, y + h - 1 - 63, x + w - 1, y + h - 1 - 62), WHITE, 0.07, &|_, _| 1.0);
             let [cancel, create] = self.buttons(card, cx);
             button(p, t, cancel, tr(Str::Cancel), false, self.over == Some(0));
             button(p, t, create, tr(Str::OvCreateGroup), true, self.over == Some(1));

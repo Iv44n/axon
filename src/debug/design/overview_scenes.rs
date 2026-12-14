@@ -113,7 +113,7 @@ impl Grid for Fake {
     fn text(&mut self, p: &mut Paint, x: i32, cy: i32, s: &str, scale: f32, c: [f32; 3]) {
         let ch = |v: f32| (v * 255.0 + 0.5) as u8;
         let m = self.soft.small(scale);
-        self.soft.paint_text(p.fb, (x + p.ox) as usize, (cy + p.oy) as usize, s.chars(), crate::base::cell::pack(ch(c[0]), ch(c[1]), ch(c[2]), 255), false, &m, &mut self.scratch);
+        self.soft.paint_text(p.fb, ((x + p.ox) as usize, (cy + p.oy) as usize), s.chars(), (crate::base::cell::pack(ch(c[0]), ch(c[1]), ch(c[2]), 255), false), &m, &mut self.scratch);
     }
 
     fn metrics(&self, scale: f32) -> (i32, i32) {

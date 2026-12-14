@@ -108,7 +108,7 @@ impl Hit {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Ink {
+pub(super) enum Mark {
     Text,
     Code,
     Key,
@@ -116,7 +116,7 @@ pub(super) enum Ink {
 
 pub(super) struct Tok<'a> {
     pub(super) text: &'a str,
-    pub(super) ink: Ink,
+    pub(super) mark: Mark,
     pub(super) space: bool,
     pub(super) brk: bool,
 }
@@ -124,23 +124,23 @@ pub(super) struct Tok<'a> {
 pub(super) fn tokens(s: &str) -> Vec<Tok<'_>> {
     fn flush<'a>(s: &'a str, out: &mut Vec<Tok<'a>>, start: &mut Option<usize>, end: usize, (space, brk): (&mut bool, &mut bool)) {
         if let Some(a) = start.take() {
-            out.push(Tok { text: &s[a..end], ink: Ink::Text, space: *space, brk: *brk });
+            out.push(Tok { text: &s[a..end], mark: Mark::Text, space: *space, brk: *brk });
             *space = false;
             *brk = false;
         }
     }
     let mut out = Vec::new();
     let (mut start, mut space, mut brk) = (None, false, false);
-    let mut span: Option<(usize, Ink)> = None;
+    let mut span: Option<(usize, Mark)> = None;
     for (i, c) in s.char_indices() {
         match (c, span) {
             ('`', None) | ('[', None) => {
                 flush(s, &mut out, &mut start, i, (&mut space, &mut brk));
-                span = Some((i + 1, if c == '`' { Ink::Code } else { Ink::Key }));
+                span = Some((i + 1, if c == '`' { Mark::Code } else { Mark::Key }));
             }
-            ('`', Some((a, Ink::Code))) | (']', Some((a, Ink::Key))) => {
-                let ink = span.map_or(Ink::Text, |(_, k)| k);
-                out.push(Tok { text: &s[a..i], ink, space, brk });
+            ('`', Some((a, Mark::Code))) | (']', Some((a, Mark::Key))) => {
+                let mark = span.map_or(Mark::Text, |(_, k)| k);
+                out.push(Tok { text: &s[a..i], mark, space, brk });
                 (space, brk, span) = (false, false, None);
             }
             (_, Some(_)) => {}
@@ -161,11 +161,11 @@ pub(super) fn tokens(s: &str) -> Vec<Tok<'_>> {
     out
 }
 
-pub(super) fn flow(s: &str, max_w: i32, width: &dyn Fn(&str, Ink) -> i32, mut put: impl FnMut(&str, Ink, i32, i32)) -> i32 {
-    let space_w = width(" ", Ink::Text);
+pub(super) fn flow(s: &str, max_w: i32, width: &dyn Fn(&str, Mark) -> i32, mut put: impl FnMut(&str, Mark, i32, i32)) -> i32 {
+    let space_w = width(" ", Mark::Text);
     let (mut x, mut line) = (0, 0);
     for t in tokens(s) {
-        let w = width(t.text, t.ink);
+        let w = width(t.text, t.mark);
         if t.brk {
             line += 1;
             x = 0;
@@ -178,7 +178,7 @@ pub(super) fn flow(s: &str, max_w: i32, width: &dyn Fn(&str, Ink) -> i32, mut pu
                 x += gap;
             }
         }
-        put(t.text, t.ink, x, line);
+        put(t.text, t.mark, x, line);
         x += w;
     }
     line + 1
@@ -289,17 +289,17 @@ impl Settings {
         self.cw() - 2 * (ROW_X + ROW_PAD) - 24
     }
 
-    pub(super) fn ink_width(&self, s: &str, ink: Ink) -> i32 {
-        match ink {
-            Ink::Text => self.width(s, PX_NOTE),
-            Ink::Code => self.width(s, PX_CODE) + 10,
-            Ink::Key if s == "←" || s == "→" => 10 + 12,
-            Ink::Key => self.width(s, PX_KBD) + 12,
+    pub(super) fn mark_width(&self, s: &str, mark: Mark) -> i32 {
+        match mark {
+            Mark::Text => self.width(s, PX_NOTE),
+            Mark::Code => self.width(s, PX_CODE) + 10,
+            Mark::Key if s == "←" || s == "→" => 10 + 12,
+            Mark::Key => self.width(s, PX_KBD) + 12,
         }
     }
 
     pub(super) fn note_lines(&self, note: Str) -> i32 {
-        flow(tr(note), self.note_w(), &|s, ink| self.ink_width(s, ink), |_, _, _, _| {})
+        flow(tr(note), self.note_w(), &|s, mark| self.mark_width(s, mark), |_, _, _, _| {})
     }
 
     pub(super) fn lay(&self, page: Page) -> Lay {

@@ -103,13 +103,12 @@ fn coverage(icon: Icon, x: f32, y: f32, u: f32, t: f32) -> f32 {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn paint(p: &mut Paint, icon: Icon, cx: f32, cy: f32, size: f32, t: f32, c: [f32; 3], a: f32) {
+pub fn paint(p: &mut Paint, icon: Icon, (cx, cy): (f32, f32), size: f32, t: f32, c: [f32; 3], a: f32) {
     let u = size / 16.0;
     let r = size / 2.0 + 1.0;
     let (x0, y0) = ((cx - r).floor() as i32, (cy - r).floor() as i32);
     let (x1, y1) = ((cx + r).ceil() as i32 + 1, (cy + r).ceil() as i32 + 1);
-    p.shape(x0, y0, x1, y1, c, a, &|px, py| coverage(icon, (px - cx) / u + 8.0, (py - cy) / u + 8.0, u, t));
+    p.shape((x0, y0, x1, y1), c, a, &|px, py| coverage(icon, (px - cx) / u + 8.0, (py - cy) / u + 8.0, u, t));
 }
 
 const CLAUDE: [(f32, f32); 90] = [
@@ -164,8 +163,7 @@ const SUB: usize = 8;
 const CROSS: usize = 48;
 const ROW: usize = 64;
 
-#[allow(clippy::too_many_arguments)]
-fn fill(p: &mut Paint, contours: &[&[(f32, f32)]], cx: f32, cy: f32, size: f32, alpha: f32, cut: Option<(f32, f32, f32)>, ink: &dyn Fn(f32, f32) -> [f32; 3]) {
+fn fill(p: &mut Paint, contours: &[&[(f32, f32)]], (cx, cy): (f32, f32), size: f32, alpha: f32, cut: Option<(f32, f32, f32)>, ink: &dyn Fn(f32, f32) -> [f32; 3]) {
     let half = size / 2.0;
     let (x0, y0) = ((cx - half).floor() as i32 - 1, (cy - half).floor() as i32 - 1);
     let (x1, y1) = ((cx + half).ceil() as i32 + 1, (cy + half).ceil() as i32 + 1);
@@ -248,7 +246,6 @@ fn waiting_dot(size: f32) -> (f32, f32, f32) {
     (size * 0.34, size * 0.17, (size * 0.09).max(1.2))
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn agent(p: &mut Paint, agent: Agent, state: State, cx: f32, cy: f32, size: f32, alpha: f32) {
     let (off, r, gap) = waiting_dot(size);
     let (dot, alpha) = match state {
@@ -260,13 +257,13 @@ pub fn agent(p: &mut Paint, agent: Agent, state: State, cx: f32, cy: f32, size: 
     match agent {
         Agent::Claude => {
             let c = palette::unit(palette::CLAUDE);
-            fill(p, &[&CLAUDE], cx, cy, size, alpha, cut, &|_, _| c);
+            fill(p, &[&CLAUDE], (cx, cy), size, alpha, cut, &|_, _| c);
         }
         Agent::Codex => {
-            fill(p, &[&CODEX], cx, cy, size, alpha, cut, &|_, v| codex_ink(v));
-            fill(p, &[&CODEX_CHEVRON, &CODEX_BAR], cx, cy, size, alpha, cut, &|_, _| WHITE);
+            fill(p, &[&CODEX], (cx, cy), size, alpha, cut, &|_, v| codex_ink(v));
+            fill(p, &[&CODEX_CHEVRON, &CODEX_BAR], (cx, cy), size, alpha, cut, &|_, _| WHITE);
         }
-        Agent::Antigravity => fill(p, &[&ANTIGRAVITY], cx, cy, size, alpha, cut, &antigravity_ink),
+        Agent::Antigravity => fill(p, &[&ANTIGRAVITY], (cx, cy), size, alpha, cut, &antigravity_ink),
     }
     if let Some((x, y)) = dot {
         p.disc(x, y, r, palette::unit(palette::ACCENT), alpha);
@@ -276,7 +273,7 @@ pub fn agent(p: &mut Paint, agent: Agent, state: State, cx: f32, cy: f32, size: 
 pub fn chip(p: &mut Paint, chip: Chip, cx: f32, cy: f32, k: f32, c: [f32; 3]) {
     let r = 9.0 * k;
     let (x0, y0, x1, y1) = ((cx - r).floor() as i32, (cy - r).floor() as i32, (cx + r).ceil() as i32 + 1, (cy + r).ceil() as i32 + 1);
-    p.shape(x0, y0, x1, y1, c, 0.95, &|px, py| chip_coverage(chip, cx + (px - cx) / k, cy + (py - cy) / k, cx, cy));
+    p.shape((x0, y0, x1, y1), c, 0.95, &|px, py| chip_coverage(chip, cx + (px - cx) / k, cy + (py - cy) / k, cx, cy));
 }
 
 const GRID: f32 = 14.0 / 16.0;
@@ -460,7 +457,7 @@ mod tests {
             let (w, h) = (40usize, 40usize);
             let mut fb = vec![0u32; w * h];
             let mut p = Paint { fb: &mut fb, w, h, ox: 0, oy: 0, fade: 1.0 };
-            paint(&mut p, icon, 20.0, 20.0, 16.0, 1.5, [1.0; 3], 1.0);
+            paint(&mut p, icon, (20.0, 20.0), 16.0, 1.5, [1.0; 3], 1.0);
             let inked = fb.iter().filter(|&&px| px >> 24 != 0).count();
             assert!(inked > 12, "{icon:?} inked {inked} pixels");
             for (i, &px) in fb.iter().enumerate() {
@@ -477,7 +474,7 @@ mod tests {
         let ink = |size: f32| {
             let mut fb = vec![0u32; 60 * 60];
             let mut p = Paint { fb: &mut fb, w: 60, h: 60, ox: 0, oy: 0, fade: 1.0 };
-            paint(&mut p, Icon::Grid, 30.0, 30.0, size, 1.5, [1.0; 3], 1.0);
+            paint(&mut p, Icon::Grid, (30.0, 30.0), size, 1.5, [1.0; 3], 1.0);
             fb.iter().filter(|&&px| px >> 24 != 0).count()
         };
         assert!(ink(24.0) > ink(12.0));

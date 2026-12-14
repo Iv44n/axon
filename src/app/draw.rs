@@ -74,7 +74,7 @@ impl App {
             self.soft.set_dim(if i == focus { 255 } else { UNFOCUSED });
             let mut t = pane.term.lock();
             let hover = self.grid_hover.filter(|&(p, _)| p == i).map(|(_, r)| r);
-            pane.chips.frame(chips_on, pane.ctx_dirty, &pane.history, &mut t, &mut pane.view, &mut self.soft, fb, (w, h), self.ui.focused && i == focus, hover);
+            pane.chips.frame(bar::Frame { on: chips_on, changed: pane.ctx_dirty, focused: self.ui.focused && i == focus, hover }, &pane.history, &mut t, &mut pane.view, &mut Target { soft: &mut self.soft, fb, w, h });
             drop(t);
             pane.chips.paint(&pane.history, chips, &pane.view, &mut self.soft, fb, (w, h));
             pane.ctx_dirty = false;
@@ -94,17 +94,18 @@ impl App {
             let look = window_list::Look { hover: self.side_hover, drag, phase: window_list::spin_phase(self.spin_t0.elapsed().as_millis()) };
             let edit: Editing = self.rename.as_ref().and_then(|r| self.wins.iter().position(|w| w.id == r.win).map(|wi| (wi, &r.field)));
             fill_items(&mut self.items, &self.wins, self.cur, top, edit);
+            let scene = window_list::Scene { entries: &self.entries, groups: &self.gitems, items: &self.items, look };
             if !full {
                 if top {
-                    spin_tabs(&self.soft, fb, &self.items, &self.gitems, &self.entries, (self.w, self.strip_first), look);
+                    spin_tabs(&self.soft, fb, scene, (self.w, self.strip_first));
                 } else {
-                    spin_side(&self.soft, fb, &self.items, &self.gitems, &self.entries, look);
+                    spin_side(&self.soft, fb, scene);
                 }
             } else if top {
-                paint_tabs(&self.soft, fb, &self.items, &self.gitems, &self.entries, (self.w, self.strip_first), look, edit, &mut self.side_scratch);
+                paint_tabs(&self.soft, fb, scene, (self.w, self.strip_first), edit, &mut self.side_scratch);
             } else {
                 let right = self.cfg.windows.tabs == config::TabsPos::Right;
-                paint_side(&self.soft, fb, &self.items, &self.gitems, &self.entries, right, look, edit, &mut self.side_scratch);
+                paint_side(&self.soft, fb, scene, right, edit, &mut self.side_scratch);
             }
             self.side_dirty = false;
             self.spin_due = false;

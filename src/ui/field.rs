@@ -374,27 +374,27 @@ pub fn paint(p: &mut Paint, t: &Text, f: &Field, r: Rect, look: Look, focused: b
     let line = 0.07;
     match look {
         Look::Box => {
-            p.rrect(x, y, w, h, 9.0, [0.0; 3], 0.35);
+            p.rrect((x, y, w, h), 9.0, [0.0; 3], 0.35);
             if focused {
                 ring(p, r, 9.0, 3.0, accent(), 0.16);
-                p.outline(x, y, w, h, 9.0, accent(), 0.60);
+                p.outline((x, y, w, h), 9.0, accent(), 0.60);
             } else {
-                p.outline(x, y, w, h, 9.0, WHITE, line);
+                p.outline((x, y, w, h), 9.0, WHITE, line);
             }
         }
         Look::Search | Look::Find => {
-            p.rrect(x, y, w, h, 9.0, [0.0; 3], 0.30);
+            p.rrect((x, y, w, h), 9.0, [0.0; 3], 0.30);
             let (c, a) = match (look, focused) {
                 (Look::Search, true) => (accent(), 0.60),
                 (Look::Find, true) => (WHITE, 0.25),
                 _ => (WHITE, line),
             };
-            p.outline(x, y, w, h, 9.0, c, a);
-            icons::paint(p, Icon::Search, (x + 1 + 10) as f32 + 7.0, pl.cy as f32, 14.0, 1.6, if focused { fg() } else { dim() }, 1.0);
+            p.outline((x, y, w, h), 9.0, c, a);
+            icons::paint(p, Icon::Search, ((x + 1 + 10) as f32 + 7.0, pl.cy as f32), 14.0, 1.6, if focused { fg() } else { dim() }, 1.0);
         }
         Look::Row => {
-            icons::paint(p, Icon::Search, (x + 16) as f32 + 8.0, pl.cy as f32, 16.0, 1.6, dim(), 1.0);
-            p.shape(x, y + h - 1, x + w, y + h, WHITE, line, &|_, _| 1.0);
+            icons::paint(p, Icon::Search, ((x + 16) as f32 + 8.0, pl.cy as f32), 16.0, 1.6, dim(), 1.0);
+            p.shape((x, y + h - 1, x + w, y + h), WHITE, line, &|_, _| 1.0);
         }
     }
     let width = |s: &str| t.width(s, pl.px);
@@ -404,7 +404,7 @@ pub fn paint(p: &mut Paint, t: &Text, f: &Field, r: Rect, look: Look, focused: b
     if let Some((a, b)) = v.sel.filter(|_| focused) {
         let (a, b) = (a.max(0), b.min(pl.inner));
         if b > a {
-            p.rrect(pl.tx + a, pl.cy - ch / 2, b - a, ch, 2.0, accent(), 0.30);
+            p.rrect((pl.tx + a, pl.cy - ch / 2, b - a, ch), 2.0, accent(), 0.30);
         }
     }
     if f.is_empty() {
@@ -414,7 +414,7 @@ pub fn paint(p: &mut Paint, t: &Text, f: &Field, r: Rect, look: Look, focused: b
     }
     if focused {
         let cx = pl.tx + v.caret;
-        p.shape(cx, pl.cy - ch / 2, cx + 1, pl.cy - ch / 2 + ch, fg(), 1.0, &|_, _| 1.0);
+        p.shape((cx, pl.cy - ch / 2, cx + 1, pl.cy - ch / 2 + ch), fg(), 1.0, &|_, _| 1.0);
     }
 }
 

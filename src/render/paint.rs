@@ -1,4 +1,4 @@
-use crate::render::chrome;
+use crate::{base::geom::Rect, render::chrome};
 
 pub const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 pub const BLACK: [f32; 3] = [0.0, 0.0, 0.0];
@@ -29,7 +29,7 @@ impl Paint<'_> {
         *dst = alpha << 24 | ch(16, c[0]) << 16 | ch(8, c[1]) << 8 | ch(0, c[2]);
     }
 
-    pub fn shape(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, c: [f32; 3], a: f32, cov: &dyn Fn(f32, f32) -> f32) {
+    pub fn shape(&mut self, (x0, y0, x1, y1): (i32, i32, i32, i32), c: [f32; 3], a: f32, cov: &dyn Fn(f32, f32) -> f32) {
         for y in y0..y1 {
             for x in x0..x1 {
                 let k = cov(x as f32 + 0.5, y as f32 + 0.5);
@@ -40,14 +40,14 @@ impl Paint<'_> {
         }
     }
 
-    pub fn rrect(&mut self, x: i32, y: i32, w: i32, h: i32, r: f32, c: [f32; 3], a: f32) {
+    pub fn rrect(&mut self, (x, y, w, h): Rect, r: f32, c: [f32; 3], a: f32) {
         let (fx, fy, fw, fh) = (x as f32, y as f32, w as f32, h as f32);
-        self.shape(x, y, x + w, y + h, c, a, &|px, py| (0.5 - chrome::rounded_rect(px - fx, py - fy, fw, fh, r.min(fh / 2.0))).clamp(0.0, 1.0));
+        self.shape((x, y, x + w, y + h), c, a, &|px, py| (0.5 - chrome::rounded_rect(px - fx, py - fy, fw, fh, r.min(fh / 2.0))).clamp(0.0, 1.0));
     }
 
-    pub fn outline(&mut self, x: i32, y: i32, w: i32, h: i32, r: f32, c: [f32; 3], a: f32) {
+    pub fn outline(&mut self, (x, y, w, h): Rect, r: f32, c: [f32; 3], a: f32) {
         let (fx, fy, fw, fh) = (x as f32, y as f32, w as f32, h as f32);
-        self.shape(x, y, x + w, y + h, c, a, &|px, py| {
+        self.shape((x, y, x + w, y + h), c, a, &|px, py| {
             let d = chrome::rounded_rect(px - fx, py - fy, fw, fh, r.min(fh / 2.0));
             (0.5 - d).clamp(0.0, 1.0) * (d + 1.5).clamp(0.0, 1.0)
         });
@@ -55,19 +55,19 @@ impl Paint<'_> {
 
     pub fn disc(&mut self, cx: f32, cy: f32, r: f32, c: [f32; 3], a: f32) {
         let (x0, y0, x1, y1) = ((cx - r - 1.0) as i32, (cy - r - 1.0) as i32, (cx + r + 2.0) as i32, (cy + r + 2.0) as i32);
-        self.shape(x0, y0, x1, y1, c, a, &|px, py| (0.5 - ((px - cx).hypot(py - cy) - r)).clamp(0.0, 1.0));
+        self.shape((x0, y0, x1, y1), c, a, &|px, py| (0.5 - ((px - cx).hypot(py - cy) - r)).clamp(0.0, 1.0));
     }
 
     pub fn ring(&mut self, cx: f32, cy: f32, r: f32, t: f32, c: [f32; 3], a: f32) {
         let o = r + t / 2.0 + 1.0;
-        self.shape((cx - o) as i32 - 1, (cy - o) as i32 - 1, (cx + o) as i32 + 2, (cy + o) as i32 + 2, c, a, &|px, py| (t / 2.0 + 0.5 - ((px - cx).hypot(py - cy) - r).abs()).clamp(0.0, 1.0));
+        self.shape(((cx - o) as i32 - 1, (cy - o) as i32 - 1, (cx + o) as i32 + 2, (cy + o) as i32 + 2), c, a, &|px, py| (t / 2.0 + 0.5 - ((px - cx).hypot(py - cy) - r).abs()).clamp(0.0, 1.0));
     }
 
     pub fn chevron(&mut self, cx: i32, cy: i32, dir: i32, c: [f32; 3], a: f32) {
         let (cx, cy, d) = (cx as f32, cy as f32, dir as f32);
         let tip = (cx + 2.0 * d, cy);
         let (top, bot) = ((cx - 2.5 * d, cy - 5.0), (cx - 2.5 * d, cy + 5.0));
-        self.shape(cx as i32 - 7, cy as i32 - 8, cx as i32 + 8, cy as i32 + 9, c, a, &|px, py| {
+        self.shape((cx as i32 - 7, cy as i32 - 8, cx as i32 + 8, cy as i32 + 9), c, a, &|px, py| {
             let dist = seg(px, py, top, tip).min(seg(px, py, tip, bot));
             (1.2 - dist).clamp(0.0, 1.0)
         });

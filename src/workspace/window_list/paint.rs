@@ -1,12 +1,13 @@
 use super::*;
+use crate::render::soft::Pen;
 
 pub(super) fn plus(p: &mut Paint, b: Rect, hot: bool) {
     if hot {
-        p.rrect(b.0, b.1, b.2, b.3, 8.0, WHITE, 0.07);
+        p.rrect(b, 8.0, WHITE, 0.07);
     }
     let c = palette::unit(if hot { palette::FG } else { palette::DIM });
     let (cx, cy) = (b.0 as f32 + b.2 as f32 / 2.0, b.1 as f32 + b.3 as f32 / 2.0);
-    p.shape(b.0, b.1, b.0 + b.2, b.1 + b.3, c, 1.0, &|px, py| {
+    p.shape((b.0, b.1, b.0 + b.2, b.1 + b.3), c, 1.0, &|px, py| {
         let d = seg(px, py, (cx - 4.5, cy), (cx + 4.5, cy)).min(seg(px, py, (cx, cy - 4.5), (cx, cy + 4.5)));
         (1.2 - d).clamp(0.0, 1.0)
     });
@@ -14,10 +15,10 @@ pub(super) fn plus(p: &mut Paint, b: Rect, hot: bool) {
 
 pub(super) fn group_button(p: &mut Paint, b: Rect, hot: bool) {
     if hot {
-        p.rrect(b.0, b.1, b.2, b.3, 8.0, WHITE, 0.07);
+        p.rrect(b, 8.0, WHITE, 0.07);
     }
     let c = palette::unit(if hot { palette::FG } else { palette::DIM });
-    icons::paint(p, Icon::Group, b.0 as f32 + b.2 as f32 / 2.0, b.1 as f32 + b.3 as f32 / 2.0, 14.0, 1.5, c, 1.0);
+    icons::paint(p, Icon::Group, (b.0 as f32 + b.2 as f32 / 2.0, b.1 as f32 + b.3 as f32 / 2.0), 14.0, 1.5, c, 1.0);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -43,7 +44,7 @@ pub(super) fn spinner(p: &mut Paint, cx: f32, cy: f32, d: f32, c: [f32; 3], trac
     let r = d / 2.0 - thick / 2.0;
     let mid = -FRAC_PI_2 + phase * TAU;
     let o = d / 2.0 + 1.0;
-    p.shape((cx - o) as i32, (cy - o) as i32, (cx + o) as i32 + 1, (cy + o) as i32 + 1, c, 1.0, &|px, py| {
+    p.shape(((cx - o) as i32, (cy - o) as i32, (cx + o) as i32 + 1, (cy + o) as i32 + 1), c, 1.0, &|px, py| {
         let (dx, dy) = (px - cx, py - cy);
         let ring = (thick / 2.0 + 0.5 - (dx.hypot(dy) - r).abs()).clamp(0.0, 1.0);
         if ring <= 0.0 {
@@ -59,7 +60,7 @@ pub(super) fn status_icon(p: &mut Paint, cx: f32, cy: f32, st: Status, idle: [f3
     match st {
         Status::Idle => {
             let (x, y) = (cx as i32, cy as i32);
-            p.shape(x - 8, y - 8, x + 9, y + 9, idle, 1.0, &|px, py| {
+            p.shape((x - 8, y - 8, x + 9, y + 9), idle, 1.0, &|px, py| {
                 let d = seg(px, py, (cx - 4.5, cy - 3.5), (cx - 1.0, cy)).min(seg(px, py, (cx - 1.0, cy), (cx - 4.5, cy + 3.5))).min(seg(px, py, (cx + 1.0, cy + 3.5), (cx + 5.0, cy + 3.5)));
                 (1.1 - d).clamp(0.0, 1.0)
             });
@@ -96,9 +97,9 @@ pub(super) fn row_shapes(p: &mut Paint, b: Rect, it: &Item, k: Ink) {
     if bg > 0.0 {
         if let Grouping::Bar(_) = group {
             let (fx, fy, fw, fh) = ((x - 8) as f32, y as f32, (rw + 8) as f32, rh as f32);
-            p.shape(x, y, x + rw, y + rh, bg_c, bg, &|px, py| (0.5 - crate::render::chrome::rounded_rect(px - fx, py - fy, fw, fh, 8.0)).clamp(0.0, 1.0));
+            p.shape((x, y, x + rw, y + rh), bg_c, bg, &|px, py| (0.5 - crate::render::chrome::rounded_rect(px - fx, py - fy, fw, fh, 8.0)).clamp(0.0, 1.0));
         } else {
-            p.rrect(x, y, rw, rh, 8.0, bg_c, bg);
+            p.rrect((x, y, rw, rh), 8.0, bg_c, bg);
         }
     }
     if let Grouping::Bar(g) = group {
@@ -113,7 +114,7 @@ pub(super) fn row_shapes(p: &mut Paint, b: Rect, it: &Item, k: Ink) {
     let bw = badge_w(it.badge, bcw);
     if bw > 0 {
         let bb = badge_box(b, bw);
-        p.rrect(bb.0, bb.1, bb.2, bb.3, 5.0, WHITE, 0.07);
+        p.rrect(bb, 5.0, WHITE, 0.07);
     }
     if it.unread && !it.selected {
         let tail = (if bw > 0 { badge_box(b, bw).0 } else { close_box(b).0 } - 7) as f32 - 3.0;
@@ -127,11 +128,11 @@ pub(super) fn row_shapes(p: &mut Paint, b: Rect, it: &Item, k: Ink) {
 
 pub(super) fn cross(p: &mut Paint, c: Rect, hot: bool) {
     if hot {
-        p.rrect(c.0, c.1, c.2, c.3, 5.0, WHITE, 0.12);
+        p.rrect(c, 5.0, WHITE, 0.12);
     }
     let (cx, cy) = (c.0 as f32 + c.2 as f32 / 2.0, c.1 as f32 + c.3 as f32 / 2.0);
     let col = palette::unit(if hot { palette::FG } else { palette::DIM });
-    p.shape(c.0, c.1, c.0 + c.2, c.1 + c.3, col, 1.0, &|px, py| {
+    p.shape((c.0, c.1, c.0 + c.2, c.1 + c.3), col, 1.0, &|px, py| {
         let d = seg(px, py, (cx - 3.0, cy - 3.0), (cx + 3.0, cy + 3.0)).min(seg(px, py, (cx + 3.0, cy - 3.0), (cx - 3.0, cy + 3.0)));
         (1.0 - d).clamp(0.0, 1.0)
     });
@@ -141,7 +142,7 @@ pub(super) fn pane_shapes(p: &mut Paint, b: Rect, it: &PaneItem, over: bool, cro
     let (x, y, rw, rh) = b;
     let bg = if it.active { 0.07 } else if over { 0.045 } else { 0.0 };
     if bg > 0.0 {
-        p.rrect(x, y, rw, rh, 7.0, WHITE, bg);
+        p.rrect((x, y, rw, rh), 7.0, WHITE, bg);
     }
     if let Some(g) = group {
         for yy in y..y + rh {
@@ -154,11 +155,11 @@ pub(super) fn pane_shapes(p: &mut Paint, b: Rect, it: &PaneItem, over: bool, cro
     if over {
         let c = pane_close_box(b);
         if cross_hot {
-            p.rrect(c.0, c.1, c.2, c.3, 5.0, WHITE, 0.12);
+            p.rrect(c, 5.0, WHITE, 0.12);
         }
         let (cx, cy) = (c.0 as f32 + c.2 as f32 / 2.0, c.1 as f32 + c.3 as f32 / 2.0);
         let col = palette::unit(if cross_hot { palette::FG } else { palette::DIM });
-        p.shape(c.0, c.1, c.0 + c.2, c.1 + c.3, col, 1.0, &|px, py| {
+        p.shape((c.0, c.1, c.0 + c.2, c.1 + c.3), col, 1.0, &|px, py| {
             let d = seg(px, py, (cx - 3.0, cy - 3.0), (cx + 3.0, cy + 3.0)).min(seg(px, py, (cx + 3.0, cy - 3.0), (cx - 3.0, cy + 3.0)));
             (1.0 - d).clamp(0.0, 1.0)
         });
@@ -179,12 +180,12 @@ pub(super) fn head_shapes(p: &mut Paint, b: Rect, g: &GroupItem, over: bool, pha
     let c = group_color(g.color);
     p.fade = fade;
     if over {
-        p.rrect(x, y, w, h, 7.0, c, 0.14);
+        p.rrect((x, y, w, h), 7.0, c, 0.14);
     }
     group_dot(p, (x + 6) as f32 + 3.5, y as f32 + h as f32 / 2.0, g, phase);
     let (cx, cy) = ((x + w - 8) as f32 - 4.0, y as f32 + h as f32 / 2.0);
     let col = palette::unit(palette::FAINT);
-    p.shape(x + w - 18, y + 3, x + w - 2, y + h - 3, col, 1.0, &|px, py| {
+    p.shape((x + w - 18, y + 3, x + w - 2, y + h - 3), col, 1.0, &|px, py| {
         let d = if g.collapsed {
             seg(px, py, (cx - 1.5, cy - 3.5), (cx + 2.0, cy)).min(seg(px, py, (cx + 2.0, cy), (cx - 1.5, cy + 3.5)))
         } else {
@@ -199,7 +200,7 @@ pub(super) fn chip_shapes(p: &mut Paint, b: Rect, g: &GroupItem, over: bool, pha
     let (x, y, w, h) = b;
     p.fade = fade;
     if over {
-        p.rrect(x, y, w, h, 8.0, group_color(g.color), 0.14);
+        p.rrect((x, y, w, h), 8.0, group_color(g.color), 0.14);
     }
     group_dot(p, (x + CHIP_PAD) as f32 + CHIP_DOT as f32 / 2.0, y as f32 + h as f32 / 2.0, g, phase);
     p.fade = 1.0;
@@ -211,13 +212,13 @@ pub(super) fn row_text(soft: &Soft, fb: &mut [u32], b: Rect, it: &Item, over: bo
     let dot = if it.unread && !it.selected { 6 + 7 } else { 0 };
     let room = (rw - 9 - 13 - 7 - 5 - if over { CLOSE + 6 } else { 18 } - if bw > 0 { bw + 7 } else { 0 } - dot).max(0);
     let c = if it.selected || over { palette::FG } else { palette::DIM };
-    soft.ui_cut_text(fb, x + 9 + 13 + 7, y + rh / 2, it.title, room, TITLE_PX, c, fade, 400, scratch);
+    soft.ui_cut_text(fb, (x + 9 + 13 + 7, y + rh / 2), it.title, room, Pen { px: TITLE_PX, c, a: fade, weight: 400 }, scratch);
     if bw > 0 {
         let bb = badge_box(b, bw);
         let mut buf = [0u8; 20];
         let n = dec(it.badge, &mut buf);
         let nx = bb.0 + (bb.2 - soft.ui_width(n, BADGE_PX)) / 2;
-        soft.ui_text(fb, nx, bb.1 + bb.3 / 2, n, BADGE_PX, palette::DIM, fade, 400, scratch);
+        soft.ui_text(fb, (nx, bb.1 + bb.3 / 2), n, Pen { px: BADGE_PX, c: palette::DIM, a: fade, weight: 400 }, scratch);
     }
 }
 
@@ -225,7 +226,7 @@ pub(super) fn pane_text(soft: &Soft, fb: &mut [u32], b: Rect, it: &PaneItem, ove
     let (x, y, rw, rh) = b;
     let room = (rw - 8 - 13 - 7 - PANE_RIGHT - CLOSE - 7).max(0);
     let c = if it.active || over { palette::FG } else { palette::DIM };
-    soft.ui_cut_text(fb, x + 8 + 13 + 7, y + rh / 2, it.title, room, PANE_PX, c, 1.0, 400, scratch);
+    soft.ui_cut_text(fb, (x + 8 + 13 + 7, y + rh / 2), it.title, room, Pen { px: PANE_PX, c, a: 1.0, weight: 400 }, scratch);
 }
 
 pub(super) fn head_text(soft: &Soft, fb: &mut [u32], b: Rect, g: &GroupItem, over: bool, fade: f32, scratch: &mut Vec<u8>) {
@@ -236,8 +237,8 @@ pub(super) fn head_text(soft: &Soft, fb: &mut [u32], b: Rect, g: &GroupItem, ove
     let room = (w - 6 - 7 - 6 - 8 - count_w - 22).max(0);
     let cy = y + h / 2;
     let fg = if over { palette::FG } else { palette::DIM };
-    soft.ui_cut_text(fb, x + 6 + 7 + 6, cy, &g.name, room, GROUP_PX, fg, fade, crate::render::font::MEDIUM, scratch);
-    soft.ui_text(fb, x + w - 22 - count_w, cy, count, COUNT_PX, palette::FAINT, fade, 400, scratch);
+    soft.ui_cut_text(fb, (x + 6 + 7 + 6, cy), &g.name, room, Pen { px: GROUP_PX, c: fg, a: fade, weight: crate::render::font::MEDIUM }, scratch);
+    soft.ui_text(fb, (x + w - 22 - count_w, cy), count, Pen { px: COUNT_PX, c: palette::FAINT, a: fade, weight: 400 }, scratch);
 }
 
 pub(super) fn chip_text(soft: &Soft, fb: &mut [u32], b: Rect, g: &GroupItem, over: bool, fade: f32, scratch: &mut Vec<u8>) {
@@ -248,8 +249,8 @@ pub(super) fn chip_text(soft: &Soft, fb: &mut [u32], b: Rect, g: &GroupItem, ove
     let cy = y + h / 2;
     let nx = x + CHIP_PAD + CHIP_DOT + CHIP_GAP;
     let fg = if over { palette::FG } else { palette::DIM };
-    let name_w = soft.ui_cut_text(fb, nx, cy, &g.name, g.label_w - count_w, TITLE_PX, fg, fade, crate::render::font::MEDIUM, scratch);
-    soft.ui_text(fb, nx + name_w + CHIP_GAP, cy, count, COUNT_PX, palette::FAINT, fade, 400, scratch);
+    let name_w = soft.ui_cut_text(fb, (nx, cy), &g.name, g.label_w - count_w, Pen { px: TITLE_PX, c: fg, a: fade, weight: crate::render::font::MEDIUM }, scratch);
+    soft.ui_text(fb, (nx + name_w + CHIP_GAP, cy), count, Pen { px: COUNT_PX, c: palette::FAINT, a: fade, weight: 400 }, scratch);
 }
 
 pub(super) fn badge_cw(soft: &Soft) -> i32 {
@@ -272,6 +273,14 @@ pub struct Dragging {
 }
 
 #[derive(Clone, Copy)]
+pub struct Scene<'a> {
+    pub entries: &'a [Entry],
+    pub groups: &'a [GroupItem],
+    pub items: &'a Items,
+    pub look: Look,
+}
+
+#[derive(Clone, Copy)]
 pub struct Look {
     pub hover: Option<Part>,
     pub drag: Option<Dragging>,
@@ -288,12 +297,12 @@ pub(super) fn is_grab(e: Entry, drag: Option<Dragging>) -> bool {
 
 pub(super) fn paint_mark(p: &mut Paint, m: Mark, groups: &[GroupItem], r: f32) {
     match m {
-        Mark::Line((x, y, w, h)) => p.shape(x, y, x + w, y + h, palette::unit(palette::ACCENT), 1.0, &|_, _| 1.0),
+        Mark::Line((x, y, w, h)) => p.shape((x, y, x + w, y + h), palette::unit(palette::ACCENT), 1.0, &|_, _| 1.0),
         Mark::Ring((x, y, w, h), g) => {
             let c = groups.get(g).map_or(palette::unit(palette::ACCENT), |g| group_color(g.color));
             let (fx, fy, fw, fh) = (x as f32, y as f32, w as f32, h as f32);
             let t = MARK as f32;
-            p.shape(x - MARK - 1, y - MARK - 1, x + w + MARK + 1, y + h + MARK + 1, c, 1.0, &|px, py| {
+            p.shape((x - MARK - 1, y - MARK - 1, x + w + MARK + 1, y + h + MARK + 1), c, 1.0, &|px, py| {
                 let d = crate::render::chrome::rounded_rect(px - fx, py - fy, fw, fh, r);
                 (d + 0.5).clamp(0.0, 1.0) * (t + 0.5 - d).clamp(0.0, 1.0)
             });
@@ -302,11 +311,10 @@ pub(super) fn paint_mark(p: &mut Paint, m: Mark, groups: &[GroupItem], r: f32) {
 }
 
 pub(super) fn ghost_backing(p: &mut Paint, (x, y, w, h): Rect) {
-    p.rrect(x, y, w, h, 8.0, palette::unit(palette::BG), 0.96);
+    p.rrect((x, y, w, h), 8.0, palette::unit(palette::BG), 0.96);
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn paint_spin(soft: &Soft, fb: &mut [u32], lay: Layout, bottom: i32, entries: &[Entry], groups: &[GroupItem], items: &Items, look: Look) {
+pub fn paint_spin(soft: &Soft, fb: &mut [u32], lay: Layout, bottom: i32, Scene { entries, groups, items, look }: Scene) {
     let (fw, fh) = soft.fb_size();
     let (ox, oy) = soft.origin();
     if fb.len() < fw * fh {
@@ -348,10 +356,10 @@ pub fn paint_spin(soft: &Soft, fb: &mut [u32], lay: Layout, bottom: i32, entries
         soft.clear_rect(fb, ((ox as i32 + x) as usize, (oy as i32 + y) as usize, (ox as i32 + x + 15) as usize, (oy as i32 + y + 15) as usize));
         let mut p = Paint { fb: &mut *fb, w: fw, h: fh, ox: ox as i32, oy: oy as i32, fade: 1.0 };
         if let Some(c) = tint {
-            p.shape(x, y, x + 15, y + 15, c, 0.06, &|_, _| 1.0);
+            p.shape((x, y, x + 15, y + 15), c, 0.06, &|_, _| 1.0);
         }
         if lit.1 > 0.0 {
-            p.shape(x, y, x + 15, y + 15, lit.0, lit.1, &|_, _| 1.0);
+            p.shape((x, y, x + 15, y + 15), lit.0, lit.1, &|_, _| 1.0);
         }
         match *e {
             Entry::Head(g) => group_dot(&mut p, cx, mid, &groups[g], look.phase),
@@ -360,8 +368,7 @@ pub fn paint_spin(soft: &Soft, fb: &mut [u32], lay: Layout, bottom: i32, entries
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn paint_drag(soft: &Soft, fb: &mut [u32], lay: Layout, entries: &[Entry], groups: &[GroupItem], items: &Items, look: Look, scratch: &mut Vec<u8>) {
+pub(super) fn paint_drag(soft: &Soft, fb: &mut [u32], lay: Layout, Scene { entries, groups, items, look }: Scene, scratch: &mut Vec<u8>) {
     let Some(d) = look.drag else { return };
     let (fw, fh) = soft.fb_size();
     let (ox, oy) = soft.origin();
@@ -396,8 +403,7 @@ pub(super) fn paint_drag(soft: &Soft, fb: &mut [u32], lay: Layout, entries: &[En
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn paint(soft: &Soft, fb: &mut [u32], (x0, y0, w, h): Rect, grid_on_right: bool, title: &str, entries: &[Entry], groups: &[GroupItem], items: &Items, look: Look, scratch: &mut Vec<u8>) {
+pub fn paint(soft: &Soft, fb: &mut [u32], (x0, y0, w, h): Rect, grid_on_right: bool, title: &str, Scene { entries, groups, items, look }: Scene, scratch: &mut Vec<u8>) {
     let (fw, fh) = soft.fb_size();
     let (ox, oy) = soft.origin();
     if fb.len() < fw * fh {
@@ -437,7 +443,7 @@ pub fn paint(soft: &Soft, fb: &mut [u32], (x0, y0, w, h): Rect, grid_on_right: b
         }
     }
     let room = lay.new_box().0 - (x0 + 16) - 8;
-    soft.ui_cut_text(fb, x0 + 16, y0 + HEAD_TOP + BTN / 2, title, room, HEAD_PX, palette::FAINT, 1.0, 400, scratch);
+    soft.ui_cut_text(fb, (x0 + 16, y0 + HEAD_TOP + BTN / 2), title, room, Pen { px: HEAD_PX, c: palette::FAINT, a: 1.0, weight: 400 }, scratch);
     for (k, e) in entries.iter().enumerate() {
         let b = lay.rect(k);
         if b.1 + b.3 > bottom {
@@ -449,15 +455,14 @@ pub fn paint(soft: &Soft, fb: &mut [u32], (x0, y0, w, h): Rect, grid_on_right: b
             Entry::Pane { win, idx, .. } => pane_text(soft, fb, b, &items.pane(win, idx), over_pane(hover, win, idx), scratch),
         }
     }
-    paint_drag(soft, fb, lay, entries, groups, items, look, scratch);
+    paint_drag(soft, fb, lay, Scene { entries, groups, items, look }, scratch);
 }
 
 pub(super) fn group_of(entries: &[Entry], k: usize, groups: &[GroupItem]) -> u8 {
     entries[..k].iter().rev().find_map(|e| if let Entry::Head(g) = e { Some(groups[*g].color) } else { None }).unwrap_or(0)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn paint_top(soft: &Soft, fb: &mut [u32], (x0, x1): (i32, i32), first: usize, entries: &[Entry], groups: &[GroupItem], items: &Items, look: Look, scratch: &mut Vec<u8>) {
+pub fn paint_top(soft: &Soft, fb: &mut [u32], (x0, x1): (i32, i32), first: usize, Scene { entries, groups, items, look }: Scene, scratch: &mut Vec<u8>) {
     let (fw, fh) = soft.fb_size();
     let (ox, oy) = soft.origin();
     if fb.len() < fw * fh {
@@ -472,7 +477,7 @@ pub fn paint_top(soft: &Soft, fb: &mut [u32], (x0, x1): (i32, i32), first: usize
         let mut p = Paint { fb: &mut *fb, w: fw, h: fh, ox: ox as i32, oy: oy as i32, fade: 1.0 };
         lay.containers(&mut |g, r| {
             if lay.shown(r) {
-                p.rrect(r.0, r.1, r.2, r.3, 11.0, group_color(groups[g].color), 0.06);
+                p.rrect(r, 11.0, group_color(groups[g].color), 0.06);
             }
         });
         for (k, e) in entries.iter().enumerate() {
@@ -502,7 +507,7 @@ pub fn paint_top(soft: &Soft, fb: &mut [u32], (x0, x1): (i32, i32), first: usize
             Entry::Pane { .. } => {}
         }
     }
-    paint_drag(soft, fb, lay, entries, groups, items, look, scratch);
+    paint_drag(soft, fb, lay, Scene { entries, groups, items, look }, scratch);
 }
 
 pub struct Edit<'a> {
@@ -546,16 +551,16 @@ pub fn paint_rename(soft: &Soft, fb: &mut [u32], lay: Layout, win: usize, ed: &E
     let x_of = |k: usize| b.0 + EDIT_PAD + width(first, k.max(first));
     {
         let mut p = Paint { fb: &mut *fb, w: fw, h: fh, ox: ox as i32, oy: oy as i32, fade: 1.0 };
-        p.rrect(b.0, b.1, b.2, b.3, 6.0, [0.0; 3], 0.45);
-        p.outline(b.0, b.1, b.2, b.3, 6.0, WHITE, 0.25);
+        p.rrect(b, 6.0, [0.0; 3], 0.45);
+        p.outline(b, 6.0, WHITE, 0.25);
         if let Some((a, z)) = ed.sel {
             let (xa, xz) = (x_of(a), x_of(z).min(b.0 + b.2 - 2));
             if xz > xa {
-                p.rrect(xa, cy - ch / 2, xz - xa, ch, 2.0, palette::unit(palette::ACCENT), 0.30);
+                p.rrect((xa, cy - ch / 2, xz - xa, ch), 2.0, palette::unit(palette::ACCENT), 0.30);
             }
         }
         let x = x_of(ed.caret);
-        p.shape(x, cy - ch / 2, x + 1, cy - ch / 2 + ch, palette::unit(palette::FG), 1.0, &|_, _| 1.0);
+        p.shape((x, cy - ch / 2, x + 1, cy - ch / 2 + ch), palette::unit(palette::FG), 1.0, &|_, _| 1.0);
         if !over_row(hover, win)
             && let Some(k) = lay.entries().iter().position(|e| matches!(e, Entry::Row { win: w, .. } if *w == win))
         {
@@ -563,5 +568,5 @@ pub fn paint_rename(soft: &Soft, fb: &mut [u32], lay: Layout, win: usize, ed: &E
         }
     }
     let shown = &ed.text[at(first)..];
-    soft.ui_cut_text(fb, b.0 + EDIT_PAD, cy, shown, room, TITLE_PX, palette::FG, 1.0, 400, scratch);
+    soft.ui_cut_text(fb, (b.0 + EDIT_PAD, cy), shown, room, Pen { px: TITLE_PX, c: palette::FG, a: 1.0, weight: 400 }, scratch);
 }

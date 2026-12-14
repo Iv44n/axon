@@ -369,28 +369,28 @@ fn growing_takes_from_the_others_in_proportion_and_never_below_the_minimum() {
     let mut t = EVEN;
     let min = 60;
     let before = sized(Kind::Cols, 3, &t);
-    assert!(grow(&mut t, Kind::Cols, 3, 1, AREA, Axis::Cols, 1, min));
+    assert!(grow(&mut t, Kind::Cols, 3, 1, AREA, (Axis::Cols, 1), min));
     let after = sized(Kind::Cols, 3, &t);
     let step = (before.iter().map(|r| r.w).sum::<i32>() / STEP_DIV).max(1);
     assert!((after[1].w - (before[1].w + step)).abs() <= 1, "a step wider (and the pixel the others' shares rounded away)");
     assert!((after[0].w - after[2].w).abs() <= 1, "the two others gave the same");
     sound(Kind::Cols, 3, &t);
     for _ in 0..40 {
-        grow(&mut t, Kind::Cols, 3, 1, AREA, Axis::Cols, 1, min);
+        grow(&mut t, Kind::Cols, 3, 1, AREA, (Axis::Cols, 1), min);
     }
     let rs = sized(Kind::Cols, 3, &t);
     assert_eq!((rs[0].w, rs[2].w), (min, min));
-    assert!(!grow(&mut t, Kind::Cols, 3, 1, AREA, Axis::Cols, 1, min));
+    assert!(!grow(&mut t, Kind::Cols, 3, 1, AREA, (Axis::Cols, 1), min));
     sound(Kind::Cols, 3, &t);
     for _ in 0..40 {
-        grow(&mut t, Kind::Cols, 3, 1, AREA, Axis::Cols, -1, min);
+        grow(&mut t, Kind::Cols, 3, 1, AREA, (Axis::Cols, -1), min);
     }
     assert_eq!(sized(Kind::Cols, 3, &t)[1].w, min);
     sound(Kind::Cols, 3, &t);
-    assert!(!grow(&mut t, Kind::Cols, 3, 1, AREA, Axis::Rows, 1, min));
+    assert!(!grow(&mut t, Kind::Cols, 3, 1, AREA, (Axis::Rows, 1), min));
     let mut g = EVEN;
-    assert!(!grow(&mut g, Kind::Grid, 3, 2, AREA, Axis::Cols, 1, min), "the last of three spans both columns");
-    assert!(grow(&mut g, Kind::Grid, 3, 2, AREA, Axis::Rows, 1, min));
+    assert!(!grow(&mut g, Kind::Grid, 3, 2, AREA, (Axis::Cols, 1), min), "the last of three spans both columns");
+    assert!(grow(&mut g, Kind::Grid, 3, 2, AREA, (Axis::Rows, 1), min));
     sound(Kind::Grid, 3, &g);
 }
 
@@ -431,7 +431,7 @@ fn many_drags_and_steps_keep_every_layout_sound() {
                     let (o, len) = if a == Axis::Cols { (AREA.x, AREA.w) } else { (AREA.y, AREA.h) };
                     drag(&mut t, kind, n, AREA, e, o + next(len), 24);
                 } else {
-                    grow(&mut t, kind, n, next(n as i32) as usize, AREA, a, if next(2) == 0 { 1 } else { -1 }, 24);
+                    grow(&mut t, kind, n, next(n as i32) as usize, AREA, (a, if next(2) == 0 { 1 } else { -1 }), 24);
                 }
                 sound(kind, n, &t);
             }

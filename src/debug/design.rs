@@ -454,7 +454,7 @@ fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
             soft.set_dim(if i == ps.focus { 255 } else { UNFOCUSED });
             let hover = s.hover.filter(|_| i == ps.focus).and_then(|l| crate::term::view::fold(&term, true).row(l as i32));
             let (mut c, mut view, history) = (bar::Chips::default(), View::new(), demo_history(&ctx));
-            c.frame(s.bar.is_some(), true, &history, &mut term, &mut view, &mut soft, &mut fb, (w, h), s.ui.focused && i == ps.focus, hover);
+            c.frame(bar::Frame { on: s.bar.is_some(), changed: true, focused: s.ui.focused && i == ps.focus, hover }, &history, &mut term, &mut view, &mut Target { soft: &mut soft, fb: &mut fb, w, h });
             c.paint(&history, &chips, &view, &mut soft, &mut fb, (w, h));
         }
         soft.set_dim(255);
@@ -474,7 +474,7 @@ fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
         soft.set_status("zsh", "main", cols, rows);
         let hover = s.hover.and_then(|l| crate::term::view::fold(&term, true).row(l as i32));
         let (mut c, mut view, history) = (bar::Chips::default(), View::new(), demo_history(&ctx));
-        c.frame(s.bar.is_some(), true, &history, &mut term, &mut view, &mut soft, &mut fb, (w, h), s.ui.focused, hover);
+        c.frame(bar::Frame { on: s.bar.is_some(), changed: true, focused: s.ui.focused, hover }, &history, &mut term, &mut view, &mut Target { soft: &mut soft, fb: &mut fb, w, h });
         c.paint(&history, &chips, &view, &mut soft, &mut fb, (w, h));
     }
     if let Some((pos, hover)) = s.side {
@@ -543,20 +543,20 @@ fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
         let look = window_list::Look { hover, drag, phase: s.list.phase };
         if top {
             soft.clear_rect(&mut fb, (ox + x0 as usize, oy, ox + x1 as usize, oy + chrome::TITLE_H));
-            crate::workspace::window_list::paint_top(&soft, &mut fb, (x0, x1), s.list.first, &entries, &groups, &items, look, &mut Vec::new());
+            crate::workspace::window_list::paint_top(&soft, &mut fb, (x0, x1), s.list.first, window_list::Scene { entries: &entries, groups: &groups, items: &items, look }, &mut Vec::new());
             if let Some((wi, text, caret, sel)) = edit {
                 crate::workspace::window_list::paint_rename(&soft, &mut fb, layout, wi, &crate::workspace::window_list::Edit { text, caret, sel }, hover, &mut Vec::new());
             }
         } else if let Some((rect, b)) = panel {
             soft.clear_rect(&mut fb, rect);
-            crate::workspace::window_list::paint(&soft, &mut fb, b, pos == TabsPos::Left, i18n::tr(i18n::Str::Windows), &entries, &groups, &items, look, &mut Vec::new());
+            crate::workspace::window_list::paint(&soft, &mut fb, b, pos == TabsPos::Left, i18n::tr(i18n::Str::Windows), window_list::Scene { entries: &entries, groups: &groups, items: &items, look }, &mut Vec::new());
             if let Some((wi, text, caret, sel)) = edit {
                 crate::workspace::window_list::paint_rename(&soft, &mut fb, layout, wi, &crate::workspace::window_list::Edit { text, caret, sel }, hover, &mut Vec::new());
             }
         }
         if let Some(phase) = s.list.respin {
             let bottom = panel.map_or(0, |(_, b)| b.1 + b.3);
-            window_list::paint_spin(&soft, &mut fb, layout, bottom, &entries, &groups, &items, window_list::Look { phase, ..look });
+            window_list::paint_spin(&soft, &mut fb, layout, bottom, window_list::Scene { entries: &entries, groups: &groups, items: &items, look: window_list::Look { phase, ..look } });
         }
     }
     if let (Some(pf), Some(rect), Some(b)) = (&s.prefs, soft.prefs_rect(), soft.prefs_box((W, H))) {

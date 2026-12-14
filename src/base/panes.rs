@@ -244,8 +244,7 @@ pub fn drag(t: &mut Tracks, kind: Kind, n: usize, area: Rect, e: Edge, to: i32, 
 
 pub const STEP_DIV: i32 = 20;
 
-#[allow(clippy::too_many_arguments)]
-pub fn grow(t: &mut Tracks, kind: Kind, n: usize, i: usize, area: Rect, a: Axis, dir: i32, min: i32) -> bool {
+pub fn grow(t: &mut Tracks, kind: Kind, n: usize, i: usize, area: Rect, (a, dir): (Axis, i32), min: i32) -> bool {
     if n <= 1 || kind == Kind::Single {
         return false;
     }

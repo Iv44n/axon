@@ -273,7 +273,7 @@ impl Overlay for Menu {
             let (top, rh) = self.row(rect, i);
             match it.kind {
                 Kind::Sep => {
-                    p.shape(x + 1 + PAD + 4, top + 5, x + w - 1 - PAD - 4, top + 6, WHITE, 0.07, &|_, _| 1.0);
+                    p.shape((x + 1 + PAD + 4, top + 5, x + w - 1 - PAD - 4, top + 6), WHITE, 0.07, &|_, _| 1.0);
                 }
                 Kind::Head => t.draw(p, x + 1 + PAD + ROW_PAD, top + 6 + 7, self.text(it.label), Ink::new(PX_HEAD, faint())),
                 Kind::Item => paint_item(p, t, self, i, (x + 1 + PAD, top, w - 2 - 2 * PAD, rh)),
@@ -287,11 +287,11 @@ fn paint_item(p: &mut Paint, t: &Text, m: &Menu, i: usize, (x, y, w, h): Rect) {
     let a = if it.flags & DISABLED != 0 { 0.4 } else { 1.0 };
     let cy = y + h / 2;
     if m.sel == Some(i) {
-        p.rrect(x, y, w, h, 7.0, WHITE, 0.08);
+        p.rrect((x, y, w, h), 7.0, WHITE, 0.08);
     }
     let mut tx = x + ROW_PAD;
     if it.flags & CHECKED != 0 {
-        icons::paint(p, Icon::Check, (tx + MARK_W / 2) as f32, cy as f32, 13.0, 2.0, accent(), a);
+        icons::paint(p, Icon::Check, ((tx + MARK_W / 2) as f32, cy as f32), 13.0, 2.0, accent(), a);
     }
     tx += MARK_W + GAP;
     if it.dot != NO_DOT {

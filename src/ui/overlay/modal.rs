@@ -71,7 +71,7 @@ pub fn scrim(p: &mut Paint, g: Geo) {
     let top = TITLE_H as i32;
     let edge = (g.h - r.ceil() as i32).max(top);
     fill(p, 0, top, g.w, edge - top, SCRIM, SCRIM_A);
-    p.shape(0, edge, g.w, g.h, SCRIM, SCRIM_A, &|x, y| if y < wh - r { 1.0 } else { (0.5 - chrome::rounded_rect(x, y, ww, wh, r)).clamp(0.0, 1.0) });
+    p.shape((0, edge, g.w, g.h), SCRIM, SCRIM_A, &|x, y| if y < wh - r { 1.0 } else { (0.5 - chrome::rounded_rect(x, y, ww, wh, r)).clamp(0.0, 1.0) });
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -101,32 +101,32 @@ pub fn card(p: &mut Paint, (x, y, w, h): Rect, radius: f32, fill_c: [f32; 3], ou
     };
     let (sx0, sy0, sx1, sy1) = (x - reach, y - reach + 8, x + w + reach, y + h + reach + sh.dy as i32 + 8);
     if w < 2 * r + 2 || h < 2 * r + 2 {
-        p.shape(sx0, sy0, sx1, sy1, BLACK, sh.a, &shadow);
-        p.shape(x, y, x + w, y + h, fill_c, 1.0, &body);
-        p.shape(x, y, x + w, y + h, WHITE, outline, &line);
+        p.shape((sx0, sy0, sx1, sy1), BLACK, sh.a, &shadow);
+        p.shape((x, y, x + w, y + h), fill_c, 1.0, &body);
+        p.shape((x, y, x + w, y + h), WHITE, outline, &line);
     } else {
-        p.shape(sx0, sy0, sx1, y + r, BLACK, sh.a, &shadow);
-        p.shape(sx0, y + r, x + r, y + h - r, BLACK, sh.a, &shadow);
-        p.shape(x + w - r, y + r, sx1, y + h - r, BLACK, sh.a, &shadow);
-        p.shape(sx0, y + h - r, sx1, sy1, BLACK, sh.a, &shadow);
+        p.shape((sx0, sy0, sx1, y + r), BLACK, sh.a, &shadow);
+        p.shape((sx0, y + r, x + r, y + h - r), BLACK, sh.a, &shadow);
+        p.shape((x + w - r, y + r, sx1, y + h - r), BLACK, sh.a, &shadow);
+        p.shape((sx0, y + h - r, sx1, sy1), BLACK, sh.a, &shadow);
         fill(p, x + r, y, w - 2 * r, h, fill_c, 1.0);
         fill(p, x, y + r, r, h - 2 * r, fill_c, 1.0);
         fill(p, x + w - r, y + r, r, h - 2 * r, fill_c, 1.0);
         for (cx, cy) in [(x, y), (x + w - r, y), (x, y + h - r), (x + w - r, y + h - r)] {
-            p.shape(cx, cy, cx + r, cy + r, fill_c, 1.0, &body);
+            p.shape((cx, cy, cx + r, cy + r), fill_c, 1.0, &body);
         }
-        p.shape(x, y, x + w, y + r, WHITE, outline, &line);
-        p.shape(x, y + h - r, x + w, y + h, WHITE, outline, &line);
-        p.shape(x, y + r, x + 2, y + h - r, WHITE, outline, &line);
-        p.shape(x + w - 2, y + r, x + w, y + h - r, WHITE, outline, &line);
+        p.shape((x, y, x + w, y + r), WHITE, outline, &line);
+        p.shape((x, y + h - r, x + w, y + h), WHITE, outline, &line);
+        p.shape((x, y + r, x + 2, y + h - r), WHITE, outline, &line);
+        p.shape((x + w - 2, y + r, x + w, y + h - r), WHITE, outline, &line);
     }
-    p.shape(x, y, x + w, y + 2, WHITE, 0.05, &|px, py| if py - fy >= 1.0 { body(px, py + 1.0) } else { 0.0 });
+    p.shape((x, y, x + w, y + 2), WHITE, 0.05, &|px, py| if py - fy >= 1.0 { body(px, py + 1.0) } else { 0.0 });
 }
 
 pub fn ring(p: &mut Paint, (x, y, w, h): Rect, radius: f32, width: f32, c: [f32; 3], a: f32) {
     let (fx, fy, fw, fh) = (x as f32, y as f32, w as f32, h as f32);
     let m = width.ceil() as i32 + 1;
-    p.shape(x - m, y - m, x + w + m, y + h + m, c, a, &|px, py| {
+    p.shape((x - m, y - m, x + w + m, y + h + m), c, a, &|px, py| {
         let d = chrome::rounded_rect(px - fx, py - fy, fw, fh, radius);
         (0.5 - (d - width)).clamp(0.0, 1.0) * (d + 0.5).clamp(0.0, 1.0)
     });

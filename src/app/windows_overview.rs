@@ -103,7 +103,7 @@ impl overlay::Grid for AppGrid<'_> {
         }
         let ch = |v: f32| (v * 255.0 + 0.5) as u8;
         let m = self.soft.small(scale);
-        self.soft.paint_text(p.fb, fx as usize, fy as usize, s.chars(), pack(ch(c[0]), ch(c[1]), ch(c[2]), 255), false, &m, self.scratch);
+        self.soft.paint_text(p.fb, (fx as usize, fy as usize), s.chars(), (pack(ch(c[0]), ch(c[1]), ch(c[2]), 255), false), &m, self.scratch);
     }
 
     fn metrics(&self, scale: f32) -> (i32, i32) {
