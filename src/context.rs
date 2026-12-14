@@ -1,29 +1,11 @@
-//! What the prompt chips say: the time, the user, the directory the shell is in, the git branch
-//! and its changes, the Python and Kubernetes environments. Reading all of it touches the disk,
-//! so `gather` is meant for a short-lived thread, never the UI thread; the pieces that decide what
-//! the text is are pure functions with their own tests. axon itself never runs `git`.
-//!
-//! Where each piece comes from:
-//! - directory: `/proc/<shell>/cwd`, right without any help from the shell;
-//! - branch: `.git/HEAD`, read up the directory tree (worktrees and submodules included);
-//! - changes: the shell's hook runs `git diff HEAD --numstat` at each prompt, in the user's own git
-//!   environment (so `safe.directory` and the like apply), with the repository's own hooks and filters
-//!   off, and reports `files added removed`;
-//! - Python and Kubernetes: files (`.python-version`, `~/.pyenv/version`, the kubeconfig's
-//!   `current-context`), and the shell's own variables (`CONDA_DEFAULT_ENV`, `VIRTUAL_ENV`,
-//!   `PYENV_VERSION`, `KUBECONFIG`), which only the shell knows: `axon shell-init` makes it write them
-//!   to the file named by `$AXON_CONTEXT` at every prompt.
 use std::path::{Path, PathBuf};
 
 use crate::{config::Chip, os, shell};
 
-/// The longest a chip's text gets, in characters; anything beyond is cut with `…`.
 const MAX_CHARS: usize = 40;
-/// The text of every chip, indexed by `Chip as usize`. Empty means there is nothing to show.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Context {
     pub text: [String; Chip::COUNT],
-    /// The shell's directory as the kernel reports it, to tell when it changed.
     pub cwd: String,
 }
 
@@ -33,18 +15,13 @@ impl Context {
     }
 }
 
-/// What a refresh needs to know, owned so it can move to a thread.
 pub struct Probe {
-    /// The shell's process id.
     pub pid: u32,
-    /// Where the shell says it is (`history::Hook::Dir`), when asking its process would not tell.
     pub cwd: Option<PathBuf>,
-    /// The file `axon shell-init` makes the shell write, if the shell was started with one.
     pub report: Option<PathBuf>,
     pub clock24: bool,
 }
 
-/// Reads everything. Slow: a thread, not the UI.
 pub fn gather(p: &Probe) -> Context {
     let home = os::paths::home();
     let cwd = p.cwd.clone().or_else(|| os::proc::cwd(p.pid)).unwrap_or_default();
@@ -67,7 +44,6 @@ pub fn gather(p: &Probe) -> Context {
     if let Some(b) = &branch {
         set(&mut c, Chip::Branch, b.clone());
     }
-    // The shell ran `git diff` itself (see `CHANGES`); it only reports from inside a repository.
     if branch.is_some() {
         c.text[Chip::Changes as usize] = changes_text(parse_changes(&report.changes));
     }
@@ -85,9 +61,6 @@ pub fn gather(p: &Probe) -> Context {
     c
 }
 
-// ------------------------------------------------------------------ pure --
-
-/// `03:48 pm`, or `15:48` on a 24-hour clock.
 pub fn clock_text(hour: u32, min: u32, clock24: bool) -> String {
     if clock24 {
         return format!("{hour:02}:{min:02}");
@@ -99,7 +72,6 @@ pub fn clock_text(hour: u32, min: u32, clock24: bool) -> String {
     format!("{h12:02}:{min:02} {}", if hour < 12 { "am" } else { "pm" })
 }
 
-/// Control characters out, the length capped: a directory or a branch can be named anything.
 pub fn clean(s: &str) -> String {
     let mut out: String = s.trim().chars().map(|c| if c.is_control() { ' ' } else { c }).take(MAX_CHARS + 1).collect();
     if out.chars().count() > MAX_CHARS {
@@ -109,9 +81,6 @@ pub fn clean(s: &str) -> String {
     out
 }
 
-/// `/home/me/code/axon/src` -> `~/code/axon/src`; more than three components keep the last three:
-/// `…/axon/src/bin`. `home` is the home directory, when known. A Windows path (`C:\Users\me\code`) is told by its
-/// backslashes and keeps them, and its drive: `C:\a\b`.
 pub fn tidy_dir(path: &str, home: Option<&str>) -> String {
     let sep = if path.contains('\\') && !path.contains('/') { '\\' } else { '/' };
     let is_sep = |c: char| c == '/' || c == '\\';
@@ -137,7 +106,6 @@ pub fn tidy_dir(path: &str, home: Option<&str>) -> String {
     }
 }
 
-/// The branch of the repository `dir` is in, or a short hash when HEAD is detached.
 pub fn git_branch(dir: &Path) -> Option<String> {
     let mut at = Some(dir);
     while let Some(d) = at {
@@ -146,7 +114,6 @@ pub fn git_branch(dir: &Path) -> Option<String> {
             return head_name(&dot.join("HEAD"));
         }
         if dot.is_file() {
-            // A worktree or a submodule: `gitdir: <path>`.
             let text = std::fs::read_to_string(&dot).ok()?;
             let target = text.trim().strip_prefix("gitdir:")?.trim();
             let gitdir = if Path::new(target).is_absolute() { PathBuf::from(target) } else { d.join(target) };
@@ -169,7 +136,6 @@ fn head_name(head: &Path) -> Option<String> {
     }
 }
 
-/// Files, added lines and removed lines from the hook's `files added removed`; zeros when it is not that.
 pub fn parse_changes(text: &str) -> (usize, usize, usize) {
     let mut n = text.split_whitespace().map(|w| w.parse::<usize>());
     match (n.next(), n.next(), n.next(), n.next()) {
@@ -178,13 +144,10 @@ pub fn parse_changes(text: &str) -> (usize, usize, usize) {
     }
 }
 
-/// `3 • +10 -2`; nothing when nothing changed.
 pub fn changes_text((files, add, del): (usize, usize, usize)) -> String {
     if files == 0 { String::new() } else { format!("{files} • +{add} -{del}") }
 }
 
-/// The Python version pyenv would pick in `dir`: the nearest `.python-version` up the tree, else
-/// `~/.pyenv/version` when pyenv is installed. Only the first word (a file may list several).
 pub fn pyenv_version(dir: &Path, home: Option<&Path>) -> Option<String> {
     let first = |t: String| t.split_whitespace().next().map(str::to_string);
     let mut at = Some(dir).filter(|d| !d.as_os_str().is_empty());
@@ -198,7 +161,6 @@ pub fn pyenv_version(dir: &Path, home: Option<&Path>) -> Option<String> {
     root.is_dir().then(|| std::fs::read_to_string(root.join("version")).ok().and_then(first)).flatten()
 }
 
-/// The `current-context:` of a kubeconfig.
 pub fn kube_context(text: &str) -> Option<String> {
     let line = text.lines().find_map(|l| l.strip_prefix("current-context:"))?;
     let v = line.trim().trim_matches(|c| c == '"' || c == '\'');
@@ -291,7 +253,6 @@ mod tests {
         std::fs::write(d.join("repo/.git/HEAD"), "0123456789abcdef0123456789abcdef01234567\n").unwrap();
         assert_eq!(git_branch(&d.join("repo")).as_deref(), Some("0123456"));
 
-        // A worktree: `.git` is a file pointing at the real directory.
         std::fs::create_dir_all(d.join("wt")).unwrap();
         std::fs::create_dir_all(d.join("real")).unwrap();
         std::fs::write(d.join("real/HEAD"), "ref: refs/heads/wt-branch\n").unwrap();
@@ -309,7 +270,6 @@ mod tests {
         std::fs::create_dir_all(d.join("proj/sub")).unwrap();
         std::fs::write(d.join("proj/.python-version"), "3.11.4\n3.10\n").unwrap();
         assert_eq!(pyenv_version(&d.join("proj/sub"), Some(&d)).as_deref(), Some("3.11.4"));
-        // Nothing in the tree: no pyenv, no chip; with ~/.pyenv/version, that.
         std::fs::create_dir_all(d.join("other")).unwrap();
         assert_eq!(pyenv_version(&d.join("other"), Some(&d)), None);
         std::fs::create_dir_all(d.join(".pyenv")).unwrap();
@@ -325,12 +285,10 @@ mod tests {
         assert_eq!(c.get(Chip::Time).len(), 5);
         assert!(!c.get(Chip::Dir).is_empty());
         assert!(!c.cwd.is_empty());
-        // A process that does not exist has no directory: no directory, branch or changes chips.
         let gone = gather(&Probe { pid: u32::MAX, ..p });
         assert!(gone.get(Chip::Dir).is_empty() && gone.get(Chip::Branch).is_empty());
     }
 
-    /// `cargo test --release -- --ignored print_the_context --nocapture`: what the chips would say here.
     #[test]
     #[ignore = "prints, for a look by hand"]
     fn print_the_context() {
