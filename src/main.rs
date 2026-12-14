@@ -1,6 +1,3 @@
-//! axon — minimalist terminal.
-// A Windows build is a window program: no console flashes up when it is started from a shortcut. The commands that print
-// (`axon --version`, `axon config show`, `axon upgrade`) attach to the console they were typed in (`os::windows::attach_console`).
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod agent;
 mod bar;
@@ -68,12 +65,10 @@ fn main() {
     if let Some(code) = cli::command(&args) {
         std::process::exit(code);
     }
-    // The own window layer: the Wayland client on Linux, the Win32 window on Windows (one `wlapp`).
     #[cfg(windows)]
     if !wlapp::run() {
         std::process::exit(1);
     }
-    // On Linux, `winit` serves X11 until that has an own client, and `AXON_BACKEND=winit` forces it.
     #[cfg(target_os = "linux")]
     {
         let backend = std::env::var("AXON_BACKEND")

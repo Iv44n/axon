@@ -1,4 +1,3 @@
-//! The command line: `axon --help`, `--version`, `config`, `shell-init` and `upgrade`. Anything else opens the window.
 use crate::{
     config::{self, Config},
     shell,
@@ -18,8 +17,6 @@ const USAGE: &str = "usage: axon [command]
 
 Settings: edit the file, then press Ctrl+Shift+R in a running window to apply it.";
 
-/// Handles the command line. `Some(exit code)` when it was a command and the program should stop;
-/// `None` to open the window (any other argument is ignored, as a launcher may pass files or URLs).
 pub fn command(args: &[String]) -> Option<i32> {
     match args.first().map(String::as_str)? {
         "--help" | "-h" | "help" => println!("{USAGE}"),
@@ -73,13 +70,11 @@ fn config_command(sub: Option<&str>) -> i32 {
             }
             if sub == Some("edit") {
                 let editor = ["VISUAL", "EDITOR"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()));
-                // Windows always has Notepad; elsewhere there is nothing to guess.
                 let editor = editor.or_else(|| cfg!(windows).then(|| "notepad".to_string()));
                 let Some(editor) = editor else {
                     eprintln!("axon: set VISUAL or EDITOR to open the file, or edit it yourself");
                     return 1;
                 };
-                // The variable may carry arguments ("code --wait").
                 let mut parts = editor.split_whitespace();
                 let status = std::process::Command::new(parts.next().unwrap_or("vi")).args(parts).arg(&path).status();
                 return match status {

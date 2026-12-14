@@ -1,11 +1,3 @@
-//! `axon upgrade` (ADR 0047): puts the latest release where this axon is installed. It asks GitHub which release is the
-//! latest and, when that is newer than this one, runs the installer the website serves (`install.sh` on Linux,
-//! `install.ps1` on Windows: `scripts/get.sh`, `scripts/get.ps1`) for the prefix this binary sits in. Downloading,
-//! checking and installing are that installer's, so the command is the README's one-liner without the typing; nothing
-//! of it is in the binary but this.
-//!
-//! `AXON_SITE` replaces the website (where the installer comes from) and `AXON_RELEASES`, which the installer reads,
-//! replaces the releases: a mirror, or `file://` folders for a test.
 use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -20,12 +12,8 @@ const USAGE: &str = "usage: axon upgrade [VERSION]
 Installs the latest release (or VERSION, such as v0.3.0) over this axon, where it is installed, with the installer
 of https://iv44n.github.io/axon. Open windows keep the version they started with until axon is started again.";
 
-/// Where PowerShell looks for its modules. `axon upgrade` typed in PowerShell 7 inherits 7's list, and the Windows
-/// PowerShell 5.1 it starts would load 7's modules from it, which 5.1 cannot run (`Get-FileHash`, `Invoke-WebRequest`:
-/// "not recognized"). Without it each PowerShell makes its own from the system's.
 const PS_MODULES: &str = "PSModulePath";
 
-/// The installer's name on the website, and how it is run with the prefix and the release.
 #[cfg(not(windows))]
 const INSTALLER: &str = "install.sh";
 #[cfg(windows)]
@@ -60,8 +48,6 @@ pub fn run(args: &[String]) -> i32 {
         return 1;
     };
 
-    // The release to install: the one asked for, or the latest when it is newer than this one. A mirror
-    // (`AXON_RELEASES`) has no "latest" to ask about, nor has a machine without curl: the installer takes its latest.
     let target = match wanted {
         Some(v) => Some(v),
         None if std::env::var_os("AXON_RELEASES").is_some() => None,
@@ -111,10 +97,6 @@ pub fn run(args: &[String]) -> i32 {
     }
 }
 
-/// A new folder in `base` for the downloaded installer, only ours to read and write (0700 on Unix; on Windows the temp
-/// folder is the user's own). It is made, never taken: one that is there already (another user's, made in advance with
-/// the name guessed) is skipped, so nobody else can put the script there or change it between the download and its run,
-/// which would run their code as us (and with the `sudo` a system prefix asks for).
 fn private_dir(base: &Path) -> std::io::Result<PathBuf> {
     #[cfg(unix)]
     let b = {
@@ -136,16 +118,12 @@ fn private_dir(base: &Path) -> std::io::Result<PathBuf> {
     Err(std::io::ErrorKind::AlreadyExists.into())
 }
 
-/// `v0.3.0`, `0.3.0` -> `(0, 3, 0)`; anything else (`0.4.0-dev` too) is none.
 fn parse(v: &str) -> Option<(u32, u32, u32)> {
     let mut n = v.strip_prefix('v').unwrap_or(v).split('.').map(|p| p.parse::<u32>().ok());
     let t = (n.next()??, n.next()??, n.next()??);
     n.next().is_none().then_some(t)
 }
 
-/// The prefix an installer put `exe` in, recognised by what that installer leaves beside it: `<prefix>/bin/axon` with
-/// `<prefix>/share/doc/axon/config.example` (`scripts/install.sh`), or `<prefix>\axon.exe` with `<prefix>\install.ps1`
-/// (`scripts/install.ps1`, which keeps itself there as the uninstaller).
 fn prefix_of(exe: &Path) -> Option<PathBuf> {
     let dir = exe.parent()?;
     #[cfg(not(windows))]
@@ -159,7 +137,6 @@ fn prefix_of(exe: &Path) -> Option<PathBuf> {
     }
 }
 
-/// `canonicalize` gives `\\?\C:\...` on Windows, which PowerShell's paths do not take.
 #[cfg(windows)]
 fn strip_verbatim(p: &Path) -> PathBuf {
     let s = p.to_string_lossy();
@@ -169,8 +146,6 @@ fn strip_verbatim(p: &Path) -> PathBuf {
     }
 }
 
-/// The tag of the latest release, from where GitHub's "latest" link leads (`.../releases/tag/v0.3.0`): curl follows it
-/// and says where it ended. None without curl or a network.
 fn latest() -> Option<String> {
     let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
     let out = Command::new("curl").args(["-fsSLI", "--max-time", "20", "-o", null, "-w", "%{url_effective}", LATEST]).stderr(Stdio::null()).output().ok()?;
@@ -179,11 +154,9 @@ fn latest() -> Option<String> {
     (out.status.success() && parse(tag).is_some()).then(|| tag.to_string())
 }
 
-/// Downloads `url` (`https://` or `file://`) to `to` with the first downloader there is.
 fn fetch(url: &str, to: &Path) -> bool {
     let to = to.to_string_lossy();
     let tries: &[(&str, &[&str])] = if cfg!(windows) {
-        // curl comes with Windows 10 1803 and later; PowerShell's own download before that.
         &[("curl", &["-fsSL", "--retry", "3", "-o", &to, url]), ("powershell", &["-NoProfile", "-Command", &format!("$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -UseBasicParsing -Uri '{url}' -OutFile '{to}'")])]
     } else {
         &[("curl", &["-fsSL", "--retry", "3", "-o", &to, url]), ("wget", &["-q", "--tries=3", "-O", &to, url])]
@@ -198,7 +171,6 @@ fn fetch(url: &str, to: &Path) -> bool {
     false
 }
 
-/// The installer run for `prefix`, at `version` or the latest.
 fn installer(script: &Path, prefix: &Path, version: Option<&str>) -> Command {
     #[cfg(not(windows))]
     let mut c = {
@@ -209,7 +181,6 @@ fn installer(script: &Path, prefix: &Path, version: Option<&str>) -> Command {
         }
         c
     };
-    // Windows PowerShell is always there; a downloaded script runs only with the policy off for it.
     #[cfg(windows)]
     let mut c = {
         let mut c = Command::new("powershell");
@@ -219,7 +190,6 @@ fn installer(script: &Path, prefix: &Path, version: Option<&str>) -> Command {
         }
         c
     };
-    // The installer reads these too: the prefix and release are said here, not left to what the environment says.
     c.env_remove("AXON_PREFIX").env_remove("AXON_VERSION").env_remove(PS_MODULES);
     c
 }
@@ -236,7 +206,6 @@ mod tests {
         for bad in ["", "v", "0.3", "0.3.0.1", "0.4.0-dev", "latest", "vx.y.z"] {
             assert_eq!(parse(bad), None, "{bad:?}");
         }
-        // A release that cannot be read is never "newer" than this one: `None` sorts first.
         assert!(parse("nonsense") <= parse(VERSION));
     }
 
