@@ -1,5 +1,3 @@
-//! Keyboard -> bytes for the PTY. `encode_key` takes a resolved key (the own window layers: xkb on Wayland, the system's
-//! layout on Windows); `encode` takes a winit event and goes away with winit.
 use alacritty_terminal::term::TermMode;
 use crate::plat::Key as XKey;
 #[cfg(target_os = "linux")]
@@ -18,8 +16,6 @@ fn csi(mods: u8, app_cursor: bool, final_byte: char) -> Vec<u8> {
     }
 }
 
-/// A press of the Left or Right arrow, no modifier, as a program in `mode` expects it (`caret.rs` moves the shell's cursor
-/// with these).
 pub fn arrow(forward: bool, mode: TermMode) -> &'static [u8] {
     match (forward, mode.contains(TermMode::APP_CURSOR)) {
         (true, true) => b"\x1bOC",
@@ -119,9 +115,6 @@ fn text_bytes(ev: &KeyEvent, m: ModifiersState) -> Option<Vec<u8>> {
     Some(out)
 }
 
-// ------------------------------------------------------------ xkb keys --
-
-/// X11 keysyms the terminal cares about (`X11/keysymdef.h`).
 pub mod sym {
     pub const BACKSPACE: u32 = 0xff08;
     pub const TAB: u32 = 0xff09;
@@ -154,7 +147,6 @@ pub mod sym {
     pub const SPACE: u32 = 0x20;
 }
 
-/// The bytes a key press sends, or `None` for keys that type nothing (modifiers, dead keys).
 pub fn encode_key(k: &XKey, mode: TermMode) -> Option<Vec<u8>> {
     use sym::*;
     let m = k.mods;
@@ -187,7 +179,6 @@ pub fn encode_key(k: &XKey, mode: TermMode) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Letters, digits, symbols and whatever else types text; Control turns them into C0 codes.
 fn text_key(k: &XKey) -> Option<Vec<u8>> {
     let m = k.mods;
     if m.ctrl {
@@ -264,7 +255,7 @@ mod tests {
 
     #[test]
     fn keys_without_text_send_nothing() {
-        assert_eq!(encode_key(&key(0xffe1, "", true, false, false), TermMode::empty()), None); // Shift_L
-        assert_eq!(encode_key(&key(0xfe51, "", false, false, false), TermMode::empty()), None); // dead_acute
+        assert_eq!(encode_key(&key(0xffe1, "", true, false, false), TermMode::empty()), None);
+        assert_eq!(encode_key(&key(0xfe51, "", false, false, false), TermMode::empty()), None);
     }
 }

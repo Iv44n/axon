@@ -1,5 +1,3 @@
-//! The terminal session: `Term` plus its PTY thread, and the grid geometry for a window size.
-//! Independent of the windowing backend; the listener is how the PTY thread reaches the UI.
 use std::{collections::HashMap, sync::Arc};
 
 use alacritty_terminal::{
@@ -26,9 +24,6 @@ impl Dimensions for Size {
     fn columns(&self) -> usize { self.cols }
 }
 
-/// Terminal policy. OSC 52 may only write the clipboard: letting program output read it would hand
-/// the clipboard to anything that can print to the terminal (a remote host, a `cat`ed file). Set
-/// explicitly so it does not hang on a library default.
 fn term_config(cursor: CursorKind) -> TermConfig {
     let shape = match cursor {
         CursorKind::Block => CursorShape::Block,
@@ -38,13 +33,10 @@ fn term_config(cursor: CursorKind) -> TermConfig {
     TermConfig { osc52: Osc52::OnlyCopy, default_cursor_style: CursorStyle { shape, blinking: false }, ..TermConfig::default() }
 }
 
-/// Changes the cursor shape programs get until they ask for another.
 pub fn set_cursor<L: EventListener>(term: &FairMutex<Term<L>>, cursor: CursorKind) {
     term.lock().set_options(term_config(cursor));
 }
 
-/// Columns and rows that fit in a `w` x `h` pixel window with `pad` pixels of margin left and right,
-/// `top` pixels above and `bottom` below.
 #[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
 pub fn grid_size(w: u32, h: u32, cw: u32, ch: u32, pad: u32, top: u32, bottom: u32) -> (usize, usize) {
     let cols = (w.saturating_sub(2 * pad) / cw).max(2) as usize;
@@ -56,15 +48,11 @@ fn window_size(cols: usize, rows: usize, cw: u32, ch: u32) -> WindowSize {
     WindowSize { num_lines: rows as u16, num_cols: cols as u16, cell_width: cw as u16, cell_height: ch as u16 }
 }
 
-/// The shell started through `systemd-run` (`scope_args`); None when `$SHELL` says nothing, and the PTY layer
-/// takes the user's shell from the password file as it always did.
 fn scoped_shell(window: u64) -> Option<tty::Shell> {
     let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty())?;
     Some(tty::Shell::new("systemd-run".into(), crate::os::scope::args(&shell, std::process::id(), window)))
 }
 
-/// The shell the user's environment names, as a path: `$SHELL`. On Windows `AXON_SHELL`, else PowerShell 7
-/// (`pwsh`) when it is installed, else Windows PowerShell, else `%COMSPEC%`; empty when nothing says.
 pub fn shell_path() -> String {
     #[cfg(unix)]
     return std::env::var("SHELL").unwrap_or_default();
@@ -72,15 +60,12 @@ pub fn shell_path() -> String {
     return windows_shell();
 }
 
-/// The shell axon starts when it is not given a scope: the PTY layer's own choice on Linux (the user's from the
-/// password file), the one `windows_shell` finds on Windows.
 fn own_shell() -> Option<tty::Shell> {
     #[cfg(unix)]
     return None;
     #[cfg(windows)]
     {
         let shell = windows_shell();
-        // PowerShell is started with axon's hook (`shell::POWERSHELL_HOOK`) run after the profile, then stays interactive.
         let args = if crate::shell::is_powershell(&shell) {
             vec!["-NoLogo".into(), "-NoExit".into(), "-Command".into(), crate::shell::POWERSHELL_HOOK.to_string()]
         } else {
@@ -90,14 +75,11 @@ fn own_shell() -> Option<tty::Shell> {
     }
 }
 
-/// A program path as a command line carries it: quoted when it has a space.
 #[cfg(windows)]
 fn quote_program(p: &str) -> String {
     if p.contains(' ') && !p.starts_with('"') { format!("\"{p}\"") } else { p.to_string() }
 }
 
-/// What a Windows machine offers, in the order a terminal should prefer: `AXON_SHELL`, `pwsh.exe` (PowerShell 7, on
-/// the `PATH` or in its usual folder), the `powershell.exe` every Windows has, `%COMSPEC%`.
 #[cfg(windows)]
 fn windows_shell() -> String {
     let on_path = |name: &str| std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(name)).find(|f| f.is_file()));
@@ -112,10 +94,6 @@ fn windows_shell() -> String {
     found.map(|f| f.to_string_lossy().into_owned()).or_else(|| std::env::var("COMSPEC").ok()).unwrap_or_else(|| "powershell.exe".into())
 }
 
-/// Starts the shell on a new PTY and its reader thread. `id` identifies the window to the PTY layer.
-/// `env` is added to the shell's environment (`shell::env_vars`), `dir` is where it starts (None: the home).
-/// `scope` starts the shell in a scope of its own (`ScopeProbe::works` said it can be done).
-/// Also returns the shell's process id.
 pub fn spawn<L: EventListener + Clone + Send + 'static>(
     listener: L,
     cols: usize,
@@ -150,7 +128,6 @@ pub fn spawn<L: EventListener + Clone + Send + 'static>(
     (term, notifier, pid)
 }
 
-/// Tells the terminal and the PTY about a new grid size.
 pub fn resize<L: EventListener>(term: &FairMutex<Term<L>>, pty: &Notifier, cols: usize, rows: usize, cw: u32, ch: u32) {
     term.lock().resize(Size { cols, rows });
     let _ = pty.0.send(Msg::Resize(window_size(cols, rows, cw, ch)));

@@ -1,20 +1,14 @@
-//! Mouse reports for programs that ask for them (vim, tmux, htop, less): xterm modes 1000, 1002, 1003
-//! with the SGR (1006), UTF-8 (1005) or classic X10 encoding. Pure: no state, no I/O.
 use crate::plat::Mods;
 use alacritty_terminal::term::TermMode;
 
-/// What happened to which button. Buttons are the xterm numbers: 0 left, 1 middle, 2 right.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Event {
     Press(u8),
     Release(u8),
-    /// The pointer moved to another cell, with a button held or not.
     Move(Option<u8>),
-    /// One wheel notch: `true` away from the user (up).
     Wheel(bool),
 }
 
-/// A report, in place: the longest one is 6 bytes (classic), 19 (SGR with 4-digit coordinates) or 13 (UTF-8).
 pub struct Report {
     buf: [u8; 24],
     len: usize,
@@ -49,7 +43,6 @@ impl Report {
         self.push_all(&digits[i..]);
     }
 
-    /// A classic coordinate: one byte, or a UTF-8 character in mode 1005.
     fn push_coord(&mut self, v: usize, utf8: bool) -> Option<()> {
         let v = v + 32;
         if utf8 {
@@ -63,22 +56,17 @@ impl Report {
     }
 }
 
-/// Whether the program asked for mouse reports at all.
 pub fn reporting(mode: TermMode) -> bool {
     mode.intersects(TermMode::MOUSE_MODE)
 }
 
-/// The bytes for `ev` at grid cell `(col, row)` (0-based), or `None` when the mode does not want it
-/// or the cell cannot be written in the active encoding.
 pub fn encode(mode: TermMode, ev: Event, mods: Mods, col: usize, row: usize) -> Option<Report> {
     if !reporting(mode) {
         return None;
     }
     let sgr = mode.contains(TermMode::SGR_MOUSE);
-    // The button part of the code, and whether this is a release.
     let (base, release) = match ev {
         Event::Press(b) => (b, false),
-        // Classic encodings cannot say which button was released.
         Event::Release(b) => (if sgr { b } else { 3 }, true),
         Event::Move(held) => {
             let wanted = if held.is_some() {
@@ -181,7 +169,6 @@ mod tests {
         assert!(bytes(CLICK, Event::Press(0), NONE, 221, 0).is_some());
         assert!(bytes(CLICK, Event::Press(0), NONE, 222, 0).is_none());
         let utf8 = CLICK | TermMode::UTF8_MOUSE;
-        // Column index 299 is column 300; 300 + 32 = 332 = U+014C.
         assert_eq!(bytes(utf8, Event::Press(0), NONE, 299, 0).unwrap(), "\x1b[M \u{14c}!".as_bytes());
         assert!(bytes(utf8, Event::Press(0), NONE, 3000, 0).is_none());
     }

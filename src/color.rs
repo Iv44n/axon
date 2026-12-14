@@ -16,7 +16,6 @@ pub fn resolve(c: Color, colors: &Colors) -> Rgb {
     }
 }
 
-/// Color by alacritty index (for OSC 4/10/11 replies).
 pub fn by_index(i: usize) -> ansi::Rgb {
     to_vte(if (16..256).contains(&i) { palette::indexed(i as u8) } else { palette::named(i) })
 }

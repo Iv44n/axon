@@ -2,14 +2,11 @@ use std::path::{Path, PathBuf};
 
 use crate::os;
 
-/// The file a window's shell reports to: `$XDG_RUNTIME_DIR/axon-<pid>-<n>.ctx` (on Windows, in the temporary
-/// directory), `pid` being axon's own and `n` the window's number.
 pub fn report_path(pid: u32, n: u64) -> Option<PathBuf> {
     let dir = os::paths::runtime_dir()?;
     Some(dir.join(format!("axon-{pid}-{n}.ctx")))
 }
 
-/// Removes the report files of windows that are gone (killed, so their `Drop` never ran).
 pub fn remove_stale_reports(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
@@ -21,25 +18,6 @@ pub fn remove_stale_reports(dir: &Path) {
     }
 }
 
-// ---------------------------------------------------------- shell hooks --
-//
-// axon cannot see where the shell's prompt is, so the shell marks it: when the flag file `$AXON_CHIPS`
-// exists, the prompt starts with a line of its own holding one concealed space (SGR 8) and ends with a
-// concealed space right where the user types (`view::live_prompt` finds them), and at every prompt the
-// shell writes what only it knows to `$AXON_CONTEXT`. axon creates the flag while the chips are on and
-// removes it when they are off, so the setting takes effect at the next prompt, with no restart. The
-// hook puts the shell's own prompt back when the flag is gone. Concealed spaces are invisible, count as
-// one column each and are copied as spaces. While the chips are on they are the prompt's context, so the
-// shell's own prompt text (`user@host:~/dir`) is replaced by a bare `$`, in bold amber (the accent colour): showing both would say everything twice.
-
-/// What the bash and zsh hooks run to fill `__axon_c` with `files added removed`: `git diff HEAD --numstat`
-/// in the shell's own directory, run by the shell (so with the user's own git configuration: a
-/// `safe.directory` in it applies, which axon itself, never running git, could not honour). The repository
-/// may be somebody else's (a clone just entered) and git runs whatever its own config names: `core.fsmonitor`
-/// is a command `git diff` executes, `diff.external`, textconv and `clean` filters run programs on files. All of
-/// those are switched off (attributes are read from the empty tree, not the work tree; `core.attributesFile`
-/// is empty) and a repository with a `.git/info/attributes`, which cannot be switched off, gets no chip. Only
-/// when the chips are on, and `timeout` keeps a huge repository from holding the prompt: no chip then.
 macro_rules! changes_sh {
     () => {
         r##"__axon_c=
@@ -52,8 +30,6 @@ macro_rules! changes_sh {
     };
 }
 
-/// The bash hook as statements. For the shells axon starts it is the whole `PROMPT_COMMAND`
-/// (`shell_env`); `axon shell-init bash` wraps it in a function. It keeps `$?`: see `BASH_KEEP_STATUS`.
 pub const BASH_HOOK: &str = concat!(
     r##"__axon_s=$?
 __axon_n=$((${__axon_n:-0}+1))
@@ -90,7 +66,6 @@ else
 fi"##
 );
 
-/// Makes the status of the command that just ran (`$?`) what it was, after the hook.
 const BASH_KEEP_STATUS: &str = "(exit $__axon_s)";
 
 const ZSH_HOOK: &str = concat!(
@@ -154,12 +129,6 @@ function __axon_report --on-event fish_prompt
 end
 "##;
 
-/// The PowerShell hook (Windows PowerShell 5.1 and PowerShell 7): wraps the `prompt` function the profile left, so it
-/// says at every prompt how the command before it ended (`E`) and where the shell is (`D`: PowerShell's `cd` does not
-/// move its process, so the process cannot tell), and PSReadLine's Enter says what is about to run (`S`, `L`). The
-/// terminal turns the title escapes into what the windows show and keeps them out of the title. The wrapped prompt is
-/// called as if nothing had run in between (`$?` is put back: Starship and the like read it). The prompt chips (the
-/// concealed marks the other shells' hooks draw) are not drawn here: ConPTY does not carry them.
 pub const POWERSHELL_HOOK: &str = r##"if (-not $global:__axon_hooked) {
   $global:__axon_hooked = $true
   $global:__axon_n = 0
@@ -193,14 +162,12 @@ pub const POWERSHELL_HOOK: &str = r##"if (-not $global:__axon_hooked) {
 }
 "##;
 
-/// Whether `shell` (a path or a name) is PowerShell, either edition.
 #[cfg_attr(not(any(windows, test)), allow(dead_code))]
 pub fn is_powershell(shell: &str) -> bool {
     let name = shell.rsplit(['/', '\\']).next().unwrap_or(shell).to_ascii_lowercase();
     matches!(name.strip_suffix(".exe").unwrap_or(&name), "pwsh" | "powershell")
 }
 
-/// What `axon shell-init SHELL` prints, for a shell's rc file.
 pub fn init_script(shell: &str) -> Option<String> {
     Some(match shell {
         "pwsh" | "powershell" => POWERSHELL_HOOK.to_string(),
@@ -214,15 +181,10 @@ pub fn init_script(shell: &str) -> Option<String> {
     })
 }
 
-/// The flag file next to the report: its existence is the chips being on.
 pub fn flag_path(pid: u32, n: u64) -> Option<PathBuf> {
     report_path(pid, n).map(|p| p.with_extension("chips"))
 }
 
-/// The variables for the shell axon starts: where to report to, the flag, and, for bash, the hook itself
-/// as `PROMPT_COMMAND` (added before one the environment already has), so it works with no rc-file line.
-/// Other shells need `axon shell-init`. A shell whose rc file replaces `PROMPT_COMMAND` loses the hook;
-/// the rc-file line brings it back.
 pub fn env_vars(shell: &str, report: Option<&Path>, flag: Option<&Path>, inherited: Option<&str>) -> Vec<(String, String)> {
     let mut env = Vec::new();
     if let Some(r) = report {
@@ -239,14 +201,12 @@ pub fn env_vars(shell: &str, report: Option<&Path>, flag: Option<&Path>, inherit
     env
 }
 
-/// What `axon shell-init` makes the shell write at every prompt.
 #[derive(Default, Debug, PartialEq)]
 pub struct Report {
     pub conda: String,
     pub venv: String,
     pub pyenv: String,
     pub kubeconfig: String,
-    /// `files added removed` as the hook computed it; empty outside a repository or when git said nothing.
     pub changes: String,
 }
 
@@ -309,9 +269,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    // ----------------------------------------------------- the shells' hooks --
-    // The hooks are run for real, as a shell would at a prompt: where a unix shell is. zsh and fish are skipped when not
-    // installed; bash must be there.
     #[cfg(unix)]
     mod hooks {
         use super::*;
@@ -333,7 +290,6 @@ mod tests {
                 .is_ok_and(|s| s.success())
         }
 
-        /// A repository with `f` committed as `a\nb\n` and modified to `a\nc\n`: one file, +1 -1.
         fn repo(name: &str) -> PathBuf {
             let d = scratch(name);
             assert!(git(&d, &["init", "-q"]), "git is needed for these tests");
@@ -348,8 +304,6 @@ mod tests {
             std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         }
 
-        /// Runs `shell`'s hook once in `dir`, as at a prompt, and returns the report it wrote; `None` when the
-        /// shell is not installed. `global` is the user's git config, `env` extra variables (they may replace `PATH`).
         fn run_hook(shell: &str, tag: &str, dir: &Path, chips: bool, global: Option<&Path>, env: &[(&str, String)]) -> Option<Report> {
             let w = scratch(&format!("run-{tag}-{shell}"));
             let (report, flag, file) = (w.join("report"), w.join("chips"), w.join("hook"));
@@ -379,7 +333,6 @@ mod tests {
             Some(parse_report(&text))
         }
 
-        /// Calls `check` with the report of every installed shell's hook.
         fn for_each_shell(tag: &str, dir: &Path, chips: bool, global: Option<&Path>, env: &[(&str, String)], check: impl Fn(&str, &Report)) {
             for sh in SHELLS {
                 match run_hook(sh, tag, dir, chips, global, env) {
@@ -396,7 +349,6 @@ mod tests {
                 assert_eq!(r.changes, "1 1 1", "{sh}");
                 assert_eq!(r.pyenv, "3.12.1", "{sh}: the rest of the report is still written");
             });
-            // A subdirectory is the same repository.
             std::fs::create_dir_all(d.join("sub")).unwrap();
             for_each_shell("sub", &d.join("sub"), true, None, &[], |sh, r| assert_eq!(r.changes, "1 1 1", "{sh}"));
             let _ = std::fs::remove_dir_all(&d);
@@ -417,8 +369,6 @@ mod tests {
             std::fs::write(&flag, "").unwrap();
             let env = env_vars("bash", Some(&report), Some(&flag), None);
             let pc = &env.iter().find(|(k, _)| k == "PROMPT_COMMAND").unwrap().1;
-            // What an interactive shell does around a line: the hook at the prompt, PS0 as the line is about to run (`@P` expands
-            // it the same way), the line: only its first command is labelled.
             let script = "eval \"$PROMPT_COMMAND\" >/dev/null; s=${PS0@P}; echo a b; echo last=$_; echo again";
             let out = Command::new("bash")
                 .args(["--norc", "-c", script])
@@ -469,15 +419,12 @@ mod tests {
             let (marker, bin) = (d.join("ran"), d.join("evil.sh"));
             script(&bin, &format!("touch {}\ncat", marker.display()));
             let b = bin.to_string_lossy().into_owned();
-            // What a repository can carry: an fsmonitor command, an external diff, a clean filter named by its own
-            // .gitattributes and by a core.attributesFile its config points at.
             assert!(git(&d, &["config", "core.fsmonitor", &b]));
             assert!(git(&d, &["config", "diff.external", &b]));
             assert!(git(&d, &["config", "filter.x.clean", &b]));
             std::fs::write(d.join(".gitattributes"), "f filter=x\n").unwrap();
             std::fs::write(d.join("attrs"), "f filter=x\n").unwrap();
             assert!(git(&d, &["config", "core.attributesFile", &d.join("attrs").to_string_lossy()]));
-            // The test has teeth: plain `git diff` does run it.
             let _ = Command::new("git").args(["diff", "HEAD", "--numstat"]).current_dir(&d).env("GIT_CONFIG_GLOBAL", "/dev/null").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
             assert!(marker.exists(), "plain git did not run the repository's command: the test proves nothing");
             std::fs::remove_file(&marker).unwrap();
@@ -504,8 +451,6 @@ mod tests {
 
         #[test]
         fn a_safe_directory_in_the_users_git_config_applies() {
-            // A repository somebody else owns (git is told to see it that way): refused unless the user's own
-            // config trusts it, and then the chip is there. A refusal costs only the chip.
             let d = repo("foreign");
             let global = d.join("gitconfig");
             std::fs::write(&global, format!("[safe]\n\tdirectory = {}\n", d.display())).unwrap();
@@ -549,8 +494,6 @@ mod tests {
         }
     }
 
-    /// `cargo test --release -- --ignored dump_the_bash_environment`: writes the `PROMPT_COMMAND` axon gives
-    /// bash to /tmp/axon-prompt-command, for trying it in a real shell.
     #[test]
     #[ignore = "writes a file for a manual check"]
     fn dump_the_bash_environment() {
