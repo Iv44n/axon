@@ -465,8 +465,9 @@ ADR 0039; not this machine, and a VM's numbers move from run to run)
 
 ```
 src/                 one folder per layer; a layer imports only the ones above it in this list (ADR 0050)
-├─ os/               the system without a window: paths, a process's folder and life, locale, local time,
-│                    the time zone files (`tz.rs`, Linux), the systemd scope, the Win32 queries (`windows.rs`)
+├─ os/               the system without a window: paths, private files, the shell a window runs, a process's folder
+│                    and life, locale, local time, the time zone files (`tz.rs`, Linux), the systemd scope, the Win32
+│                    queries (`windows.rs`)
 ├─ base/             pure types every layer shares
 │  ├─ geom.rs        rectangles, hit tests, easing, the resize edges, the shadow's margins
 │  ├─ cell.rs        Cell format, flags, the tile contract and `Backend`/`Fold`, shared by the renderers
@@ -482,7 +483,7 @@ src/                 one folder per layer; a layer imports only the ones above i
 │  ├─ win32.rs       own Win32 window: layered, per-pixel alpha, own move/resize, keys, clipboard (Windows, ADR 0039)
 │  └─ xkb.rs         keyboard layouts through libxkbcommon (dlopen; allowed `unsafe` until the own keymap parser)
 ├─ term/             the terminal side, the one layer that names `alacritty_terminal`
-│  ├─ session.rs     Term + PTY thread; the shell of each OS (`pwsh`, `powershell`, `cmd` on Windows)
+│  ├─ session.rs     Term + PTY thread; the shell in a systemd scope of its own (`pwsh` or `powershell` on Windows)
 │  ├─ shell.rs       the shell hooks (bash, zsh, fish, PowerShell) and the report they write
 │  ├─ view.rs        grid → cells for any renderer (damage, cursor, selection); the prompt docked at the bottom
 │  ├─ color.rs       the terminal's colours resolved to `Rgb`
@@ -538,10 +539,12 @@ src/                 one folder per layer; a layer imports only the ones above i
 ├─ x11/              the `winit` + `wgpu` app, the X11 fallback (Linux; deleted at stage E)
 │  ├─ app.rs         window, session and mouse on `winit`
 │  ├─ gpu.rs         wgpu, atlas, pipelines
+│  ├─ input.rs       `winit` keys → xterm sequences
 │  └─ shader.wgsl    cell and background shaders
 ├─ cli.rs            the command line: `axon config`, `axon shell-init`, `axon upgrade`
 │  └─ upgrade.rs     `axon upgrade`: finds its own prefix, asks for the latest release, runs the website's installer
-├─ debug/            (tests and debugging aids) the design board, its own PNG encoder, the overlay demos
+├─ debug/            (tests and debugging aids) the design board, its own PNG encoder, the overlay demos, and the
+│                    source checks: imports point down, scaffolding in its layer, `#[cfg]` at the edges, no comments
 └─ main.rs           the command line or the app; picks the backend
 design/board.html    the design board (frames from scripts/design.sh)
 site/index.html      the website (GitHub Pages), built by scripts/site.sh
@@ -550,6 +553,11 @@ site/index.html      the website (GitHub Pages), built by scripts/site.sh
 No `unsafe` (ADR 0049): `Cargo.toml` denies it for the crate, and only `platform/xkb.rs`, `platform/win32.rs`, `os/windows.rs`
 and the mapping of the window's pixels in `platform/wayland.rs` allow it, by name. Anything else that needs it does not build.
 
+The layers hold by tests (ADR 0050): `cargo test` fails when a layer imports a higher one, `alacritty_terminal`,
+`fontdue`, `winit` or `wgpu` is named outside its layer, a `#[cfg]` names a system outside `os`, `platform` and
+`main.rs`, or a comment other than `// SAFETY:` comes back into `src/`. Clippy runs with `-D warnings` on CI
+(`.github/workflows/linux.yml`, `windows.yml`).
+
 Flow: `wl_keyboard → xkb → input → PTY → Term (alacritty) → coalesced Wakeup → View::build → soft → wl_shm buffer` (Linux); on Windows the keys come from `platform/win32.rs` (`ToUnicodeEx`), the PTY is ConPTY and the buffer goes out with `UpdateLayeredWindow`.
 
 The architecture, dependency rules, performance budgets and modularization roadmap are documented
@@ -557,7 +565,7 @@ as Claude Code skills in [`.claude/skills/`](.claude/skills):
 
 | Skill | Contents |
 |---|---|
-| `axon-architecture` | Layers, data flow, dependency rules, crate plan |
+| `axon-architecture` | The layer folders, each module, data flow, the import rules and their checks |
 | `axon-performance` | Budgets (CPU, latency, RAM) and how to measure them |
 | `axon-renderer` | Atlas, cell buffer format, shader, wgpu 30 notes |
 | `axon-extend` | Recipes: shortcuts, config, themes, mouse, new platforms |

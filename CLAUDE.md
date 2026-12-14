@@ -9,6 +9,7 @@ Direction: data-oriented, no caches, own implementations instead of dependencies
 ## Commands
 - `cargo run --release` — run (debug is too slow for rendering).
 - `cargo build --release` — fat LTO, `panic=abort`, strip.
+- `cargo clippy --release --all-targets -- -D warnings` — must stay clean (CI runs it: `.github/workflows/linux.yml` on every push that touches the code, and `windows.yml`). `cargo test --release` also checks the layers, the scaffolding, the system `#[cfg]`s and the comments (`src/debug/layers.rs`, `src/debug/no_comments.rs`).
 - `scripts/design.sh [--baseline]` — renders the design board frames from the real renderer (`src/debug/design.rs`) into
   `design/frames/`; open `design/board.html`. `--baseline` keeps the previous frames to compare. Use it for every visual change.
 - `scripts/install.sh [--prefix DIR] [--no-build] [--uninstall]` — installs the binary, desktop entry and icon (`assets/`); `DESTDIR` is honoured. Test it with a throwaway `DESTDIR` or `HOME`, never the real one. Copied into release bundles, where it installs the files beside it.
@@ -20,7 +21,7 @@ Direction: data-oriented, no caches, own implementations instead of dependencies
 - `AXON_BACKEND`: `wl` (default when `WAYLAND_DISPLAY` is set) or `winit` (+ `wgpu`, the X11 fallback; `wl` falls back to it by itself if it cannot start). `AXON_WL_DEBUG=1` traces the protocol. Debugging aids that start a screen or a state for screenshots and measurements (all in the README's table): `AXON_SETTINGS`, `AXON_HOSTS=list|new|edit|import|export`, `AXON_OVERVIEW`, `AXON_WINDOWS=n`, `AXON_PANES=n`, `AXON_GROUPS`, `AXON_RUNNING`, `AXON_LIST_UI=dialog|menu|...`, `AXON_DEMO_OVERLAY=...`. A run with any of them neither reads nor writes the kept session; `AXON_SESSION=off|<file>` says where the session lives (`scripts/bench.sh` sets it off).
 
 ## Project skills (read them before touching the corresponding area)
-- `axon-architecture` — layers, data flow, dependency rules, module roadmap.
+- `axon-architecture` — the layer folders of `src/`, each module, data flow, the import rules and their checks, where a new thing goes.
 - `axon-performance` — performance budgets and rules; how to measure.
 - `axon-renderer` — atlas, cell buffer format, shader, wgpu 30 notes.
 - `axon-extend` — recipes: shortcut, config, theme, escape sequence, new platform.
@@ -39,4 +40,6 @@ indexes and open only the leaf you need. To write in it: `knowledge/MAINTENANCE.
 5. No caches: do not add one, redesign the data instead. Flat arrays over hash tables, indices over pointers.
 6. Prefer our own implementation to a new dependency; existing dependencies are scaffolding with an exit plan (`knowledge/plan/own-implementations.md`).
 7. Keep the numbers current: after any change that can move binary size, memory or speed (code, dependencies, build profile, fonts), run `scripts/bench.sh` and update the README `Benchmarks` section (tables, date, commit and a new history row) and `knowledge/performance/` in the same change. Never leave stale numbers.
-8. No `unsafe` (ADR 0049): `Cargo.toml` denies it; only `platform/xkb.rs`, `platform/win32.rs` and `platform/wayland.rs`'s `shm` module allow it. Find the safe design (pass a value instead of setting the environment, read instead of mapping, an own parser instead of a C call); if a system call has no safe form, ask before adding an exception, and never hide one in a new dependency.
+8. No `unsafe` (ADR 0049): `Cargo.toml` denies it; only `platform/xkb.rs`, `platform/win32.rs`, `os/windows.rs` and `platform/wayland.rs`'s `shm` module allow it. Find the safe design (pass a value instead of setting the environment, read instead of mapping, an own parser instead of a C call); if a system call has no safe form, ask before adding an exception, and never hide one in a new dependency.
+9. Layers (ADR 0050, `axon-architecture`): `src/` is grouped by layer (`os` < `base` < `config` < `platform` < `term` | `render` < `ui` < the features < `app` / `x11` < `cli` < `main`; `debug` apart): imports only point down, each scaffolding crate is named in one layer (`alacritty_terminal` in `term`, `fontdue` in `render`, `winit`/`wgpu` in `x11`), and a `#[cfg]` on the system lives in `os`, `platform` and `main.rs`; `cargo test` fails otherwise. A new module goes in its layer's folder; a file that grows into unrelated parts becomes a folder of children.
+10. No comments in the code (ADR 0050): names say what, tests say how, `knowledge/` says why (an ADR, or `knowledge/code/`); the one exception is the `// SAFETY:` line over an `unsafe` block. Clippy at zero: no `unwrap` outside tests (an `expect` that says why it cannot fail, or a value), no function over seven arguments (a struct with what the frame needs, as `window_list::Scene` or `bar::Frame`).

@@ -14,7 +14,8 @@ files in the first step (2026-12-14): the command line from `config.rs` to `cli.
 `context.rs` to `term/shell.rs`; paths, process queries, locale, local time and the scope probe to `os/`; `Rect`,
 `inside`, `ease`, `mix`, the resize edges and the margins to `base/geom.rs`; `Backend` and `Fold` from `view.rs` to
 `base/cell.rs`; the chip icons from `bar.rs` to `render/icons.rs`; `group_color` to `base/palette.rs`; `GroupItem`
-to `workspace/groups.rs`; the dock width to `render/soft.rs` (`Dock::PANEL_W`).
+to `workspace/groups.rs`; the dock width to `render/soft.rs` (`Dock::PANEL_W`). In the last step: `session::shell_path` to
+`os::shell::path`, the `winit` key encoder to `x11/input.rs`, the settings panel's `Ink` (a note word's kind) is `Mark`.
 
 | Layer | Before | Now |
 |---|---|---|

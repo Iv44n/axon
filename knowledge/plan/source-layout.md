@@ -59,5 +59,18 @@ app, deleted at stage E), not under `platform/`.
   when phase 1 took the Win32 queries out, and splitting them would add files to ADR 0049's list of `unsafe` places.
 
 ## Phase 5: hold the rules
-`debug/layers.rs` and `debug/no_comments.rs`; clippy to zero and on CI; structs for the 17 `too_many_arguments`;
-`unwrap` outside tests to `expect` or values; the `axon-architecture` skill, `axon-extend` and CLAUDE.md rewritten.
+- [x] `term.rs` re-exports what the other layers use of `alacritty_terminal`; the fallback's key encoder is
+  `x11/input.rs` (2026-12-14)
+- [x] `debug/layers.rs` (imports down, scaffolding in its layer, `#[cfg]` at the edges) and `debug/no_comments.rs`,
+  each seen to fail on a planted case (2026-12-14)
+- [x] clippy at zero, `-D warnings` in `windows.yml` and in `linux.yml` (every push that touches the code: a workflow
+  can be dispatched only once it is on main); no `unwrap` outside tests: a lock takes the guard back from a poisoned
+  mutex (`panic=abort` never poisons one), the Wayland reader takes its words with `first_chunk`/`as_chunks` (2026-12-14)
+- [x] no function over seven arguments: `Rect`s, points, `soft::Pen`, `overlay::Ink` in the settings panel (its own enum
+  is now `Mark`), `window_list::Scene`, `bar::Frame` + `Target`; 163 frames byte-identical (2026-12-14)
+- [x] `#[cfg]`: `os::fs`, `os::shell` and `os::paths::CONFIG_FALLBACK` take those that asked the system. Seven files keep
+  one, named in ADR 0050 and the check: `app`'s xkb state (moving it under `platform` changes the key path, its own
+  task), the self-test's Win32 drags, `cli/upgrade`'s installers, alacritty's PTY in `term` (2026-12-14)
+- [x] the `axon-architecture` and `axon-extend` skills by layer, CLAUDE.md's rules 9 and 10, the README (2026-12-14)
+- Left: `main` reached v0.5.1 (4 commits after `d3c4d97`: split tree, chips, background update, the hook on another
+  terminal) and the branch has to take them before it merges.
