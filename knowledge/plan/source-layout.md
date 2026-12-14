@@ -75,4 +75,5 @@ app, deleted at stage E), not under `platform/`.
 - [x] `main`'s v0.5.0 and v0.5.1 merged in (2026-12-14), ported to the layers: the tree in `base/panes.rs`, `tree=` in
   `workspace/restore.rs`, the `.tty` guard in `term/shell.rs` (its `/proc` read in `os::proc`), the release machinery
   from `cli/upgrade.rs` down to `update.rs` so `app` can start the check; 164 frames byte-identical to v0.5.1's.
-  This ADR became 0052: `main` had taken 0050 and 0051.
+  This ADR became 0052: `main` had taken 0050 and 0051. The update thread's lock is an `expect`: taking the guard back
+  there made LLVM inline std's file and process calls into the thread, 7.8 KB of code.

@@ -119,7 +119,7 @@ pub fn spawn_checker(found: std::sync::Arc<std::sync::Mutex<Option<Found>>>, not
         std::thread::sleep(FIRST_CHECK);
         loop {
             if let Some(f) = check(&mut told) {
-                *found.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(f);
+                *found.lock().expect("the update lock is never poisoned: panic=abort") = Some(f);
                 notify();
             }
             std::thread::sleep(EVERY);
