@@ -1,12 +1,3 @@
-//! Keyboard layouts: `libxkbcommon`, loaded at run time with `dlopen`.
-//!
-//! The compositor sends the layout as xkb keymap text; turning (key, modifiers) into a keysym and
-//! text, with dead keys and compose sequences, is what this library does. Nothing is linked: if
-//! `libxkbcommon.so.0` is missing the window still opens, it just cannot type. The plan is an own
-//! parser of the keymap text (`knowledge/plan/software-renderer.md`, stage C); until then this is
-//! the one place that knows the C API, behind a handful of plain functions.
-//!
-//! Every call into the library is `unsafe`: this module is allowed it (ADR 0049), and the own parser takes it away.
 #![allow(unsafe_code)]
 use crate::plat::{Key, Mods};
 use std::{
@@ -28,12 +19,10 @@ const COMPOSE_FEED_ACCEPTED: c_int = 1;
 const COMPOSING: c_int = 1;
 const COMPOSE_COMPOSED: c_int = 2;
 const COMPOSE_CANCELLED: c_int = 3;
-/// Evdev key codes are offset by 8 in xkb.
 const EVDEV_OFFSET: u32 = 8;
 
 type Ptr = *mut c_void;
 
-/// The functions we use, resolved once.
 struct Fns {
     context_new: unsafe extern "C" fn(c_int) -> Ptr,
     keymap_from_string: unsafe extern "C" fn(Ptr, *const c_char, c_int, c_int) -> Ptr,
@@ -99,7 +88,6 @@ fn load_fns() -> Option<Fns> {
     }
 }
 
-/// Where a keymap's modifier bits live (`Shift`, `Control`, `Mod1` = Alt).
 #[derive(Clone, Copy)]
 struct ModIdx {
     shift: u32,
@@ -117,7 +105,6 @@ pub struct Xkb {
 }
 
 impl Xkb {
-    /// Loads the library and the compose table of the user's locale. `None`: no libxkbcommon.
     pub fn load() -> Option<Xkb> {
         let f = load_fns()?;
         // SAFETY: the function pointers come from `load_fns`.
@@ -133,7 +120,6 @@ impl Xkb {
         Some(Xkb { f, ctx, keymap: None, state: None, compose, idx: ModIdx { shift: 0, ctrl: 2, alt: 3 } })
     }
 
-    /// Installs the keymap text the compositor sent. Returns false if it does not compile.
     pub fn set_keymap(&mut self, text: &str) -> bool {
         let Ok(text) = CString::new(text.trim_end_matches('\0')) else { return false };
         // SAFETY: valid context and NUL-terminated text.
@@ -171,7 +157,6 @@ impl Xkb {
         }
     }
 
-    /// `wl_keyboard.modifiers`: the compositor owns modifier state, we mirror it.
     pub fn update_mods(&mut self, depressed: u32, latched: u32, locked: u32, group: u32) {
         if let Some(s) = self.state {
             // SAFETY: valid state.
@@ -185,14 +170,11 @@ impl Xkb {
         Mods { shift: on(self.idx.shift), ctrl: on(self.idx.ctrl), alt: on(self.idx.alt) }
     }
 
-    /// Whether holding `key` (an evdev code) repeats it.
     pub fn repeats(&self, key: u32) -> bool {
         // SAFETY: valid keymap.
         self.keymap.is_some_and(|k| unsafe { (self.f.keymap_repeats)(k.as_ptr(), key + EVDEV_OFFSET) } > 0)
     }
 
-    /// Resolves a key press (`key` is an evdev code). `None` while a compose sequence is under way
-    /// or was cancelled: the key was consumed.
     pub fn press(&mut self, key: u32) -> Option<Key> {
         let state = self.state?;
         let code = key + EVDEV_OFFSET;
@@ -245,12 +227,11 @@ mod tests {
 
     const KEY_Q: u32 = 16;
     const KEY_A: u32 = 30;
-    const KEY_LEFTBRACE: u32 = 26; // the dead acute on latam
+    const KEY_LEFTBRACE: u32 = 26;
     const KEY_ENTER: u32 = 28;
     const MOD5: u32 = 0x80;
     const SHIFT: u32 = 1;
 
-    /// A compiled layout, or None where libxkbcommon or the xkb data is not installed.
     fn layout(symbols: &str) -> Option<Xkb> {
         let mut x = Xkb::load()?;
         let text = format!(
@@ -282,7 +263,7 @@ mod tests {
     fn dead_keys_compose() {
         let Some(mut x) = layout("pc+latam") else { return };
         if x.compose.is_none() {
-            return; // no compose table for this locale
+            return;
         }
         assert_eq!(x.press(KEY_LEFTBRACE), None, "the dead acute is consumed");
         assert_eq!(x.press(KEY_A).unwrap().text, "\u{e1}");

@@ -1,12 +1,3 @@
-//! Own Wayland client ([0011](../knowledge/decisions/core/0011-software-render-wl-shm.md)): the wire
-//! protocol over the compositor's unix socket, and one window, an `xdg_toplevel` whose pixels are a
-//! `wl_shm` buffer.
-//!
-//! Objects are indices into a flat table (`kinds`), not boxed trait objects or a hash map; an event
-//! is a `match` on `(kind, opcode)`. Messages are built straight into one reused byte buffer.
-//! Only the interfaces the window needs exist; the opcodes below come from the protocol XML.
-//! Input is here too: pointer (buttons, motion, wheel), keyboard (raw keys, the keymap text goes to
-//! `xkb.rs`) and the text clipboard through `wl_data_device`.
 use std::{
     collections::VecDeque,
     io::{self, IoSlice, IoSliceMut},
@@ -30,17 +21,13 @@ use rustix::{
 };
 
 const DISPLAY: u32 = 1;
-/// `wl_shm.format.argb8888`: premultiplied alpha, little-endian `a<<24 | r<<16 | g<<8 | b`.
 const ARGB8888: u32 = 0;
-/// `xdg_toplevel.state`: maximized, fullscreen, activated, and the tiled edges (`xdg_wm_base` v2).
 const STATE_MAXIMIZED: u32 = 1;
 const STATE_FULLSCREEN: u32 = 2;
 const STATE_ACTIVATED: u32 = 4;
 const STATE_TILED: [u32; 4] = [5, 6, 7, 8];
-/// Smallest window the title bar and a usable grid fit in.
 const MIN_SIZE: (i32, i32) = (320, 200);
 
-/// What an object id means. Index `id` of `Wl::kinds`; `None` = free or unknown.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
     None,
@@ -52,7 +39,6 @@ enum Kind {
     Shm,
     Pool,
     Region,
-    /// A `wl_buffer`; the payload is its slot.
     Buffer(u8),
     Surface,
     WmBase,
@@ -66,27 +52,21 @@ enum Kind {
     DataDeviceManager,
     DataDevice,
     DataSource,
-    /// `ext_background_effect_manager_v1`, its per-surface object, and KDE's older blur pair.
     BgEffectManager,
     BgEffect,
     KdeBlurManager,
     KdeBlur,
 }
 
-/// Object ids the server allocates (the offers of `wl_data_device`) start here; they are not
-/// indices into `kinds`.
 const SERVER_ID_BASE: u32 = 0xff00_0000;
 
-/// A clipboard offer from another client: which text formats it can give.
 struct Offer {
     id: u32,
-    /// `text/plain;charset=utf-8`, `text/plain` and `UTF8_STRING`.
     mimes: [bool; 3],
 }
 
 const TEXT_MIMES: [&str; 3] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
 
-/// Interfaces the compositor offers, as `(registry name, version)`; 0 = absent.
 #[derive(Default)]
 struct Globals {
     compositor: (u32, u32),
@@ -99,7 +79,6 @@ struct Globals {
     kde_blur: (u32, u32),
 }
 
-/// A request argument. `Fd` travels in ancillary data, not in the byte stream.
 enum Arg<'a> {
     U(u32),
     I(i32),
@@ -107,13 +86,11 @@ enum Arg<'a> {
     Fd(OwnedFd),
 }
 
-/// One shared-memory buffer and its mapping.
 struct Slot {
     id: u32,
     px: Option<shm::Pixels>,
     w: usize,
     h: usize,
-    /// The compositor may still be reading it (between `attach` and `release`).
     busy: bool,
 }
 
@@ -125,9 +102,6 @@ impl Slot {
     }
 }
 
-/// The shared memory the window's pixels live in, mapped: the Wayland client's only `unsafe` (ADR 0049). Writing them
-/// with `pwrite` instead would copy every frame whole and keep a second frame. The pool's file is sealed against
-/// shrinking, so the mapping stays valid whatever the compositor does with its copy of the descriptor.
 #[allow(unsafe_code)]
 mod shm {
     use std::{io, os::fd::AsFd, ptr::NonNull};
@@ -140,7 +114,6 @@ mod shm {
     }
 
     impl Pixels {
-        /// Maps `len` pixels of `fd`, a file of at least `len * 4` bytes that cannot shrink.
         pub fn map(fd: impl AsFd, len: usize) -> io::Result<Pixels> {
             // SAFETY: a new shared mapping, not aliased by anything of ours; unmapped in `drop`.
             let ptr = unsafe { mmap(std::ptr::null_mut(), len * 4, ProtFlags::READ | ProtFlags::WRITE, MapFlags::SHARED, fd, 0)? };
@@ -167,7 +140,6 @@ mod shm {
     }
 }
 
-/// Reader over the arguments of one event.
 struct Args<'a> {
     b: &'a [u8],
     p: usize,
@@ -191,7 +163,6 @@ impl<'a> Args<'a> {
         s
     }
 
-    /// A string argument (length includes the NUL terminator).
     fn str(&mut self) -> &'a str {
         let s = self.array();
         std::str::from_utf8(s.strip_suffix(&[0]).unwrap_or(s)).unwrap_or("")
@@ -211,8 +182,6 @@ pub struct Wl {
     compositor: u32,
     shm: u32,
     wm_base: u32,
-    /// Compositor blur: the manager and surface object of `ext-background-effect-v1`, or KDE's pair; its
-    /// capability bits (1 = blur); the region asked for, as rectangles (empty = no blur).
     bg_manager: u32,
     bg_effect: u32,
     kde_manager: u32,
@@ -229,23 +198,16 @@ pub struct Wl {
     cursor_device: u32,
     data_manager: u32,
     data_device: u32,
-    /// Our `wl_data_source` (0 = none), the text it serves and whether we own the selection.
     source: u32,
     clip_out: String,
-    /// The selection other clients offer (id, 0 = none) and the offers still alive.
     selection: u32,
     offers: Vec<Offer>,
-    /// Scroll gathered until `wl_pointer.frame`: pixels and wheel notches.
     axis: (f32, i32),
     seat_version: u32,
-    /// Serial of the last button press or pointer enter: what `move` and `resize` must quote.
     serial: u32,
-    /// Serial of the last pointer enter, which `set_shape` must quote, and the shape asked for.
     enter_serial: u32,
     shape: u32,
     events: VecDeque<Event>,
-    /// Size and states from the last `xdg_toplevel.configure`, applied on `xdg_surface.configure`:
-    /// width, height, activated, maximized, square.
     pending: (i32, i32, bool, bool, bool),
     activated: bool,
     maximized: bool,
@@ -258,7 +220,6 @@ pub struct Wl {
 }
 
 impl Wl {
-    /// The client over `sock`, before anything is asked of the compositor.
     fn new(sock: OwnedFd) -> Wl {
         Wl {
             sock,
@@ -311,8 +272,6 @@ impl Wl {
         }
     }
 
-    /// Connects, binds the globals the window needs and creates the toplevel (not yet mapped: the
-    /// first `Event::Configure` says when to draw).
     pub fn connect(title: &str, app_id: &str) -> io::Result<Wl> {
         let name = std::env::var("WAYLAND_DISPLAY").unwrap_or_else(|_| "wayland-0".into());
         let path = if name.starts_with('/') {
@@ -324,26 +283,25 @@ impl Wl {
         let mut wl = Wl::new(UnixStream::connect(path)?.into());
 
         wl.registry = wl.new_obj(Kind::Registry);
-        wl.send(DISPLAY, 1, [Arg::U(wl.registry)]); // wl_display.get_registry
+        wl.send(DISPLAY, 1, [Arg::U(wl.registry)]);
         wl.roundtrip()?;
         let g = &wl.globals;
         if g.compositor.0 == 0 || g.shm.0 == 0 || g.wm_base.0 == 0 {
             return Err(io::Error::other("the compositor lacks wl_compositor, wl_shm or xdg_wm_base"));
         }
-        // wl_surface.damage_buffer needs wl_compositor version 4.
         let (c, s, w) = (g.compositor, g.shm, g.wm_base);
         wl.compositor = wl.bind(c.0, "wl_compositor", c.1.min(4), Kind::Compositor);
         wl.shm = wl.bind(s.0, "wl_shm", 1, Kind::Shm);
-        wl.wm_base = wl.bind(w.0, "xdg_wm_base", w.1.min(2), Kind::WmBase); // 2: tiled states
+        wl.wm_base = wl.bind(w.0, "xdg_wm_base", w.1.min(2), Kind::WmBase);
         if wl.globals.seat.0 != 0 {
             let s = wl.globals.seat;
-            wl.seat_version = s.1.min(5); // 5 adds wl_pointer.frame and axis_discrete
+            wl.seat_version = s.1.min(5);
             wl.seat = wl.bind(s.0, "wl_seat", wl.seat_version, Kind::Seat);
             if wl.globals.data_device_manager.0 != 0 {
                 let d = wl.globals.data_device_manager;
                 wl.data_manager = wl.bind(d.0, "wl_data_device_manager", d.1.min(3), Kind::DataDeviceManager);
                 wl.data_device = wl.new_obj(Kind::DataDevice);
-                wl.send(wl.data_manager, 1, [Arg::U(wl.data_device), Arg::U(wl.seat)]); // get_data_device
+                wl.send(wl.data_manager, 1, [Arg::U(wl.data_device), Arg::U(wl.seat)]);
             }
         }
         if wl.globals.cursor_shape.0 != 0 {
@@ -352,24 +310,24 @@ impl Wl {
         }
 
         wl.surface = wl.new_obj(Kind::Surface);
-        wl.send(wl.compositor, 0, [Arg::U(wl.surface)]); // wl_compositor.create_surface
+        wl.send(wl.compositor, 0, [Arg::U(wl.surface)]);
         wl.xdg_surface = wl.new_obj(Kind::XdgSurface);
-        wl.send(wl.wm_base, 2, [Arg::U(wl.xdg_surface), Arg::U(wl.surface)]); // get_xdg_surface
+        wl.send(wl.wm_base, 2, [Arg::U(wl.xdg_surface), Arg::U(wl.surface)]);
         wl.toplevel = wl.new_obj(Kind::Toplevel);
-        wl.send(wl.xdg_surface, 1, [Arg::U(wl.toplevel)]); // get_toplevel
-        wl.send(wl.toplevel, 2, [Arg::S(title)]); // set_title
-        wl.send(wl.toplevel, 3, [Arg::S(app_id)]); // set_app_id
-        wl.send(wl.toplevel, 8, [Arg::I(MIN_SIZE.0), Arg::I(MIN_SIZE.1)]); // set_min_size
+        wl.send(wl.xdg_surface, 1, [Arg::U(wl.toplevel)]);
+        wl.send(wl.toplevel, 2, [Arg::S(title)]);
+        wl.send(wl.toplevel, 3, [Arg::S(app_id)]);
+        wl.send(wl.toplevel, 8, [Arg::I(MIN_SIZE.0), Arg::I(MIN_SIZE.1)]);
         if wl.globals.bg_effect.0 != 0 {
             let b = wl.globals.bg_effect;
             wl.bg_manager = wl.bind(b.0, "ext_background_effect_manager_v1", 1, Kind::BgEffectManager);
             wl.bg_effect = wl.new_obj(Kind::BgEffect);
-            wl.send(wl.bg_manager, 1, [Arg::U(wl.bg_effect), Arg::U(wl.surface)]); // get_background_effect
+            wl.send(wl.bg_manager, 1, [Arg::U(wl.bg_effect), Arg::U(wl.surface)]);
         } else if wl.globals.kde_blur.0 != 0 {
             let b = wl.globals.kde_blur;
             wl.kde_manager = wl.bind(b.0, "org_kde_kwin_blur_manager", 1, Kind::KdeBlurManager);
         }
-        wl.send(wl.surface, 6, []); // commit: asks for the first configure
+        wl.send(wl.surface, 6, []);
         wl.flush()?;
         Ok(wl)
     }
@@ -378,44 +336,36 @@ impl Wl {
         self.send(self.toplevel, 2, [Arg::S(title)]);
     }
 
-    /// Starts an interactive window move, quoting the press that began it.
     pub fn begin_move(&mut self) {
         if self.seat != 0 {
             self.send(self.toplevel, 5, [Arg::U(self.seat), Arg::U(self.serial)]);
         }
     }
 
-    /// Starts an interactive resize from `edges` (`xdg_toplevel.resize_edge` bits).
     pub fn begin_resize(&mut self, edges: u32) {
         if self.seat != 0 {
             self.send(self.toplevel, 6, [Arg::U(self.seat), Arg::U(self.serial), Arg::U(edges)]);
         }
     }
 
-    /// Where the window is inside the surface (the rest is its shadow) and, with `grab`, the band
-    /// around it that still takes the pointer (for resizing); without it the whole surface does.
-    /// Applies with the next commit.
     pub fn set_geometry(&mut self, x: i32, y: i32, w: i32, h: i32, grab: Option<i32>) {
-        self.send(self.xdg_surface, 3, [Arg::I(x), Arg::I(y), Arg::I(w), Arg::I(h)]); // set_window_geometry
+        self.send(self.xdg_surface, 3, [Arg::I(x), Arg::I(y), Arg::I(w), Arg::I(h)]);
         match grab {
             Some(g) => {
                 let region = self.new_obj(Kind::Region);
-                self.send(self.compositor, 1, [Arg::U(region)]); // create_region
-                self.send(region, 1, [Arg::I(x - g), Arg::I(y - g), Arg::I(w + 2 * g), Arg::I(h + 2 * g)]); // add
-                self.send(self.surface, 5, [Arg::U(region)]); // set_input_region (copies the region)
-                self.send(region, 0, []); // destroy; the id comes back with delete_id
+                self.send(self.compositor, 1, [Arg::U(region)]);
+                self.send(region, 1, [Arg::I(x - g), Arg::I(y - g), Arg::I(w + 2 * g), Arg::I(h + 2 * g)]);
+                self.send(self.surface, 5, [Arg::U(region)]);
+                self.send(region, 0, []);
             }
-            None => self.send(self.surface, 5, [Arg::U(0)]), // set_input_region(null): everything
+            None => self.send(self.surface, 5, [Arg::U(0)]),
         }
     }
 
-    /// Whether the compositor can blur what is behind the window (the settings screen says so when not).
     pub fn blur_supported(&self) -> bool {
         (self.bg_effect != 0 && self.bg_caps & 1 != 0) || self.kde_manager != 0
     }
 
-    /// Asks for what is behind the given rectangles of the surface to be blurred; none turns it off.
-    /// Takes effect with the next commit, and only where the compositor offers it.
     pub fn set_blur(&mut self, rects: &[[i32; 4]]) {
         if self.blur_want != rects {
             self.blur_want.clear();
@@ -428,10 +378,10 @@ impl Wl {
         let on = !self.blur_want.is_empty();
         let region = if on && self.blur_supported() {
             let region = self.new_obj(Kind::Region);
-            self.send(self.compositor, 1, [Arg::U(region)]); // create_region
+            self.send(self.compositor, 1, [Arg::U(region)]);
             for i in 0..self.blur_want.len() {
                 let [x, y, w, h] = self.blur_want[i];
-                self.send(region, 1, [Arg::I(x), Arg::I(y), Arg::I(w), Arg::I(h)]); // add
+                self.send(region, 1, [Arg::I(x), Arg::I(y), Arg::I(w), Arg::I(h)]);
             }
             region
         } else {
@@ -439,27 +389,27 @@ impl Wl {
         };
         if self.bg_effect != 0 {
             if self.bg_caps & 1 == 0 {
-                return; // asking before the compositor says it can blur is a protocol error
+                return;
             }
-            self.send(self.bg_effect, 1, [Arg::U(region)]); // set_blur_region (null: none)
+            self.send(self.bg_effect, 1, [Arg::U(region)]);
         } else if self.kde_manager != 0 {
             if region == 0 {
                 if self.kde_blur != 0 {
-                    self.send(self.kde_manager, 1, [Arg::U(self.surface)]); // unset
-                    self.send(self.kde_blur, 2, []); // release
+                    self.send(self.kde_manager, 1, [Arg::U(self.surface)]);
+                    self.send(self.kde_blur, 2, []);
                     self.kde_blur = 0;
                 }
                 return;
             }
             if self.kde_blur == 0 {
                 self.kde_blur = self.new_obj(Kind::KdeBlur);
-                self.send(self.kde_manager, 0, [Arg::U(self.kde_blur), Arg::U(self.surface)]); // create
+                self.send(self.kde_manager, 0, [Arg::U(self.kde_blur), Arg::U(self.surface)]);
             }
-            self.send(self.kde_blur, 1, [Arg::U(region)]); // set_region
-            self.send(self.kde_blur, 0, []); // commit
+            self.send(self.kde_blur, 1, [Arg::U(region)]);
+            self.send(self.kde_blur, 0, []);
         }
         if region != 0 {
-            self.send(region, 0, []); // destroy; the id comes back with delete_id
+            self.send(region, 0, []);
         }
     }
 
@@ -471,7 +421,6 @@ impl Wl {
         self.send(self.toplevel, if self.maximized { 10 } else { 9 }, []);
     }
 
-    /// Asks for a pointer image by `cursor::*` shape; a no-op without `wp_cursor_shape_v1`.
     pub fn set_cursor(&mut self, shape: u32) {
         if shape == self.shape {
             return;
@@ -482,32 +431,30 @@ impl Wl {
         }
     }
 
-    /// Puts `text` on the clipboard. Needs a recent key or button press (its serial).
     pub fn set_clipboard(&mut self, text: &str) {
         if self.data_manager == 0 || self.data_device == 0 {
             return;
         }
         let src = self.new_obj(Kind::DataSource);
-        self.send(self.data_manager, 0, [Arg::U(src)]); // create_data_source
+        self.send(self.data_manager, 0, [Arg::U(src)]);
         for m in TEXT_MIMES {
-            self.send(src, 0, [Arg::S(m)]); // offer
+            self.send(src, 0, [Arg::S(m)]);
         }
-        self.send(self.data_device, 1, [Arg::U(src), Arg::U(self.serial)]); // set_selection; the old source gets `cancelled`
+        self.send(self.data_device, 1, [Arg::U(src), Arg::U(self.serial)]);
         self.source = src;
         self.clip_out = text.to_owned();
     }
 
-    /// The text on the clipboard, if any. Blocks up to a second on a slow or broken owner.
     pub fn clipboard_text(&mut self) -> Option<String> {
         if self.source != 0 {
-            return Some(self.clip_out.clone()); // ours: asking ourselves over the wire would deadlock
+            return Some(self.clip_out.clone());
         }
         let offer = self.offers.iter().find(|o| o.id == self.selection)?;
         let mime = TEXT_MIMES[offer.mimes.iter().position(|&m| m)?];
         let (read_end, write_end) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC).ok()?;
         let id = offer.id;
-        self.send(id, 1, [Arg::S(mime), Arg::Fd(write_end)]); // receive
-        self.flush().ok()?; // the write end is closed here: EOF arrives when the owner is done
+        self.send(id, 1, [Arg::S(mime), Arg::Fd(write_end)]);
+        self.flush().ok()?;
         let mut out = Vec::new();
         let mut chunk = [0u8; 8192];
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
@@ -542,12 +489,9 @@ impl Wl {
         self.events.pop_front()
     }
 
-    /// True between `present` and the compositor showing that frame.
     pub fn frame_pending(&self) -> bool {
         self.frame_pending
     }
-
-    // -------------------------------------------------------------- wire ---
 
     fn new_obj(&mut self, kind: Kind) -> u32 {
         let id = self.free.pop().unwrap_or(self.kinds.len() as u32);
@@ -565,7 +509,6 @@ impl Wl {
         id
     }
 
-    /// Appends one request to the output buffer; `flush` sends it.
     fn send<const N: usize>(&mut self, obj: u32, op: u16, args: [Arg<'_>; N]) {
         let start = self.out.len();
         self.out.extend_from_slice(&obj.to_ne_bytes());
@@ -605,14 +548,13 @@ impl Wl {
                 }
                 sendmsg(&self.sock, &iov, &mut ctl, SendFlags::NOSIGNAL)?
             };
-            self.out_fds.clear(); // the kernel has duplicated them
+            self.out_fds.clear();
             sent += n;
         }
         self.out.clear();
         Ok(())
     }
 
-    /// Blocks until the socket is readable or `timeout_ms` passes (`None` = forever).
     pub fn wait(&self, timeout_ms: Option<i64>) -> io::Result<()> {
         let mut fds = [PollFd::new(&self.sock, PollFlags::IN)];
         let ts = timeout_ms.map(|ms| rustix::event::Timespec { tv_sec: ms / 1000, tv_nsec: (ms % 1000) * 1_000_000 });
@@ -624,8 +566,6 @@ impl Wl {
         }
     }
 
-    /// Blocks until the socket is readable, `wake` is signalled or `timeout` passes (`None` = forever). Says which of
-    /// the first two it was: `(the compositor has something, wake was signalled)`.
     pub fn wait_wake(&self, wake: &crate::plat::Wake, timeout: Option<std::time::Duration>) -> io::Result<(bool, bool)> {
         let ts = timeout.map(|d| rustix::event::Timespec { tv_sec: d.as_secs() as i64, tv_nsec: d.subsec_nanos() as i64 });
         let mut fds = [PollFd::new(&self.sock, PollFlags::IN), PollFd::new(wake, PollFlags::IN)];
@@ -636,7 +576,6 @@ impl Wl {
         Ok((fds[0].revents().contains(PollFlags::IN), fds[1].revents().contains(PollFlags::IN)))
     }
 
-    /// Reads what the compositor has sent (without blocking) and handles every complete event.
     pub fn read_events(&mut self) -> io::Result<()> {
         loop {
             let at = self.inb.len();
@@ -679,7 +618,7 @@ impl Wl {
     pub fn roundtrip(&mut self) -> io::Result<()> {
         self.sync_done = false;
         let cb = self.new_obj(Kind::Sync);
-        self.send(DISPLAY, 0, [Arg::U(cb)]); // wl_display.sync
+        self.send(DISPLAY, 0, [Arg::U(cb)]);
         self.flush()?;
         while !self.sync_done {
             self.wait(None)?;
@@ -708,7 +647,6 @@ impl Wl {
 
     fn event(&mut self, id: u32, op: u16, a: &mut Args<'_>) {
         if id >= SERVER_ID_BASE {
-            // wl_data_offer.offer: one more format the offer can give.
             if op == 0 {
                 let mime = a.str();
                 if let (Some(o), Some(i)) = (self.offers.iter_mut().find(|o| o.id == id), TEXT_MIMES.iter().position(|m| *m == mime)) {
@@ -727,7 +665,6 @@ impl Wl {
                 self.error = Some(format!("wayland error on object {obj}, code {code}: {msg}"));
             }
             (Kind::Display, 1) => {
-                // delete_id: the server is done with the id, it may be reused.
                 let gone = a.u32() as usize;
                 if gone < self.kinds.len() {
                     self.kinds[gone] = Kind::None;
@@ -749,7 +686,6 @@ impl Wl {
                 }
             }
             (Kind::BgEffectManager, 0) => {
-                // capabilities: what the compositor can do; the blur region may be set only if it blurs.
                 self.bg_caps = a.u32();
                 self.apply_blur();
             }
@@ -758,10 +694,10 @@ impl Wl {
                 self.frame_pending = false;
                 self.events.push_back(Event::FrameDone);
             }
-            (Kind::Buffer(slot), 0) => self.slots[slot as usize].busy = false, // wl_buffer.release
+            (Kind::Buffer(slot), 0) => self.slots[slot as usize].busy = false,
             (Kind::WmBase, 0) => {
                 let serial = a.u32();
-                self.send(self.wm_base, 3, [Arg::U(serial)]); // pong
+                self.send(self.wm_base, 3, [Arg::U(serial)]);
             }
             (Kind::Toplevel, 0) => {
                 let (w, h) = (a.i32(), a.i32());
@@ -774,7 +710,7 @@ impl Wl {
             (Kind::Toplevel, 1) => self.events.push_back(Event::Close),
             (Kind::XdgSurface, 0) => {
                 let serial = a.u32();
-                self.send(self.xdg_surface, 4, [Arg::U(serial)]); // ack_configure
+                self.send(self.xdg_surface, 4, [Arg::U(serial)]);
                 let (w, h, activated, maximized, square) = self.pending;
                 self.maximized = maximized;
                 self.events.push_back(Event::Configure { w, h, square });
@@ -799,7 +735,6 @@ impl Wl {
                 self.events.push_back(Event::PointerMove { x: x as f32 / 256.0, y: y as f32 / 256.0 });
             }
             (Kind::Pointer, 4) => {
-                // axis: vertical scroll in surface pixels; horizontal is not used by a terminal.
                 let (_time, axis, value) = (a.u32(), a.u32(), a.i32());
                 if axis == 0 {
                     self.axis.0 += value as f32 / 256.0;
@@ -824,7 +759,7 @@ impl Wl {
                     }
                 }
             }
-            (Kind::Keyboard, 1) => self.serial = a.u32(), // enter: its serial is valid for set_selection
+            (Kind::Keyboard, 1) => self.serial = a.u32(),
             (Kind::Keyboard, 2) => self.events.push_back(Event::KeyboardLeave),
             (Kind::Keyboard, 3) => {
                 let (serial, _time, key, state) = (a.u32(), a.u32(), a.u32(), a.u32());
@@ -840,23 +775,19 @@ impl Wl {
                 self.events.push_back(Event::RepeatInfo { rate, delay });
             }
             (Kind::DataDevice, 0) => {
-                // data_offer: a new offer, whose formats follow as events on it.
                 let id = a.u32();
                 self.offers.push(Offer { id, mimes: [false; 3] });
             }
             (Kind::DataDevice, 5) => {
-                // selection: the clipboard owner changed; offers that are not it are dead weight.
                 self.selection = a.u32();
                 let keep = self.selection;
                 let gone: Vec<u32> = self.offers.iter().map(|o| o.id).filter(|&i| i != keep).collect();
                 for id in gone {
-                    self.send(id, 2, []); // wl_data_offer.destroy
+                    self.send(id, 2, []);
                 }
                 self.offers.retain(|o| o.id == keep);
             }
             (Kind::DataSource, 1) => {
-                // send: another client wants our text, written to the fd it gave us. A thread, so a
-                // slow reader cannot stall the window.
                 let _mime = a.str();
                 if !self.in_fds.is_empty() {
                     let fd = self.in_fds.remove(0);
@@ -868,13 +799,12 @@ impl Wl {
                 }
             }
             (Kind::DataSource, 2) => {
-                // cancelled: someone else owns the clipboard now.
                 if id == self.source {
                     self.source = 0;
                     self.clip_out = String::new();
                 }
                 self.kinds[id as usize] = Kind::None;
-                self.send(id, 1, []); // wl_data_source.destroy
+                self.send(id, 1, []);
             }
             (Kind::Pointer, 3) => {
                 let (serial, time, button, state) = (a.u32(), a.u32(), a.u32(), a.u32());
@@ -885,43 +815,34 @@ impl Wl {
         }
     }
 
-    /// `wl_seat.capabilities`, the whole set each time: bit 0 is the pointer, bit 1 the keyboard. A
-    /// device that goes takes its object with it, and one that comes back needs a new object: an old
-    /// one never hears another event (wayland.xml, `wl_seat.capabilities`). They go and come back
-    /// across a suspend: NVIDIA's sleep hook switches the console, and Mutter lets go of every input
-    /// device while the session is not in front. Keeping the old objects left the window deaf to the
-    /// keyboard and the pointer after the laptop woke up.
     fn seat_caps(&mut self, caps: u32) {
-        // `release` came with wl_seat 3; before it, a dead object can only be left alone.
         let release = self.seat_version >= 3;
         if caps & 2 == 0 && self.keyboard != 0 {
             if release {
-                self.send(self.keyboard, 0, []); // wl_keyboard.release
+                self.send(self.keyboard, 0, []);
             }
             self.keyboard = 0;
-            self.events.push_back(Event::KeyboardLeave); // a held key stops repeating
+            self.events.push_back(Event::KeyboardLeave);
         }
         if caps & 1 == 0 && self.pointer != 0 {
             if self.cursor_device != 0 {
-                self.send(self.cursor_device, 0, []); // wp_cursor_shape_device_v1.destroy, before its pointer
+                self.send(self.cursor_device, 0, []);
                 self.cursor_device = 0;
             }
             if release {
-                self.send(self.pointer, 1, []); // wl_pointer.release
+                self.send(self.pointer, 1, []);
             }
             self.pointer = 0;
             self.axis = (0.0, 0);
             self.events.push_back(Event::PointerLeave);
         }
-        // The released ids keep their kind until the compositor's `delete_id`: an event already on the
-        // way to them is read as theirs (a keymap's file descriptor is taken, not left for the next one).
         if caps & 2 != 0 && self.keyboard == 0 {
             self.keyboard = self.new_obj(Kind::Keyboard);
-            self.send(self.seat, 1, [Arg::U(self.keyboard)]); // get_keyboard
+            self.send(self.seat, 1, [Arg::U(self.keyboard)]);
         }
         if caps & 1 != 0 && self.pointer == 0 {
             self.pointer = self.new_obj(Kind::Pointer);
-            self.send(self.seat, 0, [Arg::U(self.pointer)]); // get_pointer
+            self.send(self.seat, 0, [Arg::U(self.pointer)]);
             if self.cursor_manager != 0 {
                 self.cursor_device = self.new_obj(Kind::CursorShapeDevice);
                 self.send(self.cursor_manager, 1, [Arg::U(self.cursor_device), Arg::U(self.pointer)]);
@@ -929,21 +850,18 @@ impl Wl {
         }
     }
 
-    // ------------------------------------------------------------ pixels ---
-
     fn alloc_slot(&mut self, i: usize, w: usize, h: usize) -> io::Result<()> {
         let bytes = w * h * 4;
         let fd = memfd_create("axon-shm", MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING)?;
         ftruncate(&fd, bytes as u64)?;
-        // The compositor gets the file too: sealed, nobody can make it shorter than the mapping (a fault, not an error).
         fcntl_add_seals(&fd, SealFlags::SHRINK | SealFlags::SEAL)?;
         let px = shm::Pixels::map(&fd, w * h)?;
         let pool = self.new_obj(Kind::Pool);
-        self.send(self.shm, 0, [Arg::U(pool), Arg::Fd(fd), Arg::I(bytes as i32)]); // create_pool
+        self.send(self.shm, 0, [Arg::U(pool), Arg::Fd(fd), Arg::I(bytes as i32)]);
         let buf = self.new_obj(Kind::Buffer(i as u8));
         let (wi, hi) = (w as i32, h as i32);
-        self.send(pool, 0, [Arg::U(buf), Arg::I(0), Arg::I(wi), Arg::I(hi), Arg::I(wi * 4), Arg::U(ARGB8888)]); // create_buffer
-        self.send(pool, 1, []); // destroy: the buffer keeps the memory alive
+        self.send(pool, 0, [Arg::U(buf), Arg::I(0), Arg::I(wi), Arg::I(hi), Arg::I(wi * 4), Arg::U(ARGB8888)]);
+        self.send(pool, 1, []);
         self.slots[i] = Slot { id: buf, px: Some(px), w, h, busy: false };
         self.flush()
     }
@@ -951,14 +869,11 @@ impl Wl {
     fn free_slot(&mut self, i: usize) {
         let s = std::mem::replace(&mut self.slots[i], Slot::EMPTY);
         if s.allocated() {
-            self.kinds[s.id as usize] = Kind::None; // a late `release` must not touch the next buffer in this slot
-            self.send(s.id, 0, []); // wl_buffer.destroy
+            self.kinds[s.id as usize] = Kind::None;
+            self.send(s.id, 0, []);
         }
-        // `s` goes, and its mapping with it.
     }
 
-    /// The compositor owes us a frame callback or a buffer release and has been silent too long (it
-    /// drops them across a suspend, or while the window is hidden): forget both so drawing can go on.
     pub fn give_up_waiting(&mut self) {
         self.frame_pending = false;
         for s in &mut self.slots {
@@ -966,17 +881,11 @@ impl Wl {
         }
     }
 
-    /// A `w` x `h` framebuffer to draw into, holding what was last presented, or `None` while the
-    /// compositor still holds every buffer (wait for its `release` and ask again).
-    ///
-    /// One buffer is enough when the compositor releases it right after copying (Mutter does). One
-    /// that keeps it until the next attach gets a second buffer, filled with the current pixels, so
-    /// the renderer can go on repainting only what changed.
     pub fn framebuffer(&mut self, w: usize, h: usize) -> Option<&mut [u32]> {
         let cur = self.cur;
         if self.slots[cur].allocated() && (self.slots[cur].w, self.slots[cur].h) != (w, h) {
             for i in 0..2 {
-                self.free_slot(i); // resized: both buffers are the wrong size
+                self.free_slot(i);
             }
         }
         if !self.slots[cur].allocated() {
@@ -994,26 +903,22 @@ impl Wl {
             to.px.as_mut()?.get_mut().copy_from_slice(from.px.as_ref()?.get());
             self.cur = o;
         }
-        // Nothing else of ours touches a buffer the compositor is not reading.
         self.slots[self.cur].px.as_mut().map(shm::Pixels::get_mut)
     }
 
-    /// Shows what was drawn into the slice `framebuffer` returned, and asks for a frame callback.
     pub fn present(&mut self) {
         let s = &mut self.slots[self.cur];
         s.busy = true;
         let (id, w, h) = (s.id, s.w as i32, s.h as i32);
-        self.send(self.surface, 1, [Arg::U(id), Arg::I(0), Arg::I(0)]); // attach
-        self.send(self.surface, 9, [Arg::I(0), Arg::I(0), Arg::I(w), Arg::I(h)]); // damage_buffer
+        self.send(self.surface, 1, [Arg::U(id), Arg::I(0), Arg::I(0)]);
+        self.send(self.surface, 9, [Arg::I(0), Arg::I(0), Arg::I(w), Arg::I(h)]);
         let cb = self.new_obj(Kind::Frame);
-        self.send(self.surface, 3, [Arg::U(cb)]); // frame
-        self.send(self.surface, 6, []); // commit
+        self.send(self.surface, 3, [Arg::U(cb)]);
+        self.send(self.surface, 6, []);
         self.frame_pending = true;
     }
 }
 
-/// The keymap the compositor shares: `size` bytes of text in `fd`. Read at offsets (`pread`), not mapped: no
-/// `unsafe`, and the file's position, which other clients may share, is left where it was.
 fn read_keymap(fd: &OwnedFd, size: usize) -> Option<String> {
     let mut bytes = vec![0u8; size];
     let mut at = 0;
@@ -1047,7 +952,7 @@ mod tests {
         let mut b = Vec::new();
         b.extend_from_slice(&7u32.to_ne_bytes());
         b.extend_from_slice(&(-3i32).to_ne_bytes());
-        b.extend_from_slice(&6u32.to_ne_bytes()); // "hello" + NUL
+        b.extend_from_slice(&6u32.to_ne_bytes());
         b.extend_from_slice(b"hello\0\0\0");
         b.extend_from_slice(&4u32.to_ne_bytes());
         b.extend_from_slice(&[1, 2, 3, 4]);
@@ -1058,7 +963,6 @@ mod tests {
         assert_eq!(a.array(), &[1, 2, 3, 4]);
     }
 
-    /// What `send` queued, as (object, opcode, the arguments in words); the queue is emptied.
     fn sent(w: &mut Wl) -> Vec<(u32, u16, Vec<u32>)> {
         let out = std::mem::take(&mut w.out);
         let word = |i: usize| u32::from_ne_bytes(out[i..i + 4].try_into().unwrap());
@@ -1086,7 +990,7 @@ mod tests {
         };
         let key = |w: &mut Wl, id: u32| {
             w.events.clear();
-            ev(w, id, 3, &[7, 0, 30, 1]); // wl_keyboard.key: serial, time, KEY_A, pressed
+            ev(w, id, 3, &[7, 0, 30, 1]);
             matches!(w.events.pop_front(), Some(Event::Key { key: 30, pressed: true }))
         };
 
@@ -1095,24 +999,20 @@ mod tests {
         assert_eq!(sent(&mut w), [(seat, 1, vec![k1]), (seat, 0, vec![p1]), (cm, 1, vec![d1, p1])]);
         assert!(key(&mut w, k1));
 
-        // The console switches away: Mutter lets go of every device.
         w.events.clear();
         ev(&mut w, seat, 0, &[0]);
         assert_eq!(sent(&mut w), [(k1, 0, vec![]), (d1, 0, vec![]), (p1, 1, vec![])], "released, the shape device before its pointer");
         assert_eq!((w.keyboard, w.pointer, w.cursor_device), (0, 0, 0));
         assert!(matches!(w.events.make_contiguous(), [Event::KeyboardLeave, Event::PointerLeave]));
 
-        // It comes back: new objects, which are the ones that hear the keys.
         ev(&mut w, seat, 0, &[3]);
         let (k2, p2, d2) = (w.keyboard, w.pointer, w.cursor_device);
         assert!(k2 != k1 && p2 != p1 && d2 != d1, "an id is reused only after the compositor's delete_id");
         assert_eq!(sent(&mut w), [(seat, 1, vec![k2]), (seat, 0, vec![p2]), (cm, 1, vec![d2, p2])]);
         assert!(key(&mut w, k2));
 
-        // The same set again (a touch screen came, say) asks for nothing.
         ev(&mut w, seat, 0, &[7]);
         assert_eq!(sent(&mut w), []);
-        // The compositor is done with the old keyboard: its id is free again.
         ev(&mut w, DISPLAY, 1, &[k1]);
         assert!(matches!(w.kinds[k1 as usize], Kind::None) && w.free.contains(&k1));
     }
@@ -1132,7 +1032,6 @@ mod tests {
         let mut f = std::fs::File::from(fd.try_clone().unwrap());
         f.write_all(text.as_bytes()).unwrap();
         f.write_all(&[0]).unwrap();
-        // Another holder of the file left its position in the middle: the read must not care, nor move it.
         f.seek(std::io::SeekFrom::Start(5)).unwrap();
         assert_eq!(read_keymap(&fd, text.len() + 1).as_deref(), Some(&*text), "the text, without its NUL");
         assert_eq!(f.stream_position().unwrap(), 5);

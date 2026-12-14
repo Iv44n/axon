@@ -1,17 +1,3 @@
-//! Own Win32 window (ADR 0039): the Windows counterpart of `wl.rs`. One top-level window without a frame whose pixels
-//! are a CPU-drawn ARGB buffer (`UpdateLayeredWindow`, per-pixel alpha, so the glass, the rounded corners and the
-//! shadow the renderer paints are the window), and the same few methods `wlapp.rs` calls on the Wayland client.
-//!
-//! The window is the whole buffer, shadow margin included, as on Wayland. Moving, resizing and maximizing are done
-//! here, not by the system's frame (there is none): a drag is a few `SetWindowPos` calls driven by the mouse messages,
-//! so the app is redrawn at every size on the way, in its own loop. Keys are translated here with the system's layout
-//! (`ToUnicodeEx`: dead keys, AltGr) into the `Key` the app already understands; nothing is linked beyond
-//! `windows-sys`' declarations.
-//!
-//! Messages are pumped by `read_events` and the window procedure turns them into `Event`s in a queue; no reference to
-//! the state lives across a call into the system, because the window procedure runs inside many of them.
-//!
-//! Every call into Win32 is `unsafe`: this module is allowed it (ADR 0049), the rest of the crate is not.
 #![allow(unsafe_code)]
 use std::{
     collections::VecDeque,
@@ -46,22 +32,14 @@ use crate::{
     plat::{Event, Key, Mods, cursor},
 };
 
-/// Smallest window the title bar and a usable grid fit in (the same as the Wayland client's).
 const MIN_SIZE: (i32, i32) = (320, 200);
-/// What a first window measures, before the user changes it: the window itself, without its shadow.
 const FIRST_SIZE: (i32, i32) = (1000, 640);
-/// `CF_UNICODETEXT`.
 const CF_UNICODETEXT: u32 = 13;
-/// `WM_MOUSELEAVE` (declared with the common controls, which this window does not use).
 const WM_MOUSELEAVE: u32 = 0x02A3;
-/// The wheel's notch (`WHEEL_DELTA`).
 const WHEEL_DELTA: i32 = 120;
-/// Window-class name and the application identity the taskbar groups windows by.
 const CLASS: &str = "axon_window";
 const APP_ID: &str = "axon.terminal";
-/// The window's icon: `assets/axon.ico`, PNG images from 16 to 256 px.
 const ICON: &[u8] = include_bytes!("../assets/axon.ico");
-/// The PNG of the icon file's smallest image that is at least `px` wide.
 fn ico_png(ico: &[u8], px: u32) -> Option<&[u8]> {
     let count = u16::from_le_bytes(ico.get(4..6)?.try_into().ok()?) as usize;
     let mut best: Option<(u32, &[u8])> = None;
@@ -77,7 +55,6 @@ fn ico_png(ico: &[u8], px: u32) -> Option<&[u8]> {
     best.map(|(_, png)| png)
 }
 
-/// An icon `px` wide from the embedded file, or null (the window then has the system's default).
 fn load_icon(px: i32) -> HICON {
     let Some(png) = ico_png(ICON, px as u32) else { return null_mut() };
     // SAFETY: `png` is a valid slice for the call; the icon lives as long as the process, which uses it for its window.
@@ -92,44 +69,33 @@ fn hiword(v: isize) -> i32 {
     ((v >> 16) & 0xffff) as u16 as i32
 }
 
-/// Signed x and y of a mouse message's `lParam`.
 fn point_of(lp: isize) -> (i32, i32) {
     (loword(lp) as i16 as i32, hiword(lp) as i16 as i32)
 }
 
-/// A window or a resize in progress, driven by the mouse until its button goes up.
 enum Drag {
-    /// The cursor and the window's corner when it began.
     Move { cursor: POINT, origin: POINT },
-    /// The edges (`EDGE_*`) being pulled, the cursor and the window's rectangle when it began.
     Resize { edges: u32, cursor: POINT, rect: RECT },
 }
 
 struct State {
     hwnd: HWND,
     events: VecDeque<Event>,
-    /// The buffer the window shows: a DIB section in a memory DC, `bw` x `bh` pixels of premultiplied ARGB.
     dc: HDC,
     bmp: HBITMAP,
     bits: *mut u32,
     bw: usize,
     bh: usize,
-    /// Maximized by us (`toggle_maximized`), and the rectangle to go back to.
     maximized: bool,
     normal: RECT,
-    /// Where the window is inside the buffer and the band around it that takes the pointer (`set_geometry`).
     geo: (i32, i32, i32, i32),
     grab: Option<i32>,
     cursor: HCURSOR,
-    /// `WM_MOUSELEAVE` is asked for, and the pointer is inside what takes it.
     tracking: bool,
     inside: bool,
-    /// Buttons held: the mouse is captured while any is.
     held: u8,
     drag: Option<Drag>,
-    /// What the wheel has turned that is not yet a notch.
     wheel: i32,
-    /// The last client size told to the app.
     client: (i32, i32),
 }
 
@@ -157,8 +123,6 @@ impl State {
         }
     }
 
-    /// Whether `(x, y)` is where the pointer belongs to the window: its geometry and the grab band around it, the
-    /// whole buffer when maximized. The rest of the shadow is not ours (the input region of the Wayland client).
     fn takes(&self, x: i32, y: i32) -> bool {
         let (gx, gy, gw, gh) = self.geo;
         let g = match self.grab {
@@ -168,7 +132,6 @@ impl State {
         x >= gx - g && y >= gy - g && x < gx + gw + g && y < gy + gh + g
     }
 
-    /// The size the app is told from a client size: what the window is without its shadow.
     fn configure(&mut self, cw: i32, ch: i32) {
         if (cw, ch) == self.client || cw <= 0 || ch <= 0 {
             return;
@@ -178,7 +141,6 @@ impl State {
         self.events.push_back(Event::Configure { w: cw - 2 * ml as i32, h: ch - (mt + mb) as i32, square: self.maximized });
     }
 
-    /// A new buffer of `w` x `h` pixels (cleared: the app paints it all).
     fn realloc(&mut self, w: usize, h: usize) -> bool {
         // SAFETY: plain GDI calls on handles this state owns; the DIB section's memory lives as long as `bmp`.
         unsafe {
@@ -192,7 +154,7 @@ impl State {
             bi.bmiHeader = BITMAPINFOHEADER {
                 biSize: size_of::<BITMAPINFOHEADER>() as u32,
                 biWidth: w as i32,
-                biHeight: -(h as i32), // top-down
+                biHeight: -(h as i32),
                 biPlanes: 1,
                 biBitCount: 32,
                 biCompression: BI_RGB,
@@ -221,26 +183,21 @@ impl State {
     }
 }
 
-/// The window layer: one window, a queue of what happened to it.
 pub struct Win {
-    /// Owned, freed in `Drop`; the window procedure reaches it through the window's user data.
     st: *mut State,
 }
 
 // SAFETY: the window and its state belong to the thread that made them and `Win` is used from that thread only.
 impl Win {
-    /// The state. No reference to it may live across a call into the system (the window procedure mutates it).
     #[allow(clippy::mut_from_ref)]
     fn s(&self) -> &mut State {
         // SAFETY: `st` is valid from `connect` to `drop`; callers keep the reference to a statement.
         unsafe { &mut *self.st }
     }
 
-    /// Makes the window, hidden until the first frame is presented, and queues its first size.
     pub fn connect(title: &str, _app_id: &str) -> io::Result<Win> {
         // SAFETY: Win32 calls with valid arguments; the state pointer outlives the window (freed in `Drop` after it).
         unsafe {
-            // Windows of this process group in the taskbar under one identity, not under the executable's.
             SetCurrentProcessExplicitAppUserModelID(wide(APP_ID).as_ptr());
             let inst = GetModuleHandleW(null());
             let class = wide(CLASS);
@@ -298,21 +255,15 @@ impl Win {
         }
     }
 
-    // --------------------------------------------------------- the loop --
-
-    /// Blocks until a message arrives or `timeout_ms` passes (`None` = forever).
     pub fn wait(&self, timeout_ms: Option<i64>) -> io::Result<()> {
         wait_messages(None, timeout_ms.map(|ms| Duration::from_millis(ms.max(0) as u64))).map(|_| ())
     }
 
-    /// Blocks until a message arrives, `wake` is signalled or `timeout` passes (`None` = forever): `(messages may be
-    /// waiting, wake was signalled)`. Asking for the messages is cheap, so the first is always true.
     pub fn wait_wake(&self, wake: &Wake, timeout: Option<Duration>) -> io::Result<(bool, bool)> {
         let woken = wait_messages(Some(wake.raw()), timeout)?;
         Ok((true, woken))
     }
 
-    /// Handles every message waiting (the window procedure queues the events they mean).
     pub fn read_events(&mut self) -> io::Result<()> {
         // SAFETY: the standard message pump; `msg` is a valid MSG for each call. No `TranslateMessage`: keys are
         // translated by hand (`translate`), the system's second translation would type everything twice.
@@ -333,33 +284,27 @@ impl Win {
         self.s().events.pop_front()
     }
 
-    /// Nothing is buffered between the app and the window: there is nothing to send.
     pub fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
 
-    /// There is no frame callback: a frame can always be drawn.
     pub fn frame_pending(&self) -> bool {
         false
     }
 
     pub fn give_up_waiting(&mut self) {}
 
-    // ------------------------------------------------------------ window --
-
     pub fn set_title(&mut self, title: &str) {
         // SAFETY: a valid window and a NUL-terminated UTF-16 string.
         unsafe { SetWindowTextW(self.s().hwnd, wide(title).as_ptr()) };
     }
 
-    /// Where the window is inside the buffer and the band around it that takes the pointer.
     pub fn set_geometry(&mut self, x: i32, y: i32, w: i32, h: i32, grab: Option<i32>) {
         let s = self.s();
         s.geo = (x, y, w, h);
         s.grab = grab;
     }
 
-    /// The compositor blurs behind a Wayland window; Windows has no call that does so for a window like this one.
     pub fn blur_supported(&self) -> bool {
         false
     }
@@ -371,21 +316,18 @@ impl Win {
         unsafe { ShowWindow(self.s().hwnd, SW_MINIMIZE) };
     }
 
-    /// Fills the work area (the screen without the taskbar) or goes back to where the window was.
     pub fn toggle_maximized(&mut self) {
         toggle_maximized(self.st);
     }
 
-    /// Starts moving the window with the pointer, which holds the button that was pressed.
     pub fn begin_move(&mut self) {
         let st = self.st;
         // SAFETY: valid window; the drag is state of ours, ended by the button going up or the capture being lost.
         unsafe {
             if GetKeyState(VK_LBUTTON as i32) >= 0 {
-                return; // the button is already up: nothing to drag
+                return;
             }
             if (*st).maximized {
-                // Pulled from the top of a maximized window: it comes back to its size under the pointer.
                 let mut p: POINT = zeroed();
                 GetCursorPos(&mut p);
                 let work = work_area((*st).hwnd);
@@ -406,7 +348,6 @@ impl Win {
         }
     }
 
-    /// Starts pulling the window by `edges` (`geom::EDGE_*` bits).
     pub fn begin_resize(&mut self, edges: u32) {
         let st = self.st;
         // SAFETY: as in `begin_move`.
@@ -424,7 +365,6 @@ impl Win {
         }
     }
 
-    /// The pointer's shape (`plat::cursor`) as Windows draws it.
     pub fn set_cursor(&mut self, shape: u32) {
         let id = match shape {
             cursor::POINTER => IDC_HAND,
@@ -444,9 +384,6 @@ impl Win {
         }
     }
 
-    // ---------------------------------------------------------- self-test --
-
-    /// The window's rectangle on the screen (the whole buffer, shadow included): left, top, right, bottom.
     pub fn screen_rect(&self) -> [i32; 4] {
         // SAFETY: a valid window and a RECT to fill.
         unsafe {
@@ -456,16 +393,11 @@ impl Win {
         }
     }
 
-    /// The self-test's hand on the mouse (`selftest.rs`): the pointer goes to `(x, y)` of the screen and the left
-    /// button is pressed there (`Some(true)`), let go (`Some(false)`) or left as it is (`None`). It goes through the
-    /// system's input as a mouse's does, so the window procedure, `GetKeyState` and the capture see a hand. False when
-    /// the system refused it (no input desktop).
     pub fn selftest_mouse(&mut self, x: i32, y: i32, left: Option<bool>) -> bool {
         // SAFETY: plain metrics and one INPUT of the size given.
         unsafe {
             let (vx, vy) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN));
             let (vw, vh) = (GetSystemMetrics(SM_CXVIRTUALSCREEN).max(2), GetSystemMetrics(SM_CYVIRTUALSCREEN).max(2));
-            // Absolute positions are 0..=65535 across the whole desktop.
             let norm = |p: i32, o: i32, n: i32| ((i64::from(p - o) * 65535 + i64::from(n - 1) / 2) / i64::from(n - 1)) as i32;
             let mut flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
             match left {
@@ -479,9 +411,6 @@ impl Win {
         }
     }
 
-    // --------------------------------------------------------- clipboard --
-
-    /// Puts `text` on the clipboard (lines end in CR LF there).
     pub fn set_clipboard(&mut self, text: &str) {
         let mut data: Vec<u16> = Vec::with_capacity(text.len() + 1);
         let mut prev = 0u16;
@@ -508,7 +437,7 @@ impl Win {
                     std::ptr::copy_nonoverlapping(data.as_ptr(), p, data.len());
                     GlobalUnlock(h);
                     if SetClipboardData(CF_UNICODETEXT, h as HANDLE).is_null() {
-                        GlobalFree(h); // not taken: still ours
+                        GlobalFree(h);
                     }
                 }
             }
@@ -516,7 +445,6 @@ impl Win {
         }
     }
 
-    /// The text on the clipboard (lines end in LF here), if it holds text.
     pub fn clipboard_text(&mut self) -> Option<String> {
         // SAFETY: as in `set_clipboard`; the memory is read, as UTF-16 up to its NUL, only while locked.
         unsafe {
@@ -541,10 +469,6 @@ impl Win {
         }
     }
 
-    // ------------------------------------------------------------ pixels --
-
-    /// The pixels of the window, `w` x `h`, premultiplied ARGB, as they were left by the last frame (the renderer
-    /// repaints only what changed). A new size gives a cleared buffer.
     pub fn framebuffer(&mut self, w: usize, h: usize) -> Option<&mut [u32]> {
         let s = self.s();
         if (s.bw, s.bh) != (w, h) || s.bits.is_null() {
@@ -556,7 +480,6 @@ impl Win {
         Some(unsafe { std::slice::from_raw_parts_mut(self.s().bits, w * h) })
     }
 
-    /// Shows what was drawn: the window becomes the buffer (its size too) with its own alpha.
     pub fn present(&mut self) {
         let st = self.st;
         // SAFETY: valid window and a memory DC holding the DIB section; the call may resize the window, which runs the
@@ -592,8 +515,6 @@ impl Drop for Win {
     }
 }
 
-/// Takes the mouse for `hwnd`, unless it has it already: the press that starts a drag took it (`WM_LBUTTONDOWN`), and
-/// asking again sends the window a `WM_CAPTURECHANGED` about itself.
 unsafe fn capture(hwnd: HWND) {
     // SAFETY: a valid window of this thread.
     unsafe {
@@ -603,7 +524,6 @@ unsafe fn capture(hwnd: HWND) {
     }
 }
 
-/// Opens the clipboard, trying a few times: another program may hold it for a moment.
 unsafe fn open_clipboard(hwnd: HWND) -> bool {
     for _ in 0..10 {
         // SAFETY: documented to be callable with any window handle or null.
@@ -615,9 +535,6 @@ unsafe fn open_clipboard(hwnd: HWND) -> bool {
     false
 }
 
-/// Waits for a message in this thread's queue or for `handle`, up to `timeout`. True when it was `handle`.
-/// What the PTY threads signal to wake the app's loop (`plat::Wake`): an auto-reset event, waited on together with
-/// the message queue. `OwnedHandle` closes it and may cross threads, so it needs no `Drop` and no `unsafe impl`.
 pub struct Wake(std::os::windows::io::OwnedHandle);
 
 impl Wake {
@@ -634,13 +551,11 @@ impl Wake {
         std::os::windows::io::AsRawHandle::as_raw_handle(&self.0)
     }
 
-    /// Makes the wait return; any number of signals before it count as one.
     pub fn signal(&self) {
         // SAFETY: a live event handle.
         unsafe { windows_sys::Win32::System::Threading::SetEvent(self.raw()) };
     }
 
-    /// Takes the signal back, so the next wait blocks again.
     pub fn clear(&self) {
         // SAFETY: a live event handle.
         unsafe { windows_sys::Win32::System::Threading::ResetEvent(self.raw()) };
@@ -648,7 +563,6 @@ impl Wake {
 }
 
 fn wait_messages(handle: Option<HANDLE>, timeout: Option<Duration>) -> io::Result<bool> {
-    // Whole milliseconds, rounded up: a wait that ends a hair early would only go round again.
     let ms = timeout.map_or(INFINITE, |d| (d.as_nanos().div_ceil(1_000_000)).min(u128::from(u32::MAX - 1)) as u32);
     let handles = handle.map_or([null_mut(); 1], |h| [h]);
     let count = handle.is_some() as u32;
@@ -660,7 +574,6 @@ fn wait_messages(handle: Option<HANDLE>, timeout: Option<Duration>) -> io::Resul
     }
 }
 
-/// The work area (the monitor without the taskbar) of the monitor `hwnd` is on.
 unsafe fn work_area(hwnd: HWND) -> RECT {
     // SAFETY: `mi` is a valid MONITORINFO with its size set.
     unsafe {
@@ -696,8 +609,6 @@ fn toggle_maximized(st: *mut State) {
     }
 }
 
-// ------------------------------------------------------------- messages --
-
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     // SAFETY: the state pointer is the one `connect` made, set at creation and cleared before the window is destroyed.
     unsafe {
@@ -717,14 +628,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     }
 }
 
-/// What axon does with a message; `None` leaves it to the system.
 unsafe fn handle(s: &mut State, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
     // SAFETY: calls into the system with the window's own handles and the message's own arguments.
     unsafe {
         match msg {
-            // No frame: the client area is the whole window.
             WM_NCCALCSIZE if wp != 0 => Some(0),
-            // The default would paint an inactive frame (there is none) and flash.
             WM_NCACTIVATE => Some(DefWindowProcW(hwnd, msg, wp, -1)),
             WM_ERASEBKGND => Some(1),
             WM_PAINT => {
@@ -755,7 +663,6 @@ unsafe fn handle(s: &mut State, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                 s.events.push_back(Event::Close);
                 Some(0)
             }
-            // The system menu (Alt+Space) and the menu bar (a bare Alt, F10) are not ours; maximize and restore are.
             WM_SYSCOMMAND => match (wp & 0xfff0) as u32 {
                 SC_KEYMENU => Some(0),
                 SC_MAXIMIZE if !s.maximized => {
@@ -772,8 +679,6 @@ unsafe fn handle(s: &mut State, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                 SetCursor(s.cursor);
                 Some(1)
             }
-            // `lParam` is the window that takes the capture. It is this one when it asks again for a capture it holds,
-            // and Windows says so all the same: only another window ends a drag.
             WM_CAPTURECHANGED => {
                 if lp as HWND != hwnd {
                     s.drag = None;
@@ -792,8 +697,6 @@ unsafe fn handle(s: &mut State, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                     TrackMouseEvent(&mut t);
                     s.tracking = true;
                 }
-                // A held button keeps the pointer, over the shadow or off the window too (Wayland's implicit grab): a
-                // selection, a pane's boundary or a row dragged past the edge goes on following it.
                 if s.held != 0 || s.takes(x, y) {
                     s.inside = true;
                     s.events.push_back(Event::PointerMove { x: x as f32, y: y as f32 });
@@ -820,7 +723,6 @@ unsafe fn handle(s: &mut State, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                 let pressed = matches!(msg, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN);
                 let (x, y) = point_of(lp);
                 if s.drag.is_some() {
-                    // The button that moved the window goes up: the drag ends and the app never hears of the press.
                     if !pressed && bit == 1 {
                         s.drag = None;
                         s.held = 0;
@@ -830,13 +732,12 @@ unsafe fn handle(s: &mut State, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                 }
                 if pressed {
                     if !s.takes(x, y) {
-                        return Some(0); // the shadow beyond the grab band: not ours
+                        return Some(0);
                     }
                     if s.held == 0 {
                         SetCapture(hwnd);
                     }
                     s.held |= bit;
-                    // Moves are not sent while no button is down and the pointer is over nothing of ours: say where it is.
                     s.events.push_back(Event::PointerMove { x: x as f32, y: y as f32 });
                 } else {
                     if s.held & bit == 0 {
@@ -855,14 +756,12 @@ unsafe fn handle(s: &mut State, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                 let notches = s.wheel / WHEEL_DELTA;
                 if notches != 0 {
                     s.wheel -= notches * WHEEL_DELTA;
-                    // Windows counts a wheel turned away from the user as positive, the app counts down as positive.
                     s.events.push_back(Event::Scroll { pixels: 0.0, clicks: -notches });
                 }
                 Some(0)
             }
             WM_KEYDOWN | WM_SYSKEYDOWN => {
                 let vk = wp as u32;
-                // Alt+F4 closes the window: the system's own.
                 if msg == WM_SYSKEYDOWN && vk == VK_F4 as u32 {
                     return None;
                 }
@@ -877,7 +776,6 @@ unsafe fn handle(s: &mut State, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
     }
 }
 
-/// Moves or resizes the window to where the pointer has taken it.
 fn drag_to(s: &mut State) {
     // SAFETY: valid window, and `p` is a valid POINT. `SetWindowPos` runs the window procedure (a `WM_SIZE` that
     // queues the new size), so nothing of `s` is borrowed across it.
@@ -914,14 +812,11 @@ fn drag_to(s: &mut State) {
     }
 }
 
-// ------------------------------------------------------------------ keys --
-
-/// X11 keysyms of the keys that are not characters (what `input.rs` and the shortcuts speak, as `xkb.rs` gives them).
 fn special_sym(vk: u16, extended: bool) -> Option<u32> {
     Some(match vk {
         VK_BACK => 0xff08,
         VK_TAB => 0xff09,
-        VK_RETURN if extended => 0xff8d, // the keypad's
+        VK_RETURN if extended => 0xff8d,
         VK_RETURN => 0xff0d,
         VK_ESCAPE => 0xff1b,
         VK_HOME => 0xff50,
@@ -939,7 +834,6 @@ fn special_sym(vk: u16, extended: bool) -> Option<u32> {
     })
 }
 
-/// Keys that change a state and type nothing by themselves.
 fn is_modifier(vk: u16) -> bool {
     matches!(
         vk,
@@ -952,15 +846,11 @@ fn down(vk: u16) -> bool {
     unsafe { GetKeyState(vk as i32) < 0 }
 }
 
-/// The modifiers held now. AltGr is how Windows spells "the third level of this layout": it reports Ctrl and Alt both,
-/// and is neither for what a program is sent.
 pub fn mods() -> Mods {
     let altgr = down(VK_RMENU) && down(VK_LCONTROL);
     Mods { shift: down(VK_SHIFT), ctrl: down(VK_CONTROL) && !altgr, alt: down(VK_MENU) && !altgr }
 }
 
-/// What the key pressed by a `WM_KEYDOWN` means, with the layout in use. `None` for a key that is only a modifier,
-/// for a dead key (it is kept by the system and joins the next one) and for one the layout gives nothing for.
 fn translate(vk: u32, lp: LPARAM) -> Option<Key> {
     let vk = vk as u16;
     if is_modifier(vk) {
@@ -971,7 +861,6 @@ fn translate(vk: u32, lp: LPARAM) -> Option<Key> {
     if let Some(sym) = special_sym(vk, extended) {
         return Some(Key { sym, text: String::new(), mods: m });
     }
-    // The keypad: its own keysyms, so the shortcuts that name them (Ctrl and + - 0 for the size) work from it.
     let keypad = match vk {
         VK_NUMPAD0..=VK_NUMPAD9 => Some((0xffb0 + (vk - VK_NUMPAD0) as u32, (b'0' + (vk - VK_NUMPAD0) as u8) as char)),
         VK_MULTIPLY => Some((0xffaa, '*')),
@@ -984,8 +873,6 @@ fn translate(vk: u32, lp: LPARAM) -> Option<Key> {
     if let Some((sym, c)) = keypad {
         return Some(Key { sym, text: c.to_string(), mods: m });
     }
-    // Ask the layout for the character, without Control and Alt (a program is told those separately, and with Control
-    // held the system answers with a C0 code): except AltGr, which is the layout's own third level.
     let mut state = [0u8; 256];
     // SAFETY: `state` is the 256 bytes the call fills; `buf` holds `buf.len()` UTF-16 units; the layout is the thread's.
     let n = unsafe {
@@ -1000,7 +887,7 @@ fn translate(vk: u32, lp: LPARAM) -> Option<Key> {
         let layout = GetKeyboardLayout(0);
         let n = ToUnicodeEx(vk as u32, scan, state.as_ptr(), buf.as_mut_ptr(), buf.len() as i32, 0, layout);
         if n <= 0 {
-            return None; // a dead key (n < 0: the system holds it for the next key) or nothing typed
+            return None;
         }
         String::from_utf16_lossy(&buf[..n as usize])
     };
@@ -1008,7 +895,6 @@ fn translate(vk: u32, lp: LPARAM) -> Option<Key> {
     Some(Key { sym, text: n, mods: m })
 }
 
-/// Where the pointer is on the screen.
 pub fn cursor_pos() -> (i32, i32) {
     let mut p = POINT { x: 0, y: 0 };
     // SAFETY: a POINT to fill.
@@ -1026,7 +912,6 @@ mod tests {
             let png = ico_png(ICON, px).unwrap_or_else(|| panic!("no image for {px} px"));
             assert!(png.starts_with(b"\x89PNG"), "{px} px is not a PNG");
         }
-        // An odd size takes the next bigger image; bigger than all has none.
         assert_eq!(ico_png(ICON, 20).map(<[u8]>::len), ico_png(ICON, 24).map(<[u8]>::len));
         assert!(ico_png(ICON, 257).is_none());
     }
