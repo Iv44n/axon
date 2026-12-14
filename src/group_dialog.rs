@@ -1,16 +1,3 @@
-//! The group dialog ([0029](../knowledge/decisions/workspace/0029-group-dialog-menus-rename-toasts.md)), after the reference's
-//! `#gdialog` and `openGroupDialog`: a name, one of the eight colours, the windows to put in the group, the
-//! templates that open new windows with it, an error line, a summary, Cancel and Create; in edit mode (`Edit group`)
-//! only the name and the colour. It is an overlay built from the kit (`Modal`, `Field`, `button`): a pure
-//! function of its state and the window, painted over the grid while it is open, nothing kept between frames.
-//!
-//! The dialog checks its own form (`groups::check`: an empty name, a name another group has, nothing chosen)
-//! and shows the reason in its error line; the app hears only of a valid submission, which the dialog leaves in
-//! a cell it shares with it (`Submit`) before it answers `Out::Run(CMD_SUBMIT)`.
-//!
-//! Keyboard: Tab goes name, colours, windows, templates, Cancel, Create (the windows and templates are absent in edit
-//! mode); arrows pick a colour or a template, move in the windows, Space ticks one, Enter submits (Esc closes: the
-//! stack does that). The body scrolls when the card does not fit the window; the windows' list has its own wheel.
 use std::{cell::RefCell, rc::Rc, time::Instant};
 
 use crate::{
@@ -26,12 +13,9 @@ use crate::{
     plat::Key,
 };
 
-/// The tag the dialog is opened under on the overlay stack, and the command it runs when the form is valid.
 pub const TAG: u32 = 0x4744_4c47;
 pub const CMD_SUBMIT: u32 = 1;
 
-/// A window the dialog offers to put in the group: its id (what the app knows it by), its name, its folder and
-/// the group it is in now, if any (name and colour).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WinRow {
     pub id: u64,
@@ -40,20 +24,15 @@ pub struct WinRow {
     pub group: Option<(String, u8)>,
 }
 
-/// What the dialog is opened with.
 pub struct Init {
-    /// The id of the group being edited, or none for a new one.
     pub edit: Option<u32>,
     pub name: String,
     pub color: u8,
     pub wins: Vec<WinRow>,
-    /// The windows ticked at first (their ids).
     pub picked: Vec<u64>,
-    /// The names the other groups have.
     pub taken: Vec<String>,
 }
 
-/// A valid form: what the app does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Submit {
     pub edit: Option<u32>,
@@ -63,10 +42,8 @@ pub struct Submit {
     pub template: Template,
 }
 
-/// Where the dialog leaves its answer.
 pub type Answer = Rc<RefCell<Option<Submit>>>;
 
-/// Where the keyboard is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Zone {
     Name,
@@ -81,7 +58,6 @@ impl Zone {
     const ALL: [Zone; 6] = [Zone::Name, Zone::Colors, Zone::Members, Zone::Templates, Zone::Cancel, Zone::Create];
 }
 
-/// What the pointer is over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hover {
     None,
@@ -93,17 +69,11 @@ pub enum Hover {
     Create,
 }
 
-// -------------------------------------------------------------- measures --
-
-/// The reference's measures, in pixels. The card is 470 wide; inside its 1 px border the head is 43 tall (18 above the
-/// title, 4 under it), the body has 4 above its fields and 8 under them, the footer is 63 (a hairline, 14, a 34 px
-/// button, 14). A field (`.field`) has 8 of padding around a 17 px label, a 7 px gap and its control.
 const CARD_W: i32 = 470;
 const HEAD_H: i32 = 43;
 const FOOT_H: i32 = 63;
 const BODY_TOP: i32 = 4;
 const BODY_BOTTOM: i32 = 8;
-/// The content's left edge from the card's: the body's 10 and the field's 10 of padding.
 const SIDE: i32 = 20;
 const FIELD_PAD: i32 = 8;
 const LABEL_H: i32 = 17;
@@ -113,9 +83,7 @@ const ERR_H: i32 = 21;
 const SWATCH: i32 = 24;
 const SWATCH_GAP: i32 = 10;
 const COLOR_H: i32 = FIELD_PAD + LABEL_H + LABEL_GAP + 30 + FIELD_PAD;
-/// The windows' list: a box 150 tall with 4 of padding, rows of 30 with 2 between them, a gutter for its scrollbar.
 const MEMBERS_BOX: i32 = 150;
-/// In a window too short for the card the list gives up height before the body has to scroll, down to this (two rows).
 const MEMBERS_MIN: i32 = 2 * BOX_PAD + 2 + 2 * ROW_PITCH - 2;
 const ROW_H: i32 = 30;
 const ROW_PITCH: i32 = 32;
@@ -124,10 +92,8 @@ const GUTTER: i32 = 10;
 const TPL_BOX: i32 = 75;
 const TPL_GAP: i32 = 8;
 const TPL_H: i32 = FIELD_PAD + LABEL_H + LABEL_GAP + TPL_BOX + FIELD_PAD;
-/// The error line is 17 tall with 4 under it.
 const RED: [f32; 3] = [1.0, 0.553, 0.553];
 
-/// Where each part of the body starts, from the body's top before scrolling, and how tall it all is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Plan {
     name: i32,
@@ -138,9 +104,7 @@ struct Plan {
     total: i32,
 }
 
-/// Where everything is for a card at `card` (window pixels), with the body scrolled.
 struct Lay {
-    /// The body's viewport.
     body: Rect,
     name: Rect,
     name_label: i32,
@@ -154,7 +118,6 @@ struct Lay {
     cancel: Rect,
     create: Rect,
     foot: i32,
-    /// The left edge of the content.
     x: i32,
 }
 
@@ -169,9 +132,7 @@ pub struct GroupDialog {
     template: Template,
     error: Option<FormError>,
     zone: Zone,
-    /// The row the keyboard is on in the windows' list.
     cursor: usize,
-    /// How far the body and the windows' list are scrolled.
     scroll: i32,
     list_scroll: i32,
     hover: Hover,
@@ -181,10 +142,8 @@ pub struct GroupDialog {
 }
 
 impl GroupDialog {
-    /// A dialog opened with `init`; the answer goes to `out`.
     pub fn new(init: Init, out: Answer) -> GroupDialog {
         let picked = init.wins.iter().map(|w| init.picked.contains(&w.id)).collect();
-        // A new group with no window chosen starts with "one window" ticked, as the reference does.
         let template = if init.edit.is_none() && !init.wins.iter().any(|w| init.picked.contains(&w.id)) { Template::One } else { Template::None };
         let mut name = Field::new(groups::NAME_MAX, tr(Str::OvFieldNameHint));
         name.set(&init.name);
@@ -210,8 +169,6 @@ impl GroupDialog {
         }
     }
 
-    // ----------------------------------------------------------- the form --
-
     pub fn is_edit(&self) -> bool {
         self.edit.is_some()
     }
@@ -236,17 +193,14 @@ impl GroupDialog {
         self.template
     }
 
-    /// The ids of the windows ticked.
     pub fn members(&self) -> Vec<u64> {
         self.wins.iter().zip(&self.picked).filter(|(_, on)| **on).map(|(w, _)| w.id).collect()
     }
 
-    /// How many windows the group will have: the ones ticked and the ones the template opens.
     pub fn total(&self) -> usize {
         self.picked.iter().filter(|&&on| on).count() + self.template.count()
     }
 
-    /// The zones the keyboard can be in: the windows and the templates are not there when editing.
     fn zones(&self) -> impl Iterator<Item = Zone> + '_ {
         Zone::ALL.into_iter().filter(|z| !(self.is_edit() && matches!(z, Zone::Members | Zone::Templates)))
     }
@@ -257,7 +211,6 @@ impl GroupDialog {
         self.zone = zs[(i + d).rem_euclid(zs.len() as isize) as usize];
     }
 
-    /// Checks the form; a valid one is left in the shared cell. The error line says what is wrong.
     fn submit(&mut self) -> Out {
         let taken: Vec<&str> = self.taken.iter().map(String::as_str).collect();
         let members = self.members();
@@ -288,9 +241,6 @@ impl GroupDialog {
         self.error = None;
     }
 
-    // ------------------------------------------------------------ geometry --
-
-    /// The windows' box height in a card `card_h` tall: 150, or less when the card was cut to fit the window.
     fn bh(&self, card_h: i32) -> i32 {
         if self.is_edit() { MEMBERS_BOX } else { (MEMBERS_BOX - (self.natural_h() - card_h).max(0)).clamp(MEMBERS_MIN, MEMBERS_BOX) }
     }
@@ -317,7 +267,6 @@ impl GroupDialog {
         Plan { name, err, color, members, tpls, total: y + BODY_BOTTOM }
     }
 
-    /// The card's height with everything shown.
     fn natural_h(&self) -> i32 {
         2 + HEAD_H + self.plan(MEMBERS_BOX).total + FOOT_H
     }
@@ -326,7 +275,6 @@ impl GroupDialog {
         Modal { h: self.natural_h(), ..self.modal }
     }
 
-    /// The body's viewport height in a card `card_h` tall, and how far the body can scroll.
     fn view_h(card_h: i32) -> i32 {
         (card_h - 2 - HEAD_H - FOOT_H).max(0)
     }
@@ -335,12 +283,10 @@ impl GroupDialog {
         (self.plan(self.bh(card_h)).total - GroupDialog::view_h(card_h)).max(0)
     }
 
-    /// How tall the windows' rows are together, and how far the list can scroll.
     fn list_content(&self) -> i32 {
         (self.wins.len() as i32 * ROW_PITCH - 2).max(0)
     }
 
-    /// The rows' viewport in a box `bh` tall, how far they can scroll, and whether they do not all fit.
     fn list_view(bh: i32) -> i32 {
         bh - 2 - 2 * BOX_PAD
     }
@@ -387,12 +333,10 @@ impl GroupDialog {
         }
     }
 
-    /// The swatch `i`'s box.
     fn swatch(l: &Lay, i: usize) -> Rect {
         (l.x + 2 + i as i32 * (SWATCH + SWATCH_GAP), l.swatch_y, SWATCH, SWATCH)
     }
 
-    /// The first row's top and the rows' width in the windows' box `m`, with the list scrolled.
     fn rows_at(&self, m: Rect) -> (i32, i32) {
         let ls = self.list_scroll.clamp(0, self.list_max(m.3));
         (m.1 + 1 + BOX_PAD - ls, m.2 - 2 - 2 * BOX_PAD - if self.overflows(m.3) { GUTTER } else { 0 })
@@ -403,7 +347,6 @@ impl GroupDialog {
         (m.0 + 1 + BOX_PAD, y0 + i as i32 * ROW_PITCH, w, ROW_H)
     }
 
-    /// What is under window pixel `(x, y)`.
     fn hit(&self, l: &Lay, x: f32, y: f32) -> Hover {
         if inside(l.cancel, x, y) {
             return Hover::Cancel;
@@ -434,7 +377,6 @@ impl GroupDialog {
         Hover::None
     }
 
-    /// Scrolls the body so that the part from `off` to `off + h` (from the body's top) is in view.
     fn reveal(&mut self, off: i32, h: i32, card_h: i32) {
         let view = GroupDialog::view_h(card_h);
         if off < self.scroll {
@@ -445,7 +387,6 @@ impl GroupDialog {
         self.scroll = self.scroll.clamp(0, self.max_scroll(card_h));
     }
 
-    /// After the keyboard moved: brings the zone it is in into view.
     fn follow(&mut self, g: Geo) {
         let card_h = self.frame().rect(g).3;
         let bh = self.bh(card_h);
@@ -457,7 +398,6 @@ impl GroupDialog {
                 if let Some(o) = pl.members {
                     self.reveal(o, FIELD_PAD + LABEL_H + LABEL_GAP + bh + FIELD_PAD, card_h);
                 }
-                // And the row the cursor is on, in its own list.
                 let (top, bottom) = (self.cursor as i32 * ROW_PITCH, self.cursor as i32 * ROW_PITCH + ROW_H);
                 let view = GroupDialog::list_view(bh);
                 if top < self.list_scroll {
@@ -476,16 +416,12 @@ impl GroupDialog {
         }
     }
 
-    // --------------------------------------------- states for the design board --
-
-    /// Already faded in (the design board's frames).
     #[cfg(test)]
     pub fn shown(mut self) -> GroupDialog {
         self.modal.fade = crate::overlay::Fade::full();
         self
     }
 
-    /// With the form's error showing, as after pressing Create.
     #[cfg(test)]
     pub fn with_error(mut self, e: FormError) -> GroupDialog {
         self.error = Some(e);
@@ -522,7 +458,6 @@ impl GroupDialog {
         self
     }
 
-    /// The windows' list scrolled by `px` (clamped to its end).
     #[cfg(test)]
     pub fn scrolled_list(mut self, px: i32) -> GroupDialog {
         self.list_scroll = px.max(0);
@@ -530,8 +465,6 @@ impl GroupDialog {
     }
 }
 
-/// `s` broken on spaces into at most two lines that fit `max` pixels (`width` measures); the second is cut with
-/// `…` when it still does not fit. The templates' hints are two lines at most.
 pub fn wrap2(s: &str, max: i32, width: &dyn Fn(&str) -> i32) -> [String; 2] {
     if width(s) <= max {
         return [s.to_string(), String::new()];
@@ -705,9 +638,7 @@ impl Overlay for GroupDialog {
     fn draw(&self, p: &mut Paint, cx: &Cx) {
         let t = cx.text;
         let (x, y, w, h) = self.frame().paint(p, cx.g);
-        // The card as drawn rises while it fades in: everything is laid out on that.
         let l = self.lay((x, y, w, h), t);
-        // The head: the title, and the hint at the right.
         let cy = y + 1 + 18 + 10;
         let (title, hint) = if self.is_edit() { (tr(Str::GroupEdit), tr(Str::GroupEditHint)) } else { (tr(Str::OvDialogTitle), tr(Str::OvDialogHint)) };
         t.draw(p, l.x, cy, title, Ink::new(PX_TITLE, fg()).bold());
@@ -716,7 +647,6 @@ impl Overlay for GroupDialog {
             let mut b = clipped(p, l.body.1, l.body.1 + l.body.3);
             self.draw_body(&mut b, t, &l);
         }
-        // The footer: a hairline, the summary and the buttons.
         p.shape(x + 1, l.foot, x + w - 1, l.foot + 1, WHITE, 0.07, &|_, _| 1.0);
         if !self.is_edit() {
             let n = self.total();
@@ -731,7 +661,6 @@ impl Overlay for GroupDialog {
 impl GroupDialog {
     fn draw_body(&self, p: &mut Paint, t: &Text, l: &Lay) {
         let label = |p: &mut Paint, cy: i32, s: &str| t.draw(p, l.x, cy, s, Ink::new(PX_HINT, dim()));
-        // The name.
         label(p, l.name_label, tr(Str::OvFieldName));
         field::paint(p, t, &self.name, l.name, Look::Box, self.zone == Zone::Name);
         if let (Some(cy), Some(e)) = (l.err, self.error) {
@@ -742,14 +671,12 @@ impl GroupDialog {
             });
             t.draw(p, l.x, cy, s, Ink::new(PX_HINT, RED));
         }
-        // The colours.
         label(p, l.color_label, tr(Str::GroupColor));
         for i in 0..groups::COLORS {
             let (sx, sy, _, _) = GroupDialog::swatch(l, i);
             let (cx, cy) = ((sx + SWATCH / 2) as f32, (sy + SWATCH / 2) as f32);
             let c = group_color(i as u8);
             if i == self.color as usize {
-                // A ring of the card's colour, then one of the group's: `0 0 0 2px #141416, 0 0 0 4px colour`.
                 p.disc(cx, cy, 16.0, c, 1.0);
                 p.disc(cx, cy, 14.0, CARD, 1.0);
                 p.disc(cx, cy, 12.0, c, 1.0);
@@ -758,12 +685,10 @@ impl GroupDialog {
                 p.ring(cx, cy, 11.5, 1.0, WHITE, 0.20);
             }
         }
-        // The windows.
         if let (Some(cy), Some(m)) = (l.members_label, l.members) {
             label(p, cy, tr(Str::GroupWindows));
             self.draw_members(p, t, m);
         }
-        // The templates.
         if let Some(cy) = l.tpl_label {
             label(p, cy, tr(Str::GroupNewWindows));
             let items = [(tr(Str::TplNone), tr(Str::TplNoneHint)), (tr(Str::TplOne), tr(Str::TplOneHint)), (tr(Str::TplDev), tr(Str::TplDevHint))];
@@ -803,7 +728,6 @@ impl GroupDialog {
             if lit {
                 b.rrect(rx, ry, rw, rh, 7.0, WHITE, 0.05);
             }
-            // The check box: a hairline square, filled with the accent when ticked.
             let on = self.picked[i];
             let (bx, by) = (rx + 8, cy - 8);
             if on {
@@ -814,7 +738,6 @@ impl GroupDialog {
             } else {
                 b.outline(bx, by, 16, 16, 5.0, [0.353, 0.353, 0.384], 1.0);
             }
-            // The badge of the group it is in now, at the right end.
             let mut right = rx + rw - 8;
             if let Some((g, c)) = &row.group {
                 let name = t.fit(g, 11.0, 90);
@@ -834,7 +757,6 @@ impl GroupDialog {
                 t.draw(&mut b, mx, cy, &meta, Ink::new(PX_SMALL, dim()));
             }
         }
-        // The scrollbar: a thin thumb at the right, when the rows do not fit.
         if self.overflows(h) {
             let (view, content) = (GroupDialog::list_view(h), self.list_content());
             let th = (view * view / content).max(24);
@@ -873,7 +795,6 @@ mod tests {
         Key { sym, ..Key::default() }
     }
 
-    /// What the keyboard says for Shift+Tab: the layout turns it into its own key.
     fn shift_tab() -> Key {
         Key { sym: sym::ISO_LEFT_TAB, mods: Mods { shift: true, ..Mods::default() }, ..Key::default() }
     }
@@ -886,7 +807,6 @@ mod tests {
         Click { x: x as f32, y: y as f32, pressed, time: 1000 }
     }
 
-    /// The dialog's layout in the real window, for finding where to click.
     fn lay(d: &GroupDialog, t: &Text) -> Lay {
         d.lay(d.frame().rect(G), t)
     }
@@ -894,7 +814,6 @@ mod tests {
     #[test]
     fn the_cards_height_is_the_references_with_and_without_the_windows_and_the_error_line() {
         let (d, _) = dialog(5, &[10], &[]);
-        // 1 + 43 + (4 + 76 + 70 + 190 + 115 + 8) + 63 + 1: the reference's 570.6 px dialog.
         assert_eq!(d.natural_h(), 2 + 43 + 463 + 63);
         assert_eq!(d.natural_h(), 571);
         let (e, _) = edit_dialog();
@@ -911,9 +830,7 @@ mod tests {
         assert_eq!(max, d.plan(d.bh(card.3)).total - (card.3 - 2 - 43 - 63));
         assert_eq!(d.bh(card.3), MEMBERS_MIN, "the list gave up all it could first");
         assert!(max > 0);
-        // A window that holds it: nothing to scroll.
         assert_eq!(d.max_scroll(d.natural_h()), 0);
-        // Tab to the buttons and back to the templates: the body follows the keyboard.
         let t = Text::load();
         let g = Geo { w: 1000, h: 480, square: false };
         let cx = Cx { g, text: &t };
@@ -932,16 +849,13 @@ mod tests {
     #[test]
     fn a_window_a_little_too_short_makes_the_windows_list_shorter_before_the_body_has_to_scroll() {
         let (d, _) = dialog(9, &[10], &[]);
-        // The design board's window: 620 high, 556 for the card under the title bar and above the margin.
         let card = d.frame().rect(Geo { w: 900, h: 620, square: false });
         assert_eq!(card.3, 620 - 16 - 48);
         assert_eq!(d.bh(card.3), 150 - (571 - 556), "the list gives the missing 15 px");
         assert_eq!(d.max_scroll(card.3), 0, "and the body has nothing to scroll");
         assert_eq!(d.bh(d.natural_h()), 150, "with room it is the reference's 150");
-        // The edit dialog has no list.
         let (e, _) = edit_dialog();
         assert_eq!(e.bh(100), 150);
-        // With the error line (21 more) it gives 36; the rows are found where they are drawn.
         let d = d.with_error(FormError::NameEmpty);
         assert_eq!(d.bh(card.3), 150 - (592 - 556));
         let t = Text::load();
@@ -958,10 +872,8 @@ mod tests {
         assert_eq!((d.name(), d.members(), d.template()), ("axon", vec![11], Template::None));
         assert_eq!(d.name.selection(), Some((0, 4)), "the name is selected, to be typed over");
         assert_eq!(d.zone, Zone::Name);
-        // No window to put in it: one new window is ticked, as the reference.
         let (d, _) = dialog(3, &[], &[]);
         assert_eq!((d.members(), d.template(), d.total()), (vec![], Template::One, 1));
-        // An edit has none of that.
         let (e, _) = edit_dialog();
         assert_eq!((e.template(), e.color(), e.name()), (Template::None, 3, "docs"));
     }
@@ -989,7 +901,6 @@ mod tests {
         assert_eq!(d.key(&key(sym::RETURN), &cx), Out::Redraw);
         assert_eq!(d.error(), Some(FormError::NameTaken));
         assert_eq!(d.zone, Zone::Name, "the name is where to fix it");
-        // Nothing chosen and no template: the other error, and the name keeps the keyboard where it was.
         let (mut d, _) = dialog(3, &[10], &[]);
         d.key(&key(sym::TAB), &cx);
         d.key(&key(sym::TAB), &cx);
@@ -1010,7 +921,6 @@ mod tests {
         let t = Text::load();
         let cx = Cx { g: G, text: &t };
         let (mut d, out) = dialog(4, &[10, 12], &["docs"]);
-        // Colour: Tab, then Right twice; template: two Tabs on.
         d.key(&key(sym::TAB), &cx);
         d.key(&key(sym::RIGHT), &cx);
         d.key(&key(sym::RIGHT), &cx);
@@ -1084,7 +994,6 @@ mod tests {
         assert_eq!((d.cursor, d.list_scroll), (0, 0));
         d.key(&key(sym::END), &cx);
         assert_eq!(d.cursor, 8);
-        // Space ticks the cursor's row and again unticks it.
         d.key(&key(sym::SPACE), &cx);
         assert!(d.members().contains(&18));
         d.key(&key(sym::SPACE), &cx);
@@ -1097,28 +1006,22 @@ mod tests {
         let cx = Cx { g: G, text: &t };
         let (mut d, out) = dialog(4, &[10], &[]);
         let l = lay(&d, &t);
-        // A window's row.
         let m = l.members.unwrap();
         let r = d.member_rect(m, 2);
         assert_eq!(d.button(click(r.0 + 40, r.1 + 5, true), &cx), Out::Redraw);
         assert!(d.members().contains(&12));
         assert_eq!(d.zone, Zone::Members);
-        // A colour.
         let s = GroupDialog::swatch(&l, 4);
         d.button(click(s.0 + 5, s.1 + 5, true), &cx);
         assert_eq!(d.color(), 4);
-        // A template.
         let tp = l.tpls[2];
         d.button(click(tp.0 + 5, tp.1 + 5, true), &cx);
         assert_eq!(d.template(), Template::Dev);
-        // Cancel: the press only arms it; the release over it closes.
         let c = l.cancel;
         assert_eq!(d.button(click(c.0 + 5, c.1 + 5, true), &cx), Out::Redraw);
         assert_eq!(d.button(click(c.0 + 5, c.1 + 5, false), &cx), Out::Close);
-        // Released somewhere else: nothing.
         d.button(click(c.0 + 5, c.1 + 5, true), &cx);
         assert_eq!(d.button(click(l.create.0 + 5, l.create.1 + 5, false), &cx), Out::None);
-        // Create runs the submit, the same as Enter.
         let c = l.create;
         d.button(click(c.0 + 5, c.1 + 5, true), &cx);
         assert_eq!(d.button(click(c.0 + 5, c.1 + 5, false), &cx), Out::Run(CMD_SUBMIT));
@@ -1161,7 +1064,6 @@ mod tests {
         assert_eq!(d.scroll(10_000.0, (m.0 + 20) as f32, (m.1 + 20) as f32, &cx), Out::Redraw);
         assert_eq!(d.list_scroll, d.list_max(m.3), "clamped to the end");
         assert_eq!(d.scroll(10.0, (m.0 + 20) as f32, (m.1 + 20) as f32, &cx), Out::None);
-        // Over the name: the body scrolls (the card is shorter than the window here).
         assert_eq!(d.scroll(30.0, (l.name.0 + 5) as f32, (l.name.1 + 5) as f32, &cx), Out::Redraw);
         assert_eq!(d.scroll, 30);
         assert_eq!(d.scroll(-100.0, (l.name.0 + 5) as f32, (l.name.1 + 5) as f32, &cx), Out::Redraw);
@@ -1180,7 +1082,6 @@ mod tests {
         e.key(&typed("x"), &cx);
         assert_eq!(e.key(&key(sym::RETURN), &cx), Out::Run(CMD_SUBMIT));
         assert_eq!(out.borrow().clone(), Some(Submit { edit: Some(5), name: "docs 2x".into(), color: 3, members: vec![], template: Template::None }));
-        // Its own name is not taken (the app leaves it out of `taken`).
         let (mut e, _) = edit_dialog();
         assert_eq!(e.key(&key(sym::RETURN), &cx), Out::Run(CMD_SUBMIT));
         assert!(e.lay(e.frame().rect(G), &t).members.is_none());
@@ -1195,7 +1096,6 @@ mod tests {
         let [a, b] = wrap2("one two three four five six seven eight nine", 100, &w);
         assert!(w(&a) <= 100 && w(&b) <= 100, "{a:?} {b:?}");
         assert!(b.ends_with('…'));
-        // A single long word has no space to break at: it is cut.
         let [a, b] = wrap2("supercalifragilisticexpialidocious", 60, &w);
         assert!(w(&a) <= 60 && b.is_empty(), "{a:?}");
     }

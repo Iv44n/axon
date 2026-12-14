@@ -1,25 +1,3 @@
-//! The session kept between runs: which windows were open, in which folders, how they were grouped and which one was on
-//! screen, so that closing the terminal and opening it again puts the user back where they were (`[windows] restore`).
-//!
-//! A small text file in the state directory (`$XDG_STATE_HOME/axon/session`, `~/.local/state/axon/session`;
-//! `%LOCALAPPDATA%\axon\session` on Windows), own format, own parser (no dependencies, ADR 0010):
-//!
-//! ```text
-//! axon-session 1
-//! owner 4242
-//! cur 1
-//! group <colour> <folded 0|1> <layout>[ cols=<w>,<w>...][ rows=<w>,<w>...]\t<name>
-//! win <group index or ->\t<folder>\t<name>
-//! ```
-//!
-//! What a shell was running is not kept: only where it was. Names and folders are escaped (`\\`, `\t`, `\n`, `\r`), so
-//! whatever a folder is called fits on its line. Unknown lines are ignored, so a newer file still reads in an older axon;
-//! so are the fields after a group's layout (the sizes of its split's columns and rows, ADR 0045, written only when the
-//! user resized them), which an axon from before them never reads.
-//!
-//! One axon owns the file at a time (`owner`, its process id): a second axon opened while the first runs starts fresh and
-//! leaves the first's session alone, instead of opening a copy of it. The pure part is here (the format, the rules); the
-//! app builds the snapshot and puts it back (`wlapp.rs`).
 use std::path::{Path, PathBuf};
 
 use crate::{
@@ -27,16 +5,12 @@ use crate::{
     panes::{Axis, Kind, MAX_TRACKS, Tracks},
 };
 
-/// The file's first line: what it is and which format.
 const HEADER: &str = "axon-session 1";
 
-/// More windows than this are not restored (a damaged file must not open a hundred shells).
 pub const MAX_WINS: usize = 32;
 
-/// The largest file read: a session of `MAX_WINS` windows with long folders is a few kilobytes.
 const MAX_BYTES: u64 = 256 * 1024;
 
-/// A window as it was: the folder its shell was in, the name the user gave it (empty: the automatic one) and its group.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct SavedWin {
     pub dir: String,
@@ -44,7 +18,6 @@ pub struct SavedWin {
     pub group: Option<usize>,
 }
 
-/// A group as it was.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SavedGroup {
     pub name: String,
@@ -54,8 +27,6 @@ pub struct SavedGroup {
     pub tracks: Tracks,
 }
 
-/// A whole session: the windows in the order of the list, the groups they index, the window that was on screen, and the
-/// process that wrote it (0: nobody).
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Saved {
     pub owner: u32,
@@ -64,13 +35,10 @@ pub struct Saved {
     pub wins: Vec<SavedWin>,
 }
 
-/// Where the session is kept: `AXON_SESSION` if it names a file, nowhere if it is `off` (benchmarks and tests: the user's
-/// own session is not touched), else the state directory. None where there is no home to keep it in.
 pub fn path() -> Option<PathBuf> {
     path_in(std::env::var_os("AXON_SESSION"))
 }
 
-/// `path` for this value of `AXON_SESSION` (the tests give one without touching the process's environment).
 fn path_in(var: Option<std::ffi::OsString>) -> Option<PathBuf> {
     match var {
         Some(v) if v == "off" || v == "0" => return None,
@@ -98,10 +66,8 @@ fn layout_of(name: &str) -> Kind {
     }
 }
 
-/// The names the sizes of a split's columns and rows go by in a `group` line.
 const AXES: [(Axis, &str); 2] = [(Axis::Cols, "cols="), (Axis::Rows, "rows=")];
 
-/// The sizes of the axes of `t` that have their own, as ` cols=612,400`, ` rows=...`.
 fn write_tracks(t: &Tracks, out: &mut String) {
     use std::fmt::Write;
     for (a, name) in AXES {
@@ -116,7 +82,6 @@ fn write_tracks(t: &Tracks, out: &mut String) {
     }
 }
 
-/// The sizes the fields `f` (after a group's layout) give; an axis that is not there, or not well formed, is even.
 fn read_tracks<'a>(f: impl Iterator<Item = &'a str>) -> Tracks {
     let mut t = Tracks::EVEN;
     for field in f {
@@ -139,7 +104,6 @@ fn read_tracks<'a>(f: impl Iterator<Item = &'a str>) -> Tracks {
     t
 }
 
-/// `s` with what would break a line or a field written as `\\`, `\t`, `\n`, `\r`.
 fn escape(s: &str, out: &mut String) {
     for c in s.chars() {
         match c {
@@ -171,7 +135,6 @@ fn unescape(s: &str) -> String {
     out
 }
 
-/// The file's text for `s`.
 pub fn encode(s: &Saved) -> String {
     use std::fmt::Write;
     let mut out = format!("{HEADER}\nowner {}\ncur {}\n", s.owner, s.cur);
@@ -197,9 +160,6 @@ pub fn encode(s: &Saved) -> String {
     out
 }
 
-/// The session `text` holds; None when it is not one (another header, no windows). What is wrong inside a good file is
-/// put right rather than refused: a group that does not exist is none, a colour out of range wraps, the window on screen
-/// is one that exists, and only the first `MAX_WINS` windows are kept.
 pub fn decode(text: &str) -> Option<Saved> {
     let mut lines = text.lines();
     if lines.next()? != HEADER {
@@ -236,7 +196,6 @@ pub fn decode(text: &str) -> Option<Saved> {
     Some(s)
 }
 
-/// Reads the session, if there is a good one.
 pub fn load() -> Option<Saved> {
     load_from(&path()?)
 }
@@ -249,7 +208,6 @@ fn load_from(path: &Path) -> Option<Saved> {
     decode(&std::fs::read_to_string(path).ok()?)
 }
 
-/// Writes `s`: to a file beside the session, then renamed over it, so a crash in the middle leaves the old one whole.
 pub fn save(s: &Saved) -> std::io::Result<()> {
     match path() {
         Some(path) => save_to(&path, s),
@@ -268,8 +226,6 @@ fn save_to(path: &Path, s: &Saved) -> std::io::Result<()> {
     })
 }
 
-/// Whether the axon `me` may take over the session `owner` last wrote: nobody owned it, it is `me` already, or the
-/// owner is gone (`alive` says whether a process is). A session whose owner still runs is that axon's, not for a second one.
 pub fn claims(owner: u32, me: u32, alive: impl Fn(u32) -> bool) -> bool {
     owner == 0 || owner == me || !alive(owner)
 }
@@ -278,7 +234,6 @@ pub fn claims(owner: u32, me: u32, alive: impl Fn(u32) -> bool) -> bool {
 mod tests {
     use super::*;
 
-    /// Sizes for a split of two columns (612 and 400 px when set) and three rows.
     fn resized() -> Tracks {
         let mut t = Tracks { n: [2, 3], ..Tracks::EVEN };
         t.w[0][..2].copy_from_slice(&[612, 400]);
@@ -346,13 +301,10 @@ mod tests {
         let text = encode(&sample());
         assert!(text.contains("group 3 0 grid cols=612,400 rows=100,250,120\taxon\n"), "{text}");
         assert!(text.contains("group 0 1 single\tdocs and notes\n"), "an even split writes nothing");
-        // A file from before the sizes: even.
         let old = decode("axon-session 1\ngroup 1 0 cols\tg\nwin 0\t/a\t\n").unwrap();
         assert_eq!(old.groups[0].tracks, Tracks::EVEN);
-        // What an older axon reads of the line is the same three fields, the name after the tab.
         let head = text.lines().find(|l| l.starts_with("group 3")).unwrap().split_once('\t').unwrap().0;
         assert_eq!(head.split(' ').take(4).collect::<Vec<_>>(), ["group", "3", "0", "grid"]);
-        // Damaged sizes are even; one good axis is kept without the other; an unknown field is skipped.
         for bad in ["cols=1", "cols=0,5", "cols=a,b", "cols=", "cols=70000,1", "cols=1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17"] {
             let s = decode(&format!("axon-session 1\ngroup 1 0 cols {bad}\tg\nwin 0\t/a\t\n")).unwrap();
             assert_eq!(s.groups[0].tracks, Tracks::EVEN, "{bad}");

@@ -1,23 +1,12 @@
-//! The context menus of the window list ([0029](../knowledge/decisions/workspace/0029-group-dialog-menus-rename-toasts.md)),
-//! after the reference's `tabMenu`, `groupMenu`, `paneMenu` and `stripMenu`: what each has, in which order, with
-//! which shortcut and which danger colour. They are `menu::Menu`s (the kit's overlay); this module only decides
-//! their items and numbers the commands, so the app and the design board build the same menus.
-//!
-//! A menu's command ids are small numbers (`Cmd::id`); the group a window is moved to is part of the id
-//! (`MOVE_BASE + group id`), so a menu needs no list of targets next to it. What the menu is about (which window,
-//! which group, which pane) is the app's: it keeps it while the menu is open (`wlapp/groups_ui.rs`).
 use crate::{
     i18n::{Str, tr},
     menu::{self, Menu},
 };
 
-/// The tag the menus are opened under on the overlay stack.
 pub const TAG: u32 = 0x4d45_4e55;
 
-/// A menu's commands. `MoveTo` carries the id of the group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cmd {
-    // A window.
     Rename,
     Duplicate,
     SplitCols,
@@ -27,22 +16,18 @@ pub enum Cmd {
     RemoveFromGroup,
     CloseWin,
     CloseOthers,
-    // A group.
     EditGroup,
     ToggleFold,
     NewWinInGroup,
     Dissolve,
     CloseGroup,
-    // A pane.
     GoPane,
     ClosePane,
-    // The empty part of the list.
     NewWin,
     NewGroup,
     Overview,
 }
 
-/// The ids that are not `MoveTo`, in the order of `Cmd`; `MoveTo` takes the numbers from `MOVE_BASE` up.
 const FIXED: [Cmd; 18] = [
     Cmd::Rename,
     Cmd::Duplicate,
@@ -82,7 +67,6 @@ impl Cmd {
     }
 }
 
-/// A group as a window's menu lists it.
 pub struct GroupEntry {
     pub id: u32,
     pub name: String,
@@ -93,8 +77,6 @@ fn item(m: Menu, label: &str, keys: &str, c: Cmd, flags: u8) -> Menu {
     m.item(label, keys, c.id(), flags)
 }
 
-/// The menu of a window: rename, duplicate, split, the groups (a check on the window's own), a new group around
-/// it, out of its group, close it, close the others (`others`: there is another window to close).
 pub fn window_menu(at: (i32, i32), groups: &[GroupEntry], member: Option<u32>, others: bool) -> Menu {
     let mut m = Menu::at(at.0, at.1);
     m = item(m, tr(Str::OvMenuRename), "F2", Cmd::Rename, 0);
@@ -114,7 +96,6 @@ pub fn window_menu(at: (i32, i32), groups: &[GroupEntry], member: Option<u32>, o
     item(m, tr(Str::OvMenuCloseOthers), "", Cmd::CloseOthers, menu::DANGER | if others { 0 } else { menu::DISABLED })
 }
 
-/// The menu of a group's header: edit it, fold it, a new window in it, dissolve it, close it with its windows.
 pub fn group_menu(at: (i32, i32), collapsed: bool) -> Menu {
     let m = Menu::at(at.0, at.1);
     let m = item(m, tr(Str::MenuEditGroup), "", Cmd::EditGroup, 0);
@@ -124,13 +105,11 @@ pub fn group_menu(at: (i32, i32), collapsed: bool) -> Menu {
     item(m, tr(Str::MenuCloseGroup), "", Cmd::CloseGroup, menu::DANGER)
 }
 
-/// The menu of a pane's row: go to it, close it.
 pub fn pane_menu(at: (i32, i32)) -> Menu {
     let m = item(Menu::at(at.0, at.1), tr(Str::MenuGoPane), "", Cmd::GoPane, 0).sep();
     item(m, tr(Str::MenuClosePane), "Alt+Shift+W", Cmd::ClosePane, menu::DANGER)
 }
 
-/// The menu of the empty part of the list: a new window, a new group, and the overview when the app has one.
 pub fn strip_menu(at: (i32, i32), overview: bool) -> Menu {
     let m = item(Menu::at(at.0, at.1), tr(Str::OvActNewWindow), "Alt+N", Cmd::NewWin, 0);
     let m = item(m, tr(Str::OvActNewGroup), "Alt+G", Cmd::NewGroup, 0);
@@ -165,12 +144,9 @@ mod tests {
     #[test]
     fn a_windows_menu_is_the_references_in_the_references_order() {
         let m = window_menu((100, 100), &groups(), Some(9), true);
-        // Rename, Duplicate, two splits, sep, heading, two groups, new group, remove, sep, close, close others.
         assert_eq!(m.len(), 4 + 1 + 1 + 2 + 1 + 1 + 1 + 2);
-        // Not in a group: no "remove from group" item; alone: the last item is there but cannot be chosen.
         let m = window_menu((100, 100), &groups(), None, false);
         assert_eq!(m.len(), 4 + 1 + 1 + 2 + 1 + 1 + 2);
-        // No groups at all: the heading stays with the new-group item under it.
         assert_eq!(window_menu((0, 0), &[], None, true).len(), 4 + 1 + 1 + 1 + 1 + 2);
     }
 
@@ -186,10 +162,8 @@ mod tests {
                 Cmd::RemoveFromGroup, Cmd::CloseWin, Cmd::CloseOthers,
             ])
         );
-        // The window's own group is checked; closing is red; the others are plain.
         let flags: Vec<u8> = m.entries().iter().map(|e| e.1).collect();
         assert_eq!(flags, [0, 0, 0, 0, 0, menu::CHECKED, 0, 0, menu::DANGER, menu::DANGER]);
-        // Alone, and in no group: nothing to remove, and the last item is red and cannot be chosen.
         let m = window_menu((100, 100), &groups(), None, false);
         let e = m.entries();
         assert!(!e.iter().any(|x| x.0 == Cmd::RemoveFromGroup.id()));
@@ -204,16 +178,13 @@ mod tests {
         let g = Geo { w: 900, h: 620, square: false };
         let cx = Cx { g, text: &t };
         let key = |s| Key { sym: s, ..Key::default() };
-        // Alone: "Close the others" is disabled, so Up from the first item wraps to "Close window".
         let mut m = window_menu((100, 100), &[], None, false).focus_first();
         assert_eq!(m.key(&key(sym::RETURN), &cx), Out::Run(Cmd::Rename.id()));
         assert_eq!(m.key(&key(sym::UP), &cx), Out::Redraw);
         assert_eq!(m.key(&key(sym::RETURN), &cx), Out::Run(Cmd::CloseWin.id()), "the disabled one is skipped");
-        // With another window the last item is a command.
         let mut m = window_menu((100, 100), &[], None, true).focus_first();
         m.key(&key(sym::UP), &cx);
         assert_eq!(m.key(&key(sym::RETURN), &cx), Out::Run(Cmd::CloseOthers.id()));
-        // A group's id is in the id of its item.
         let mut m = window_menu((100, 100), &groups(), None, true).focus_first();
         for _ in 0..4 {
             m.key(&key(sym::DOWN), &cx);

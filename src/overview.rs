@@ -1,14 +1,3 @@
-//! The overview of windows (`Alt+O`, [0028](../knowledge/decisions/workspace/0028-overview.md)), after the reference's
-//! "Vista general de ventanas": over the workspace (the panel of windows beside it stays live), a header with the
-//! count, a filter, two buttons and a cross; under it every window as a card, in a section per group (a tinted
-//! box with the group's dot and name) and one for the windows in none; at the end a dashed tile that makes a group.
-//! A card shows the last rows of the window's terminal, its status, name, panes, number and directory.
-//!
-//! An overlay of the kit (`overlay.rs`): a pure function of its state and the window size. The state is a
-//! snapshot of the windows (`cards`, `groups`) that the app brings up to date every frame while it is open
-//! (`Stack::with`), so nothing here is kept longer than a frame's worth of truth; what only the terminal has (the
-//! rows of text, the grid's font) comes at draw time through `overlay::Grid`, read under the terminal's lock and
-//! dropped at once. Layout is computed on demand from the width and the counts: no stored rectangles.
 use std::{any::Any, borrow::Cow, cell::RefCell, fmt::Write, time::Instant};
 
 use crate::{
@@ -26,98 +15,64 @@ use crate::{
     plat::Key,
 };
 
-/// The tag the app opens the overview under.
 pub const TAG: u32 = 0x4f56_5700;
 
-// ---------------------------------------------------------------- measures --
-// All from the reference's CSS (`.ov-*`, `.card`), in pixels.
-
-/// The header: 14 above the 30 px filter, 12 below and a hairline.
 pub const HEAD_H: i32 = 14 + H_SEARCH + 12 + 1;
-/// The sides of the header and of the body.
 const PAD_X: i32 = 20;
-/// Above the first section and below the last thing.
 const BODY_TOP: i32 = 16;
 const BODY_BOTTOM: i32 = 24;
-/// The filter's width, a button's height, and the gap between the header's parts.
 const SEARCH_W: i32 = 220;
 const BTN_H: i32 = 28;
 const HEAD_GAP: i32 = 10;
-/// The grid of cards: gap, least column width.
 const GAP: i32 = 12;
 const MIN_COL: i32 = 210;
-/// A section: border 1, padding 10 around, a 24 px head, 10 under it, 12 below the grid; 18 between sections.
 const SEC_PAD: i32 = 10;
 const SEC_HEAD: i32 = 24;
 const SEC_HEAD_GAP: i32 = 10;
 const SEC_FIXED: i32 = 1 + SEC_PAD + SEC_HEAD + SEC_HEAD_GAP + 12 + 1;
 const SEC_GAP: i32 = 18;
-/// A card: the preview, the foot (hairline, title row) and the directory line, inside a 1 px border.
 pub const CARD_H: i32 = 1 + PREV_H + FOOT_H + META_H + 1;
 const PREV_H: i32 = 118;
 const FOOT_H: i32 = 32;
 const META_H: i32 = 26;
-/// The dashed tile that makes a group.
 const TILE_H: i32 = 88;
-/// The box that says a section has no window (`.ov-empty`: 6 px of margin, 18 of padding round a line of text, a 1 px border).
 const EMPTY_BOX: i32 = 1 + 18 + 20 + 18 + 1;
 const EMPTY_H: i32 = 6 + EMPTY_BOX + 6;
-/// The preview's text is the grid's font at this fraction of its size (10.5 px of the reference's 14) and its
-/// padding; the lines fade out towards the top (`mask-image`: transparent to opaque over the first 38 %).
 pub const PREV_SCALE: f32 = 0.75;
 const PREV_PAD_X: i32 = 12;
 const PREV_PAD_Y: i32 = 10;
 const PREV_FADE: f32 = 0.38;
 
-/// The card's body (`#101012`) and the preview's text (`#b4b4bb`).
 const CARD_BG: [f32; 3] = [0.0627, 0.0627, 0.0706];
 const PREV_INK: [f32; 3] = [0.706, 0.706, 0.733];
 
-// ---------------------------------------------------------------- the data --
-
-/// A window as a card shows it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Card {
-    /// The window's number (`Win::id`), what every command says it by.
     pub id: u32,
-    /// The group it is in (an index into `Overview::groups`).
     pub group: Option<u8>,
     pub title: String,
-    /// Its directory and, when known, the branch: `~/lab/axon · main`.
     pub meta: String,
     pub status: Status,
-    /// It printed while out of sight.
     pub unread: bool,
     pub panes: u16,
-    /// The window on screen.
     pub current: bool,
-    /// The filter is found in the text of its terminal (the app looks; the card's own words are looked at here).
     pub text_hit: bool,
 }
 
-/// A group as a section shows it: the colour is one of `palette::group_color`'s eight.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Group {
     pub name: String,
     pub color: u8,
 }
 
-/// What the overview asks of the app (`Ran::id`): a window or group number in the low 24 bits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cmd {
-    /// Go to the window and close the overview.
     Go(u32),
-    /// Close the window.
     Close(u32),
-    /// A new window that does not take the screen.
     NewWindow,
-    /// A new group, with this window ticked in its dialog (`None`: none, and the dialog starts with the template "one window").
     NewGroup(Option<u32>),
-    /// A new window in the group.
     AddTo(u8),
-    /// The dialog that edits the group (`data-act="edit"` of the section's chip).
     EditGroup(u8),
-    /// A card was dropped on a section: the window and the group are in `Overview::dropped`.
     Move,
 }
 
@@ -151,24 +106,18 @@ impl Cmd {
     }
 }
 
-// ----------------------------------------------------------- pure geometry --
-
-/// How many columns of cards a grid `w` wide has (`repeat(auto-fill, minmax(210px, 1fr))`).
 pub fn columns(w: i32) -> i32 {
     ((w + GAP) / (MIN_COL + GAP)).max(1)
 }
 
-/// How wide each of `cols` columns is in a grid `w` wide.
 pub fn column_width(w: i32, cols: i32) -> i32 {
     ((w - GAP * (cols - 1)) / cols.max(1)).max(0)
 }
 
-/// The room a section's grid has in an area `w` wide: the body's padding, the section's border and padding.
 pub fn grid_width(w: i32) -> i32 {
     w - 2 * PAD_X - 2 - 2 * SEC_PAD
 }
 
-/// Where the arrow keys move the selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dir {
     Left,
@@ -179,9 +128,6 @@ pub enum Dir {
     Last,
 }
 
-/// The card the selection moves to from flat position `at` of the shown cards, which sit in sections of `counts`
-/// cards (in order, `cols` to a row). Left and right walk the cards in reading order; up and down keep the column
-/// (or the last card of a shorter row) and go on into the neighbouring section.
 pub fn step(counts: &[usize], cols: usize, at: usize, d: Dir) -> usize {
     let total: usize = counts.iter().sum();
     if total == 0 {
@@ -222,8 +168,6 @@ pub fn step(counts: &[usize], cols: usize, at: usize, d: Dir) -> usize {
     }
 }
 
-/// The scrollbar's thumb, `(top, height)` from the viewport's top, for `content` pixels of content in a viewport
-/// of `view` pixels scrolled `scroll` (as `List::thumb_in`).
 pub fn thumb(content: i32, view: i32, scroll: i32) -> Option<(i32, i32)> {
     if content <= view || view <= 0 {
         return None;
@@ -233,7 +177,6 @@ pub fn thumb(content: i32, view: i32, scroll: i32) -> Option<(i32, i32)> {
     Some(((scroll as i64 * (view - h) as i64 / (content - view) as i64) as i32, h))
 }
 
-/// Whether `hay` has `needle` in it, ignoring case; `needle` is already lower case. No allocation.
 pub fn contains_ci(hay: &str, needle: &str) -> bool {
     if needle.is_empty() {
         return true;
@@ -244,9 +187,6 @@ pub fn contains_ci(hay: &str, needle: &str) -> bool {
     })
 }
 
-/// The parts of the header, laid out for an area: the count's x (when it fits), the filter, the two buttons (when
-/// they fit; `labels`: with their words, else as 28 px squares) and the cross. What does not fit is dropped in
-/// the order the reference would have wrapped it: the count, the words, the buttons; the filter shrinks last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Head {
     pub count: Option<i32>,
@@ -257,7 +197,6 @@ pub struct Head {
     pub labels: bool,
 }
 
-/// The width of a ghost button with its words (`2` borders, `9` + 14 px icon + `6` before, `11` after).
 pub fn ghost_width(label_w: i32) -> i32 {
     2 + 9 + 14 + 6 + label_w + 11
 }
@@ -287,30 +226,23 @@ pub fn head((ax, ay, aw, _): Rect, title_w: i32, count_w: i32, group_w: i32, win
     Head { count: None, search: (x, ay + 14, (end - x).max(40), H_SEARCH), group: None, window: None, close, labels: false }
 }
 
-// ------------------------------------------------------------- the overlay --
-
-/// What the pointer is over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Hit {
     Field,
     NewGroup,
     NewWindow,
     Close,
-    /// A card (by window number), or its cross.
     Card(u32),
     CardClose(u32),
-    /// A group's "new window" button, and its chip (the group's dot and name: it edits the group).
     Add(usize),
     Chip(usize),
     Tile,
 }
 
-/// What `Overview::layout` walks through, in content coordinates (`y` from the top of the scrolled body).
 enum Item<'a> {
     Sec(&'a Sec, Rect),
     Card(usize, Rect),
     Tile(Rect),
-    /// The dashed box of a section with no window in it.
     Empty(Rect),
     Nothing(i32),
 }
@@ -319,12 +251,9 @@ struct Sec {
     group: Option<usize>,
 }
 
-/// How far the pointer goes with a card pressed before it is a drag and not a click (the reference's `dragstart`).
 const DRAG_PX: f32 = 5.0;
-/// How opaque the card being dragged is (`.card.dragging`).
 const DRAGGED: f32 = 0.4;
 
-/// A card with the button down: which, where the pointer went down, and whether it has gone far enough to be a drag.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Drag {
     id: u32,
@@ -332,8 +261,6 @@ struct Drag {
     moved: bool,
 }
 
-/// Where dropping a card would put it: into a section (a group, or `None` for the windows in none), or on the tile that
-/// makes a group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Drop {
     Section(Option<usize>),
@@ -344,12 +271,9 @@ pub struct Overview {
     fade: Fade,
     pub cards: Vec<Card>,
     pub groups: Vec<Group>,
-    /// The workspace in window pixels: where the overview is (the app says it every frame).
     pub area: Rect,
     field: Field,
-    /// The filter, trimmed and in lower case.
     pub lower: String,
-    /// Scratch for the app: the text of a pane while it looks for the filter in it.
     pub text: String,
     sel: Option<u32>,
     scroll: i32,
@@ -357,7 +281,6 @@ pub struct Overview {
     armed: Option<Hit>,
     drag: Option<Drag>,
     drop: Option<Drop>,
-    /// What a `Cmd::Move` asks for: the window (its number) and the group (an index into `groups`, `None` for none).
     pub dropped: Option<(u32, Option<usize>)>,
     clicks: Clicks,
     scratch: RefCell<String>,
@@ -389,22 +312,18 @@ impl Overview {
         o
     }
 
-    /// Already faded in (the design board's frames).
     #[cfg(test)]
     pub fn shown(mut self) -> Overview {
         self.fade = Fade::full();
         self
     }
 
-    /// With a filter typed, a card selected (by number), the pointer over a card and the body scrolled (the
-    /// design board's frames).
     #[cfg(test)]
     pub fn state(mut self, filter: &str, sel: Option<u32>, over: Option<u32>, scroll: i32) -> Overview {
         self.field.set(filter);
         self.lower = filter.trim().to_lowercase();
         self.sel = sel.or(self.sel);
         self.over = over.map(Hit::Card);
-        // `i32::MIN`: scrolled to the selected card; a large number: to the end.
         self.scroll = if scroll == i32::MIN { 0 } else { scroll };
         if scroll == i32::MIN
             && let Some(ci) = self.sel_card()
@@ -415,15 +334,12 @@ impl Overview {
         self
     }
 
-    /// The pointer on a card's cross.
     #[cfg(test)]
     pub fn over_close(mut self, id: u32) -> Overview {
         self.over = Some(Hit::CardClose(id));
         self
     }
 
-    /// Card `id` being carried over a group's section (`Some(Some(g))`), the windows in none (`Some(None)`) or the tile (`None`) (the
-    /// design board's frames).
     #[cfg(test)]
     pub fn carrying(mut self, id: u32, over: Option<Option<usize>>) -> Overview {
         self.drag = Some(Drag { id, from: (0.0, 0.0), moved: true });
@@ -431,15 +347,12 @@ impl Overview {
         self
     }
 
-    /// The pointer on one of the header's buttons or the tile (0 new group, 1 new window, 2 the cross, 3 the tile).
     #[cfg(test)]
     pub fn over_button(mut self, n: usize) -> Overview {
         self.over = Some([Hit::NewGroup, Hit::NewWindow, Hit::Close, Hit::Tile][n]);
         self
     }
 
-    /// The selection is on a card that is there; with none chosen, on the window on screen. The scroll stays in
-    /// range. Called after the cards change.
     pub fn settle(&mut self) {
         if self.sel.is_none_or(|id| !self.cards.iter().any(|c| c.id == id)) {
             self.sel = self.cards.iter().find(|c| c.current).or(self.cards.first()).map(|c| c.id);
@@ -448,15 +361,11 @@ impl Overview {
         self.scroll = self.scroll.clamp(0, max);
     }
 
-    /// The window the selection is on.
     #[cfg(test)]
     pub fn selected_id(&self) -> Option<u32> {
         self.sel_card().map(|ci| self.cards[ci].id)
     }
 
-    // ------------------------------------------------------------ the filter --
-
-    /// Whether the filter lets card `c` show: its words, its group's name, or its terminal's text.
     fn passes(&self, c: &Card) -> bool {
         let q = self.lower.as_str();
         q.is_empty()
@@ -466,13 +375,11 @@ impl Overview {
             || c.group.and_then(|g| self.groups.get(g as usize)).is_some_and(|g| contains_ci(&g.name, q))
     }
 
-    /// The shown cards of section `s` (`groups.len()` is the windows in no group), with their index.
     fn in_section(&self, s: usize) -> impl Iterator<Item = (usize, &Card)> + '_ {
         let group = (s < self.groups.len()).then_some(s);
         self.cards.iter().enumerate().filter(move |(_, c)| c.group.map(usize::from) == group && self.passes(c))
     }
 
-    /// The shown cards in the order the sections list them.
     fn order(&self) -> Vec<usize> {
         (0..=self.groups.len()).flat_map(|s| self.in_section(s).map(|(i, _)| i)).collect()
     }
@@ -481,13 +388,10 @@ impl Overview {
         (0..=self.groups.len()).map(|s| self.in_section(s).count()).collect()
     }
 
-    /// The selected card's index, when it is shown.
     fn sel_card(&self) -> Option<usize> {
         let id = self.sel?;
         self.cards.iter().position(|c| c.id == id).filter(|&i| self.passes(&self.cards[i]))
     }
-
-    // ---------------------------------------------------------------- layout --
 
     fn grid(&self) -> (i32, i32) {
         let w = grid_width(self.area.2);
@@ -499,16 +403,12 @@ impl Overview {
         (self.area.3 - HEAD_H).max(0)
     }
 
-    /// Walks the body top to bottom in content coordinates (the body's top is 0 and `scroll` is not applied):
-    /// each section with its box, each card in it with its box, the tile or the message that ends it. Returns the
-    /// content's height.
     fn layout(&self, mut f: impl FnMut(Item)) -> i32 {
         let (cols, cw) = self.grid();
         let (x0, sw) = (self.area.0 + PAD_X, self.area.2 - 2 * PAD_X);
         let mut y = BODY_TOP;
         for s in 0..=self.groups.len() {
             let n = self.in_section(s).count();
-            // With groups and nothing in none, "No group" is still there while nothing is filtered (an empty one says so).
             let empty_loose = n == 0 && s == self.groups.len() && s > 0 && self.lower.is_empty();
             if n == 0 && !empty_loose {
                 continue;
@@ -541,7 +441,6 @@ impl Overview {
         (self.layout(|_| {}) - self.view_h()).max(0)
     }
 
-    /// Scrolls so that card `ci` (and its section's head when it is in the first row) is in view.
     fn reveal(&mut self, ci: usize) {
         let mut at = None;
         let mut sec_top = 0;
@@ -568,19 +467,16 @@ impl Overview {
         head(self.area, t.width(tr(Str::Windows), PX_TITLE) + 2, t.width(&buf, PX_HINT), t.width(tr(Str::OvBtnNewGroup), PX), t.width(tr(Str::OvActNewWindow), PX))
     }
 
-    /// `6 windows · 2 groups`: panes count as windows, as in the reference.
     fn count_text(&self, out: &mut String) {
         let n: usize = self.cards.iter().map(|c| c.panes.max(1) as usize).sum();
         let g = self.groups.len();
         let _ = write!(out, "{n} {} \u{b7} {g} {}", if n == 1 { tr(Str::OvWindow1) } else { tr(Str::OvWindowsN) }, if g == 1 { tr(Str::OvGroup1) } else { tr(Str::OvGroupsN) });
     }
 
-    /// How many windows a section lists (its panes count), whatever the filter.
     fn section_count(&self, group: Option<usize>) -> usize {
         self.cards.iter().filter(|c| c.group.map(usize::from) == group).map(|c| c.panes.max(1) as usize).sum()
     }
 
-    /// The box of a card's cross and of a group's add button, in content coordinates.
     fn close_box((x, y, w, _): Rect) -> Rect {
         (x + w - 1 - 10 - 18, y + 1 + PREV_H + 1 + 9 + 9 - 9, 18, 18)
     }
@@ -590,8 +486,6 @@ impl Overview {
         (x + w - 1 - SEC_PAD - bw, y + 1 + SEC_PAD, bw, SEC_HEAD)
     }
 
-    /// A group's chip in the head of its section `r`: 9 px, the dot (8), 6 px, the name (cut to what the add button leaves)
-    /// and 9 px, 24 px tall; and the name as it is drawn.
     fn chip<'a>(&self, t: &Text, r: Rect, g: &'a Group) -> (Rect, Cow<'a, str>) {
         let (x, y, w, _) = r;
         let at = x + 1 + SEC_PAD;
@@ -600,7 +494,6 @@ impl Overview {
         ((at, y + 1 + SEC_PAD, 9 + 8 + 6 + t.width(&name, PX) + 9, SEC_HEAD), name)
     }
 
-    /// What is under window pixel `(x, y)`.
     fn hit_at(&self, t: &Text, x: f32, y: f32) -> Option<Hit> {
         if !inside(self.area, x, y) {
             return None;
@@ -642,7 +535,6 @@ impl Overview {
         hit
     }
 
-    /// Where a drop at window pixel `(x, y)` would go: the section or the tile under it.
     fn drop_at(&self, x: f32, y: f32) -> Option<Drop> {
         if !inside(self.area, x, y) || y < (self.area.1 + HEAD_H) as f32 {
             return None;
@@ -657,7 +549,6 @@ impl Overview {
         to
     }
 
-    /// Whether card `id` is the one being dragged (`moved` is the drag that is not a click any more).
     fn dragged(&self, id: u32) -> bool {
         self.drag.is_some_and(|d| d.moved && d.id == id)
     }
@@ -666,7 +557,6 @@ impl Overview {
         if matches!(self.over, Some(Hit::Card(i) | Hit::CardClose(i)) if i == id) { -1 } else { 0 }
     }
 
-    /// Moves the selection, keeping it in view.
     fn go(&mut self, d: Dir) -> Out {
         let order = self.order();
         if order.is_empty() {
@@ -683,7 +573,6 @@ impl Overview {
         Out::Redraw
     }
 
-    /// The card Enter opens: the selected one, else the first shown.
     fn chosen(&self) -> Option<u32> {
         self.sel_card().or_else(|| self.order().first().copied()).map(|ci| self.cards[ci].id)
     }
@@ -691,7 +580,6 @@ impl Overview {
 
 impl Overlay for Overview {
     fn key(&mut self, k: &Key, _: &Cx) -> Out {
-        // A card being dragged: Esc puts it back, and nothing else is heard until it is dropped.
         if self.drag.is_some_and(|d| d.moved) {
             if k.sym == sym::ESCAPE {
                 (self.drag, self.drop, self.armed) = (None, None, None);
@@ -774,7 +662,6 @@ impl Overlay for Overview {
         if let Some(d) = self.drag.as_mut() {
             d.moved |= (x - d.from.0).hypot(y - d.from.1) >= DRAG_PX;
             if d.moved {
-                // The pointer lights nothing while a card is carried: the sections it could go into say so.
                 let (was, over) = (self.drop, self.over.take());
                 self.drop = self.drop_at(x, y);
                 return if was != self.drop || over.is_some() { Out::Redraw } else { Out::None };
@@ -797,7 +684,6 @@ impl Overlay for Overview {
                 }
                 Some(Hit::Card(id) | Hit::CardClose(id)) => {
                     self.sel = Some(id);
-                    // A card can be carried to a section (a cross cannot).
                     self.drag = matches!(hit, Some(Hit::Card(_))).then_some(Drag { id, from: (c.x, c.y), moved: false });
                     Out::Redraw
                 }
@@ -807,7 +693,6 @@ impl Overlay for Overview {
         }
         self.field.release();
         let armed = self.armed.take();
-        // A card carried and let go: into the section or onto the tile under the pointer, or nowhere.
         if let Some(d) = self.drag.take().filter(|d| d.moved) {
             let to = self.drop.take().or_else(|| self.drop_at(c.x, c.y));
             return match to {
@@ -824,7 +709,6 @@ impl Overlay for Overview {
         match hit {
             Hit::Card(id) => Out::Run(Cmd::Go(id).encode()),
             Hit::CardClose(id) => Out::Act(Cmd::Close(id).encode()),
-            // The dialog opens empty (`openGroupDialog({})`): no window ticked, so it starts with the template "one window".
             Hit::NewGroup | Hit::Tile => Out::Act(Cmd::NewGroup(None).encode()),
             Hit::NewWindow => Out::Act(Cmd::NewWindow.encode()),
             Hit::Close => Out::Close,
@@ -872,7 +756,6 @@ impl Overlay for Overview {
             return;
         }
         backdrop(p, self.area, cx.g);
-        // The header.
         let h = self.head(t);
         let cy = ay + 14 + H_SEARCH / 2;
         t.draw(p, ax + PAD_X, cy, tr(Str::Windows), Ink::new(PX_TITLE, fg()).bold());
@@ -895,7 +778,6 @@ impl Overlay for Overview {
         icons::paint(p, Icon::Cross, (c.0 + c.2 / 2) as f32, (c.1 + c.3 / 2) as f32, 14.0, 1.5, if lit(Hit::Close) { fg() } else { dim() }, 1.0);
         fill(p, ax, ay + HEAD_H - 1, aw, 1, WHITE, 0.07);
 
-        // The body, scrolled and clipped to its viewport.
         let (vy0, vy1) = (ay + HEAD_H, ay + ah);
         let off = vy0 - self.scroll;
         let mut q = clipped(p, vy0, vy1);
@@ -975,7 +857,6 @@ impl Overlay for Overview {
             let running = grid.tail(c.id, lines, &mut rows);
             for (k, line) in rows.lines().rev().enumerate() {
                 let cy = bottom - PREV_PAD_Y - pitch * k as i32 - pitch / 2;
-                // A line cut by the preview's top, or by the body's edges, is not drawn.
                 if cy - pitch / 2 < top || cy - lh / 2 < vy0 || cy - lh / 2 + lh > vy1 {
                     continue;
                 }
@@ -993,15 +874,8 @@ impl Overlay for Overview {
     }
 }
 
-// ----------------------------------------------------------------- painting --
-
-/// How opaque the overview's backdrop is. The reference's is `--bg` at 94 % over a 14 px blur, which smears the
-/// terminal under it into a tint; without a blur the same 6 % would leave its text legible, so the backdrop is
-/// nearly solid (the desktop shows through the window's glass by under 2 %).
 const BACKDROP: f32 = 0.985;
 
-/// The overview's own background over the workspace, with the window's rounded corners when the workspace
-/// reaches its bottom edge.
 fn backdrop(p: &mut Paint, (x, y, w, h): Rect, g: Geo) {
     let bg = palette::unit(palette::BG);
     let r = if g.square { 0 } else { chrome::RADIUS as i32 };
@@ -1015,8 +889,6 @@ fn backdrop(p: &mut Paint, (x, y, w, h): Rect, g: Geo) {
     }
 }
 
-/// A rounded rectangle: the straight rows are filled, only the corner rows go through coverage (a whole-area
-/// `Paint::rrect` costs milliseconds at this size).
 fn slab(p: &mut Paint, (x, y, w, h): Rect, r: i32, c: [f32; 3], a: f32) {
     let r = r.min(h / 2).min(w / 2);
     if w <= 0 || h <= 0 {
@@ -1029,7 +901,6 @@ fn slab(p: &mut Paint, (x, y, w, h): Rect, r: i32, c: [f32; 3], a: f32) {
     p.shape(x, y + h - r, x + w, y + h, c, a, &cov);
 }
 
-/// A 1 px outline of a rounded rectangle: the corners by coverage, the straight edges filled.
 fn frame(p: &mut Paint, (x, y, w, h): Rect, r: i32, c: [f32; 3], a: f32) {
     let r = r.min(h / 2).min(w / 2);
     let (fx, fy, fw, fh) = (x as f32, y as f32, w as f32, h as f32);
@@ -1046,8 +917,6 @@ fn frame(p: &mut Paint, (x, y, w, h): Rect, r: i32, c: [f32; 3], a: f32) {
     fill(p, x + w - 1, y + r, 1, h - 2 * r, c, a);
 }
 
-/// The dashed outline of the new-group tile: dashes 6 px long with 4 px between along the straight edges, the
-/// corners drawn solid.
 fn dashed(p: &mut Paint, (x, y, w, h): Rect, r: i32, c: [f32; 3], a: f32) {
     let (fx, fy, fw, fh) = (x as f32, y as f32, w as f32, h as f32);
     let line = |px: f32, py: f32| {
@@ -1073,8 +942,6 @@ fn dashed(p: &mut Paint, (x, y, w, h): Rect, r: i32, c: [f32; 3], a: f32) {
     }
 }
 
-/// A ghost button (`.ghost-btn`): a 7 % outline, an icon and, when `label` is given, its words; lit under the
-/// pointer. Without words it is just the icon, centred.
 #[allow(clippy::too_many_arguments)]
 fn ghost(p: &mut Paint, t: &Text, (x, y, w, h): Rect, icon: Icon, label: Option<&str>, px: f32, lit: bool, r: f32) {
     if lit {
@@ -1093,14 +960,12 @@ fn ghost(p: &mut Paint, t: &Text, (x, y, w, h): Rect, icon: Icon, label: Option<
 }
 
 impl Overview {
-    /// A section's box, its tint, and its head: the group's dot and name, how many windows, the add button.
     fn paint_section(&self, p: &mut Paint, t: &Text, s: &Sec, r: Rect) {
         let (x, y, w, _) = r;
         let group = s.group.and_then(|g| self.groups.get(g));
         if let Some(g) = group {
             slab(p, r, 14, group_color(g.color), 0.05);
         }
-        // A card carried over it (`.ov-sec.drop-over`): the colour at 10 % and a dashed border at 70 %; the windows in none take the accent.
         if self.drop == Some(Drop::Section(s.group)) {
             let c = group.map_or_else(accent, |g| group_color(g.color));
             slab(p, r, 14, c, if group.is_some() { 0.05 } else { 0.10 });
@@ -1108,12 +973,10 @@ impl Overview {
         }
         let cy = y + 1 + SEC_PAD + SEC_HEAD / 2;
         let mut at = x + 1 + SEC_PAD;
-        // What the head may use: up to the add button, or the section's edge.
         let add = s.group.map(|_| self.add_box(t, r));
         let limit = add.map_or(x + w - 1 - SEC_PAD, |b| b.0 - 10);
         match group {
             Some(g) => {
-                // The chip: 9 px, the dot, 6 px, the name, 9 px; lit with the group's colour under the pointer.
                 let (chip, name) = self.chip(t, r, g);
                 let lit = s.group.is_some_and(|i| self.over == Some(Hit::Chip(i)));
                 if lit {
@@ -1142,8 +1005,6 @@ impl Overview {
     }
 }
 
-/// How a card looks: pointer on it (lifted, brighter outline, with its cross), on its cross, the keyboard on it,
-/// whether it can be closed, and its group's colour.
 struct CardState {
     over: bool,
     close_lit: bool,
@@ -1152,9 +1013,6 @@ struct CardState {
     hue: Option<u8>,
 }
 
-/// One card at `r` (window pixels, the lift already in): body and outline, the foot with the status, the title,
-/// the unread dot, the pane count, the number and the cross, and the directory under it. The preview's text is
-/// painted by `draw_grid`, over the empty body.
 fn paint_card(p: &mut Paint, t: &Text, r: Rect, c: &Card, active: bool, s: &CardState, number: usize) {
     let (x, y, w, _) = r;
     slab(p, r, 12, CARD_BG, 1.0);
@@ -1171,7 +1029,6 @@ fn paint_card(p: &mut Paint, t: &Text, r: Rect, c: &Card, active: bool, s: &Card
     fill(p, x + 1, fy, w - 2, 1, WHITE, 0.07);
     let cy = fy + 1 + 9 + 9;
     status_icon(p, c.status, (x + 19) as f32, cy as f32, active);
-    // From the right: the cross (always room for it), the number, the pane count, the unread dot.
     let close = (x + w - 1 - 10 - 18, cy - 9, 18, 18);
     if s.over && s.closable {
         if s.close_lit {
@@ -1204,15 +1061,9 @@ fn paint_card(p: &mut Paint, t: &Text, r: Rect, c: &Card, active: bool, s: &Card
         let meta = t.fit(&c.meta, PX_SMALL, w - 2 - 24);
         t.draw(p, x + 12, fy + FOOT_H + 8, &meta, Ink::new(PX_SMALL, dim()));
     }
-    // A window in a group that is not on screen shows its group's colour as a thin bar at the foot's left: none
-    // in the reference, so none here (the section's tint says it).
     let _ = s.hue;
 }
 
-/// What a window's shell is doing, as the reference's `.t-ico`: the prompt icon (amber on the active card), a
-/// ring with a bright quarter for a command that runs (the reference spins it; a still frame costs no timer),
-/// the mark of an AI agent that runs (Claude, Codex, Antigravity: it does not end by itself; faint while it works, with
-/// a dot while it waits for the user), a red dot for a failure.
 fn status_icon(p: &mut Paint, st: Status, cx: f32, cy: f32, active: bool) {
     match st {
         Status::Idle => icons::paint(p, Icon::Prompt, cx, cy, 14.0, 1.5, if active { accent() } else { dim() }, 1.0),
@@ -1230,7 +1081,6 @@ fn status_icon(p: &mut Paint, st: Status, cx: f32, cy: f32, active: bool) {
     }
 }
 
-/// The dashed "new group" tile (`.ov-newgroup`): a plus and a bold line, a hint under it; amber and tinted when lit.
 fn paint_tile(p: &mut Paint, t: &Text, r: Rect, lit: bool) {
     let (x, y, w, h) = r;
     let ink = if lit { accent() } else { dim() };
@@ -1256,7 +1106,6 @@ mod tests {
     use crate::{overlay::NoGrid, plat::Mods};
 
     const G: Geo = Geo { w: 900, h: 620, square: false };
-    /// The workspace of the board's window with the panel of windows at its left.
     const AREA: Rect = (220, 42, 680, 550);
 
     fn card(id: u32, title: &str, group: Option<u8>) -> Card {
@@ -1283,12 +1132,10 @@ mod tests {
 
     #[test]
     fn columns_follow_the_reference_auto_fill_of_210_px_with_12_between() {
-        // The reference's captures: 827.6 wide gives 3 columns of 267.9, 607.6 gives 2 of 297.8.
         assert_eq!(columns(827), 3);
         assert_eq!(column_width(827, 3), 267);
         assert_eq!(columns(607), 2);
         assert_eq!(column_width(607, 2), 297);
-        // The edges: one column below 432 (two of 210 and the gap), two from there, a column never narrower than 210.
         assert_eq!(columns(100), 1);
         assert_eq!(columns(431), 1);
         assert_eq!(columns(432), 2);
@@ -1299,7 +1146,6 @@ mod tests {
             assert!(c == 1 || column_width(w, c) >= MIN_COL, "{w}");
             assert!(c * column_width(w, c) + (c - 1) * GAP <= w.max(MIN_COL));
         }
-        // The grid is the area less the body's 2 x 20, the section's border and its 2 x 10 of padding.
         assert_eq!(grid_width(899), 899 - 40 - 2 - 20);
     }
 
@@ -1307,7 +1153,6 @@ mod tests {
     fn a_card_is_178_px_high_and_a_row_of_cards_makes_the_reference_section() {
         assert_eq!(CARD_H, 178);
         assert_eq!(HEAD_H, 57, "14 + 30 + 12 + the hairline");
-        // One row: 1 + 10 + 24 + 10 + 178 + 12 + 1 = 236 (the reference measured 236.3), two rows add a card and a gap.
         let mut heights = Vec::new();
         let o = Overview::new(vec![card(1, "a", Some(0)), card(2, "b", Some(0)), card(3, "c", Some(0))], vec![Group { name: "g".into(), color: 1 }], (0, 42, 900, 550));
         o.layout(|it| {
@@ -1342,17 +1187,14 @@ mod tests {
         });
         assert_eq!(secs.iter().map(|s| s.0).collect::<Vec<_>>(), [Some(0), Some(1), None]);
         assert_eq!(cards.iter().map(|c| c.0).collect::<Vec<_>>(), [1, 2, 3, 4, 5]);
-        // Two columns in 680 px: the first two cards share a row, the third is under the first.
         assert_eq!(cards[0].1.1, cards[1].1.1);
         assert_eq!(cards[2].1.1, cards[0].1.1 + CARD_H + GAP);
         assert_eq!(cards[2].1.0, cards[0].1.0);
         assert_eq!(cards[1].1.0, cards[0].1.0 + cards[0].1.2 + GAP);
-        // Sections are 18 px apart and the tile follows the last; the body ends 24 px below it.
         assert_eq!(secs[1].1.1, secs[0].1.1 + secs[0].1.3 + SEC_GAP);
         let tile = tile.unwrap();
         assert_eq!(tile.1, secs[2].1.1 + secs[2].1.3 + SEC_GAP);
         assert_eq!(total, tile.1 + TILE_H + BODY_BOTTOM);
-        // The cards are inside their sections' padding.
         assert_eq!(cards[0].1.0, secs[0].1.0 + 1 + SEC_PAD);
         assert!(cards[2].1.1 + CARD_H < secs[0].1.1 + secs[0].1.3 - 12);
     }
@@ -1376,7 +1218,6 @@ mod tests {
         assert!(shown(&o).is_empty());
         o.cards[2].text_hit = true;
         assert_eq!(shown(&o), [3], "the app found it in the terminal's text");
-        // With a filter there is no tile; with nothing found, the message and no sections.
         o.cards[2].text_hit = false;
         let mut seen = (0, 0, 0);
         o.layout(|it| match it {
@@ -1386,7 +1227,6 @@ mod tests {
             Item::Card(..) | Item::Empty(_) => {}
         });
         assert_eq!(seen, (0, 1, 0));
-        // The tile is back when the filter is.
         o.lower.clear();
         let mut tile = 0;
         o.layout(|it| tile += matches!(it, Item::Tile(_)) as i32);
@@ -1395,7 +1235,6 @@ mod tests {
 
     #[test]
     fn with_groups_and_no_loose_window_the_section_of_none_stays_and_says_it_is_empty() {
-        // Every window is in a group: the reference still lists "No group" (an empty box under its head), after the groups.
         let groups = vec![Group { name: "a".into(), color: 1 }, Group { name: "b".into(), color: 3 }];
         let mut o = Overview::new(vec![card(1, "x", Some(0)), card(2, "y", Some(1))], groups, AREA);
         let (mut secs, mut empty) = (Vec::new(), Vec::new());
@@ -1408,10 +1247,8 @@ mod tests {
         let (none, e) = (secs[2].1, empty[0]);
         assert_eq!(empty.len(), 1);
         assert_eq!(none.3, SEC_FIXED + EMPTY_H, "a head, the box with its margins and the padding");
-        // The box is inside the section's padding, under the head, 6 px of margin round it.
         assert_eq!((e.0, e.1, e.2, e.3), (none.0 + 1 + SEC_PAD, none.1 + 1 + SEC_PAD + SEC_HEAD + SEC_HEAD_GAP + 6, none.2 - 2 - 2 * SEC_PAD, EMPTY_BOX));
         assert!(total > none.1 + none.3, "the tile follows it");
-        // Nothing is shown for it while a filter is, nor without groups (there is nothing to be apart from).
         o.lower = "x".into();
         let mut n = 0;
         o.layout(|it| n += matches!(it, Item::Empty(_)) as i32);
@@ -1432,7 +1269,6 @@ mod tests {
 
     #[test]
     fn the_arrows_move_between_cards_by_rows_and_through_the_sections() {
-        // Sections of 3, 1 and 2 cards in two columns: 0 1 / 2 ; 3 ; 4 5.
         let c = [3, 1, 2];
         assert_eq!(step(&c, 2, 0, Dir::Right), 1);
         assert_eq!(step(&c, 2, 1, Dir::Right), 2, "reading order goes on to the next row");
@@ -1448,7 +1284,6 @@ mod tests {
         assert_eq!(step(&c, 2, 1, Dir::Up), 1, "nothing above the first row");
         assert_eq!(step(&c, 2, 4, Dir::Up), 3);
         assert_eq!((step(&c, 2, 3, Dir::First), step(&c, 2, 3, Dir::Last)), (0, 5));
-        // A section with nothing shown is skipped; one column is a list; no cards is position 0.
         assert_eq!(step(&[2, 0, 2], 3, 1, Dir::Down), 3);
         assert_eq!(step(&[2, 0, 2], 3, 2, Dir::Up), 0);
         assert_eq!(step(&[4], 1, 1, Dir::Down), 2);
@@ -1487,13 +1322,11 @@ mod tests {
             b
         };
         assert!(card_bottom - o.scroll <= o.view_h(), "the selected card ends inside the viewport");
-        // Left and Right move too when the filter is empty, and are the caret's when it is not.
         o.key(&key(sym::LEFT), &cx);
         assert_eq!(o.selected_id(), Some(4));
         o.key(&typed("x"), &cx);
         o.key(&key(sym::LEFT), &cx);
         assert_eq!(o.field.caret(), 0);
-        // Tab walks the cards and wraps.
         let mut o = sample();
         o.key(&key(sym::TAB), &cx);
         assert_eq!(o.selected_id(), Some(1), "after the last, the first");
@@ -1515,7 +1348,6 @@ mod tests {
         assert_eq!(o.order().len(), 1);
         assert_eq!(o.selected_id(), None, "the selected window (5) is filtered out");
         assert_eq!(o.key(&key(sym::RETURN), &cx), Out::Run(Cmd::Go(3).encode()), "Enter takes the first shown");
-        // No match: nothing to open.
         for c in "zz".chars() {
             o.key(&typed(&c.to_string()), &cx);
         }
@@ -1534,7 +1366,6 @@ mod tests {
         o.field.set("");
         o.lower.clear();
         assert!(!o.handles_escape());
-        // Alt+O closes it, Alt+N opens a window and stays, Alt+digit goes to that window.
         assert_eq!(o.key(&alt('o'), &cx), Out::Close);
         assert_eq!(o.key(&alt('n'), &cx), Out::Act(Cmd::NewWindow.encode()));
         assert_eq!(o.key(&alt('2'), &cx), Out::Run(Cmd::Go(2).encode()));
@@ -1563,17 +1394,13 @@ mod tests {
         assert_eq!(g.0 + g.2 + HEAD_GAP, w.0);
         assert_eq!((g.2, w.2), (ghost_width(gw), ghost_width(ww)));
         assert!(wide.search.0 + wide.search.2 < g.0, "the filter is left of the buttons");
-        // 680: the count goes first (the reference wraps it under the title).
         let mid = head((220, 42, 680, 550), tw, cw, gw, ww);
         assert!(mid.count.is_none() && mid.labels && mid.group.is_some());
-        // 460: the buttons lose their words and become squares.
         let small = head((0, 42, 460, 550), tw, cw, gw, ww);
         assert!(!small.labels && small.group.is_some_and(|r| r.2 == BTN_H));
-        // 308 (the workspace beside both panels): only the filter, shrunk, and the cross.
         let tiny = head((0, 42, 308, 550), tw, cw, gw, ww);
         assert!(tiny.group.is_none() && tiny.window.is_none());
         assert!(tiny.search.2 >= 40 && tiny.search.0 + tiny.search.2 <= tiny.close.0, "{tiny:?}");
-        // Everything is inside the header's 57 rows.
         for h in [wide, mid, small, tiny] {
             assert!(h.search.1 >= 42 && h.search.1 + h.search.3 <= 42 + HEAD_H);
             assert!(h.close.1 >= 42 && h.close.1 + h.close.3 <= 42 + HEAD_H);
@@ -1612,17 +1439,14 @@ mod tests {
         assert_eq!(o.button(click(x, y, true), &cx), Out::Redraw);
         assert_eq!(o.selected_id(), Some(2), "a press selects the card");
         assert_eq!(o.button(click(x, y, false), &cx), Out::Run(Cmd::Go(2).encode()));
-        // Pressed on a card, released on nothing: nothing runs.
         o.button(click(x, y, true), &cx);
         assert_eq!(o.button(click(x, 5.0, false), &cx), Out::Redraw);
-        // The cross of a hovered card closes the window without closing the overview.
         let close = Overview::close_box(r);
         let (cx_, cy_) = ((close.0 + 9) as f32, (close.1 + 9 + AREA.1 + HEAD_H - o.scroll) as f32);
         o.pointer(cx_, cy_, &cx);
         assert_eq!(o.over, Some(Hit::CardClose(2)));
         o.button(click(cx_, cy_, true), &cx);
         assert_eq!(o.button(click(cx_, cy_, false), &cx), Out::Act(Cmd::Close(2).encode()));
-        // The only window has no cross.
         let one = Overview::new(vec![Card { current: true, ..card(1, "a", None) }], vec![], AREA);
         let mut r1 = (0, 0, 0, 0);
         one.layout(|it| {
@@ -1632,7 +1456,6 @@ mod tests {
         });
         let close = Overview::close_box(r1);
         assert_eq!(one.hit_at(&text, (close.0 + 9) as f32, (close.1 + 9 + AREA.1 + HEAD_H) as f32), Some(Hit::Card(1)));
-        // The header's buttons.
         let h = o.head(&text);
         let mid = |r: Rect| ((r.0 + r.2 / 2) as f32, (r.1 + r.3 / 2) as f32);
         let go = |o: &mut Overview, at: (f32, f32)| {
@@ -1644,7 +1467,6 @@ mod tests {
         o.sel = Some(4);
         assert_eq!(go(&mut o, mid(h.group.unwrap())), Out::Act(Cmd::NewGroup(None).encode()), "the dialog opens empty, not around the selected window");
         assert_eq!(o.cursor(mid(h.search).0, mid(h.search).1, &cx), Cursor::Text);
-        // A group's own add button.
         let mut sec0 = None;
         o.layout(|it| {
             if let Item::Sec(s, r) = it
@@ -1656,7 +1478,6 @@ mod tests {
         let b = o.add_box(&text, sec0.unwrap());
         let at = (mid(b).0, mid(b).1 + (AREA.1 + HEAD_H - o.scroll) as f32);
         assert_eq!(go(&mut o, at), Out::Act(Cmd::AddTo(0).encode()));
-        // Its chip opens the dialog that edits the group, and is lit under the pointer.
         let (chip, _) = o.chip(&text, sec0.unwrap(), &o.groups[0]);
         assert_eq!((chip.2 > 9 + 8 + 6 + 9, chip.3), (true, SEC_HEAD));
         let at = (mid(chip).0, mid(chip).1 + (AREA.1 + HEAD_H - o.scroll) as f32);
@@ -1664,7 +1485,6 @@ mod tests {
         assert_eq!((o.over, o.cursor(at.0, at.1, &cx)), (Some(Hit::Chip(0)), Cursor::Pointer));
         assert_eq!(go(&mut o, at), Out::Act(Cmd::EditGroup(0).encode()));
         assert!(chip.0 + chip.2 < b.0, "the chip ends before the add button");
-        // Outside the workspace is not the overview's.
         assert!(o.contains(500.0, 300.0, &cx) && !o.contains(100.0, 300.0, &cx));
         assert_eq!(o.hit_at(&text, 100.0, 300.0), None);
     }
@@ -1673,10 +1493,8 @@ mod tests {
     fn a_card_carried_to_a_section_or_the_tile_goes_there_and_esc_puts_it_back() {
         let text = Text::load();
         let cx = Cx { g: G, text: &text };
-        // A body tall enough to show every section, the card and the tile at once (no scrolling in the way).
         let mut o = Overview { area: (AREA.0, AREA.1, AREA.2, 1400), ..sample().shown() };
         let click = |x, y, pressed| Click { x, y, pressed, time: 0 };
-        // Card 5 (the window in none), the section of "docs" (group 1) and the tile, as window pixels at the scroll `o` has.
         let find = |o: &Overview| {
             let (mut card, mut docs, mut tile, mut none) = ((0, 0, 0, 0), (0, 0, 0, 0), (0, 0, 0, 0), (0, 0, 0, 0));
             o.layout(|it| match it {
@@ -1689,7 +1507,6 @@ mod tests {
             let at = |r: Rect| ((r.0 + 40) as f32, (r.1 + 6 + AREA.1 + HEAD_H - o.scroll) as f32);
             (at(card), at(docs), at(tile), at(none))
         };
-        // A press and a release in the same place is a click, as it was.
         let (card, ..) = find(&o);
         o.button(click(card.0, card.1, true), &cx);
         assert_eq!(o.drag.map(|d| (d.id, d.moved)), Some((5, false)));
@@ -1697,7 +1514,6 @@ mod tests {
         assert_eq!(o.drag.map(|d| d.moved), Some(false), "under 5 px it is not a drag");
         assert_eq!(o.button(click(card.0, card.1, false), &cx), Out::Run(Cmd::Go(5).encode()));
         assert!(o.drag.is_none());
-        // Carried over the "docs" section and let go there: the window and the group are left for the app.
         let (card, docs, ..) = find(&o);
         o.button(click(card.0, card.1, true), &cx);
         o.pointer(docs.0, docs.1, &cx);
@@ -1705,20 +1521,17 @@ mod tests {
         assert!(o.dragged(5) && !o.dragged(4));
         assert_eq!(o.button(click(docs.0, docs.1, false), &cx), Out::Act(Cmd::Move.encode()));
         assert_eq!((o.dropped.take(), o.drag, o.drop), (Some((5, Some(1))), None, None));
-        // Onto the section of none (its own): a move to none; the cursor of a card is still a hand.
         let (card, _, _, none) = find(&o);
         o.button(click(card.0, card.1, true), &cx);
         o.pointer(none.0, none.1, &cx);
         assert_eq!(o.drop, Some(Drop::Section(None)));
         assert_eq!(o.button(click(none.0, none.1, false), &cx), Out::Act(Cmd::Move.encode()));
         assert_eq!(o.dropped.take(), Some((5, None)));
-        // Onto the tile: the dialog, with this window ticked.
         let (card, _, tile, _) = find(&o);
         o.button(click(card.0, card.1, true), &cx);
         o.pointer(tile.0, tile.1, &cx);
         assert_eq!(o.drop, Some(Drop::Tile));
         assert_eq!(o.button(click(tile.0, tile.1, false), &cx), Out::Act(Cmd::NewGroup(Some(5)).encode()));
-        // Esc puts it back: nothing is dropped, the overview stays, and keys are not heard while it is carried.
         let (card, docs, ..) = find(&o);
         o.button(click(card.0, card.1, true), &cx);
         o.pointer(docs.0, docs.1, &cx);
@@ -1728,13 +1541,11 @@ mod tests {
         assert_eq!((o.drag, o.drop, o.handles_escape()), (None, None, false));
         assert_eq!(o.button(click(docs.0, docs.1, false), &cx), Out::Redraw);
         assert_eq!(o.dropped, None);
-        // Let go over the header, or off the sections: nowhere.
         o.button(click(card.0, card.1, true), &cx);
         o.pointer(card.0, AREA.1 as f32 + 10.0, &cx);
         assert_eq!(o.drop, None);
         assert_eq!(o.button(click(card.0, AREA.1 as f32 + 10.0, false), &cx), Out::Redraw);
         assert_eq!(o.dropped, None);
-        // A cross is not carried.
         let r = Overview::close_box(find_card(&o, 2));
         let (cx_, cy_) = ((r.0 + 9) as f32, (r.1 + 9 + AREA.1 + HEAD_H - o.scroll) as f32);
         o.pointer(cx_, cy_, &cx);
@@ -1768,7 +1579,6 @@ mod tests {
         assert_eq!(o.scroll(-5.0, 400.0, 300.0, &cx), Out::None);
         o.scroll(99999.0, 400.0, 300.0, &cx);
         assert_eq!(o.scroll, max);
-        // Fewer cards: the position is kept inside the shorter content.
         o.cards.truncate(1);
         o.settle();
         assert_eq!(o.scroll, o.max_scroll());
@@ -1794,7 +1604,6 @@ mod tests {
         assert!(at(235, 70) >> 24 >= 0xf8, "the backdrop is nearly solid");
         let covered = fb.iter().filter(|&&px| px >> 24 != 0).count();
         assert!(covered > 600 * 500, "{covered}");
-        // Not yet shown: invisible on the first frame.
         assert!(painted(&sample()).iter().all(|&px| px == 0));
     }
 
@@ -1848,7 +1657,6 @@ mod tests {
         s.clear();
         one.count_text(&mut s);
         assert!(s.starts_with("1 ") && s.contains(" 0 "), "{s}");
-        // Panes count as windows, in the section and in the total.
         one.cards[0].panes = 3;
         assert_eq!(one.section_count(None), 3);
     }

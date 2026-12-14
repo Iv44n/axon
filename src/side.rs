@@ -1,9 +1,3 @@
-//! The list of windows, after the `terminal (1).html` reference, in either of its two places: a panel
-//! beside the grid (a header with a `+`, one 28 px row per window) or tabs in the title bar. A row or
-//! tab has an icon, the title, a dot when it printed while hidden and a cross on hover; the selected
-//! one is lit. Pure layout and hit testing in window pixels, and the painting of a box the caller has
-//! cleared (`Soft::clear_rect`). The text is the interface's proportional font (`Soft::ui_text`), at the
-//! reference's sizes: 12.5 px for a window, 12 for a group in the panel, 11.5 for the header.
 use crate::{
     agent::{Agent, State},
     chrome::TITLE_H,
@@ -17,37 +11,26 @@ use crate::{
     soft::Soft,
 };
 
-/// The header's height (`.side-head`: 10 px of padding above its 24 px buttons and 4 below), the padding above the list
-/// (`.side-slot`), a row's height, the gap between rows and the padding around the list.
 pub const HEAD_H: i32 = 38;
 const SLOT_PAD: i32 = 4;
 const HEAD_TOP: i32 = 10;
 pub const ROW_H: i32 = 30;
 pub const GAP: i32 = 1;
 pub const PAD: i32 = 8;
-/// A group's header row, the space above a group, and how far its windows are indented.
 const GROUP_H: i32 = 26;
 const GROUP_GAP: i32 = 10;
 const INDENT: i32 = 8;
-/// A tab at the top is a little lower than a row of the panel.
 const TAB_H: i32 = 28;
-/// The `+` and the cross are square buttons this big.
 const BTN: i32 = 24;
 const CLOSE: i32 = 18;
-/// A pane's row under its window (`.prow`): 26 px tall, indented 22 px (24 inside a group, where the group's
-/// bar runs 16 px to its left) and with 4 px to the right of its cross.
 const PANE_H: i32 = 26;
 const PANE_IND: i32 = 22;
 const PANE_IND_GROUPED: i32 = 24;
 const PANE_RIGHT: i32 = 4;
-/// A tab at the top: its natural width, its least, and the gap between tabs.
 const TAB_W: i32 = 168;
 const TAB_MIN: i32 = 96;
 const TAB_GAP: i32 = 4;
-/// The `+` after the tabs is as big as the one in the panel's header, but tall as a tab.
 const TAB_NEW: i32 = 28;
-/// A group at the top (`.tgroup`): a container 2 px round its chip and its tabs, 2 px between them, and the
-/// chip (`.gchip`: 24 px tall, 9 px of padding, an 8 px dot, 6 px gaps, at most 180 px wide).
 const GROUP_PAD: i32 = 2;
 const GROUP_INNER: i32 = 2;
 const CHIP_H: i32 = 24;
@@ -55,34 +38,21 @@ const CHIP_PAD: i32 = 9;
 const CHIP_DOT: i32 = 8;
 const CHIP_GAP: i32 = 6;
 const CHIP_MAX: i32 = 180;
-/// What a chip takes besides its texts: the padding, the dot and the two gaps.
 const CHIP_FIXED: i32 = 2 * CHIP_PAD + CHIP_DOT + 2 * CHIP_GAP;
-/// How far a window's row or a tab is faded while it is being dragged (`.dragging { opacity: .4 }`).
 const DRAGGED: f32 = 0.4;
-/// The marks of a drop (`drop-before`, `drop-after`): a line this thick; and the ring round a group's header.
 const MARK: i32 = 2;
 
-/// What the pointer is over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
-    /// The window's row or tab: go to it.
     Row(usize),
-    /// The cross of a row: close it.
     Close(usize),
-    /// The `+`: a new window.
     New,
-    /// The group button beside it (the panel's header only): the dialog for a new group.
     NewGroup,
-    /// A group's header: fold or unfold it.
     Head(usize),
-    /// A pane's row under its window: go to the window and focus the pane `(window, pane)`.
     Pane(usize, usize),
-    /// The cross of a pane's row: close the pane.
     ClosePane(usize, usize),
 }
 
-/// What the panel lists, top to bottom: a group's header, a window (`grouped`: it is in a group) and, under
-/// a window with several panes, one row for each of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Entry {
     Head(usize),
@@ -90,8 +60,6 @@ pub enum Entry {
     Pane { win: usize, idx: usize, grouped: bool },
 }
 
-/// The sizes of the list's text (the reference's `font-size`s): a window's title and a chip's name, a group's name
-/// in the panel, a pane's title, the header, a group's count and a tab's pane count.
 pub const TITLE_PX: f32 = 12.5;
 const GROUP_PX: f32 = 12.0;
 const PANE_PX: f32 = 12.0;
@@ -99,7 +67,6 @@ const HEAD_PX: f32 = 11.5;
 const COUNT_PX: f32 = 11.0;
 const BADGE_PX: f32 = 10.5;
 
-/// Sets each group's `label_w` for the tabs, as `soft` draws text.
 pub fn measure(groups: &mut [GroupItem], soft: &Soft) {
     let mut buf = [0u8; 20];
     for g in groups {
@@ -108,16 +75,10 @@ pub fn measure(groups: &mut [GroupItem], soft: &Soft) {
     }
 }
 
-/// How wide a chip's texts are when its name is `name_w` pixels and its count `count_w`: the name is cut to what a
-/// chip of at most `CHIP_MAX` has room for.
 fn label_w(name_w: i32, count_w: i32) -> i32 {
     name_w.min((CHIP_MAX - CHIP_FIXED - count_w).max(0)) + count_w
 }
 
-/// The entries for windows whose groups are `win_group` and that have `panes` panes each, and groups whose
-/// folded state is `collapsed`: each group's header and its windows (a folded group lists only `active`, the
-/// window on screen, if it is one of its own), in the order of the groups, then the windows that are in none. A
-/// window with more than one pane is followed by its panes.
 pub fn entries(win_group: &[Option<usize>], collapsed: &[bool], panes: &[usize], active: Option<usize>) -> Vec<Entry> {
     let mut out = Vec::with_capacity(win_group.len() + collapsed.len());
     let window = |out: &mut Vec<Entry>, win: usize, grouped: bool| {
@@ -139,29 +100,21 @@ pub fn entries(win_group: &[Option<usize>], collapsed: &[bool], panes: &[usize],
     out
 }
 
-/// What a pane's row says about its shell: nothing special, a command running, an AI agent running (its mark: it
-/// does not end by itself, so it is not "busy" and nothing turns; and whether it works or waits for the user, as its
-/// title says), or the last command failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Status {
     #[default]
     Idle,
     Running,
     Agent(Agent, State),
-    /// An ssh session runs (`history::History::remote`): a dot in the cyan of the servers, as the reference's remote tabs.
     Remote,
     Failed,
 }
 
 impl Status {
-    /// What a window says about its panes (`Tab.status`): an agent that waits for the user if one does (it is the
-    /// one thing there that needs them), else running if any pane runs a command, else the agent one of them runs,
-    /// else failed if any last command failed, else nothing special. The first pane wins among equals.
     pub fn of(panes: impl IntoIterator<Item = Status>) -> Status {
         panes.into_iter().fold(Status::Idle, |a, s| if s.rank() > a.rank() { s } else { a })
     }
 
-    /// How much a status says, for `of`.
     fn rank(self) -> u8 {
         match self {
             Status::Idle => 0,
@@ -173,26 +126,19 @@ impl Status {
     }
 }
 
-/// How long the spinner of a running command takes to turn once (`@keyframes spin`, .8 s), and how often it is
-/// painted while one is on screen: 25 frames a second. Nothing is scheduled when nothing runs.
 pub const SPIN_MS: u128 = 800;
 pub const SPIN_EVERY_MS: u64 = 40;
 
-/// Where in its turn the spinner is `ms` milliseconds after some fixed moment: 0 to 1.
 pub fn spin_phase(ms: u128) -> f32 {
     (ms % SPIN_MS) as f32 / SPIN_MS as f32
 }
 
-/// A pane as its row shows it: the text (`Pane 2`, plus what a program set as its title), whether it is the
-/// one with the focus in the window on screen, and its status.
 pub struct PaneItem<'a> {
     pub title: &'a str,
     pub active: bool,
     pub status: Status,
 }
 
-/// A window as the list shows it. `badge` is the number of panes written in a tab at the top (0: none); `status`
-/// is what its panes say together (`Status::of`).
 pub struct Item<'a> {
     pub title: &'a str,
     pub selected: bool,
@@ -201,7 +147,6 @@ pub struct Item<'a> {
     pub status: Status,
 }
 
-/// Where a text is in `Items::text`: its start and its length in bytes.
 #[derive(Clone, Copy)]
 struct Span(u32, u32);
 
@@ -211,7 +156,6 @@ struct WinRow {
     unread: bool,
     badge: usize,
     status: Status,
-    /// Where its panes begin in `Items::panes` (they follow one another, window after window).
     first: u32,
 }
 
@@ -221,10 +165,6 @@ struct PaneRow {
     status: Status,
 }
 
-/// What the list shows of the windows and of the panes under them, flat: one pool of text, the windows in the order of
-/// the list, and the panes of all of them in the same order. The painters read an `Item` or a `PaneItem` from it
-/// (`win`, `pane`) with no copy; the app keeps one and fills it again for each paint (`clear`, `push_win`,
-/// `push_pane`), which allocates nothing once its three arrays have grown to fit.
 #[derive(Default)]
 pub struct Items {
     text: String,
@@ -233,44 +173,37 @@ pub struct Items {
 }
 
 impl Items {
-    /// Forgets what was listed, keeping the room.
     pub fn clear(&mut self) {
         self.text.clear();
         self.wins.clear();
         self.panes.clear();
     }
 
-    /// How many windows are listed.
     #[cfg(test)]
     pub fn len(&self) -> usize {
         self.wins.len()
     }
 
-    /// Adds the next window; the panes added after it (`push_pane`) are its own.
     pub fn push_win(&mut self, title: &str, selected: bool, unread: bool, badge: usize, status: Status) {
         let title = self.put(|t| t.push_str(title));
         self.wins.push(WinRow { title, selected, unread, badge, status, first: self.panes.len() as u32 });
     }
 
-    /// Adds a pane to the window added last; `label` writes its text.
     pub fn push_pane(&mut self, active: bool, status: Status, label: impl FnOnce(&mut String)) {
         let title = self.put(label);
         self.panes.push(PaneRow { title, active, status });
     }
 
-    /// Window `i` as the painters read it.
     pub fn win(&self, i: usize) -> Item<'_> {
         let w = &self.wins[i];
         Item { title: self.str(w.title), selected: w.selected, unread: w.unread, badge: w.badge, status: w.status }
     }
 
-    /// Pane `idx` of window `win`.
     pub fn pane(&self, win: usize, idx: usize) -> PaneItem<'_> {
         let p = &self.panes[self.wins[win].first as usize + idx];
         PaneItem { title: self.str(p.title), active: p.active, status: p.status }
     }
 
-    /// What `write` appends to the pool, and where it went.
     fn put(&mut self, write: impl FnOnce(&mut String)) -> Span {
         let start = self.text.len();
         write(&mut self.text);
@@ -282,49 +215,36 @@ impl Items {
     }
 }
 
-/// What the tabs at the top list, left to right: like `entries`, but no window lists its panes (a tab says how
-/// many it has).
 pub fn top_entries(win_group: &[Option<usize>], collapsed: &[bool], active: usize) -> Vec<Entry> {
     entries(win_group, collapsed, &[], Some(active))
 }
 
-/// How many digits `n` is written with.
 fn digits(n: usize) -> i32 {
     n.checked_ilog10().map_or(1, |l| l as i32 + 1)
 }
 
-/// The width of group `g`'s chip: the dot, the name and the count (`label_w`), and the padding and gaps.
 fn chip_w(g: &GroupItem) -> i32 {
     CHIP_FIXED + g.label_w
 }
 
-/// What `Layout::Top` has put somewhere: an entry's box, or the container round a group's chip and tabs.
 #[derive(Clone, Copy)]
 enum Placed {
     Entry(usize, Rect),
     Group(usize, Rect),
 }
 
-/// A drop's mark, in window pixels: a line where the dragged window or group would go in (before or after
-/// something), or a ring round a group's header or chip (the window would go into the group).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
     Line(Rect),
     Ring(Rect, usize),
 }
 
-/// Where the list is: a panel at `(x0, y0)`, `w` wide, listing `entries`, or the tabs between `x0` and `x1`
-/// in the title bar (`entries` as `top_entries` makes them, `groups` measured by `measure`). The tabs
-/// scroll a group or a loose window at a time: `first` is the entry the strip starts at (what is before it is out of
-/// sight, and `scroll` and `reveal` say where it goes).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layout<'a> {
     Side { x0: i32, y0: i32, w: i32, entries: &'a [Entry] },
     Top { x0: i32, x1: i32, entries: &'a [Entry], groups: &'a [GroupItem], first: usize },
 }
 
-/// Where the unit of the tabs that holds entry `i` starts: the group's header for a window in a group, else the
-/// entry itself (the tabs scroll by units: a group with its windows, or a window in none).
 fn unit_start(entries: &[Entry], i: usize) -> usize {
     let mut i = i.min(entries.len());
     while i > 0 && i < entries.len() && matches!(entries[i], Entry::Row { grouped: true, .. } | Entry::Pane { .. }) {
@@ -333,7 +253,6 @@ fn unit_start(entries: &[Entry], i: usize) -> usize {
     i
 }
 
-/// Where the unit after the one that holds entry `i` starts (the length of `entries` when it is the last).
 fn unit_next(entries: &[Entry], i: usize) -> usize {
     let mut j = unit_start(entries, i) + 1;
     while j < entries.len() && matches!(entries[j], Entry::Row { grouped: true, .. } | Entry::Pane { .. }) {
@@ -343,14 +262,11 @@ fn unit_next(entries: &[Entry], i: usize) -> usize {
 }
 
 impl<'a> Layout<'a> {
-    /// Calls `f` with the box of each entry in turn until it says to stop (a tab at the top, a row of the panel).
     fn each(self, f: &mut dyn FnMut(usize, Rect) -> bool) {
         match self {
             Layout::Side { x0, y0, w, entries } => {
                 let mut y = y0 + HEAD_H + SLOT_PAD;
                 for (i, e) in entries.iter().enumerate() {
-                    // The space above a group (`.side .tgroup { margin-top: 10px }`); a window in none follows what is above it
-                    // with the gap between rows.
                     if matches!(e, Entry::Head(_)) {
                         y += GROUP_GAP;
                     }
@@ -374,9 +290,6 @@ impl<'a> Layout<'a> {
         }
     }
 
-    /// Lays the tabs out and calls `f` with what lands where, a group's chip and tabs and then its container,
-    /// until it says to stop. Returns where the next thing would start. Every tab is as wide as the bar allows
-    /// once the chips, the containers' padding, the gaps and the `+` have their room: `TAB_W` down to `TAB_MIN`.
     fn top_walk(self, f: &mut dyn FnMut(Placed) -> bool) -> i32 {
         let Layout::Top { x0, x1, entries, groups, first } = self else { return 0 };
         let (mut tabs, mut fixed, mut units) = (0, TAB_NEW + TAB_GAP, 0);
@@ -399,7 +312,6 @@ impl<'a> Layout<'a> {
         }
         let w = ((x1 - x0 - fixed - units * TAB_GAP) / tabs.max(1)).clamp(TAB_MIN, TAB_W);
         let y = (TITLE_H as i32 - 1 - TAB_H) / 2;
-        // The widths follow every tab, so they stay as the strip scrolls; what is before `first` is not laid out.
         let (mut x, mut i) = (x0, unit_start(entries, first));
         while i < entries.len() {
             match entries[i] {
@@ -439,10 +351,8 @@ impl<'a> Layout<'a> {
         x
     }
 
-    /// The box of entry `k` (a tab, at the top).
     fn rect(self, k: usize) -> Rect {
         let mut found = (0, 0, 0, 0);
-        // An entry the tabs scrolled out of sight is not laid out: it has no box.
         self.each(&mut |i, r| {
             if i == k {
                 found = r;
@@ -452,21 +362,18 @@ impl<'a> Layout<'a> {
         found
     }
 
-    /// What is listed, in order.
     fn entries(self) -> &'a [Entry] {
         match self {
             Layout::Side { entries, .. } | Layout::Top { entries, .. } => entries,
         }
     }
 
-    /// What entry `k` is: a window's index, or a group's header.
     fn entry(self, k: usize) -> Entry {
         match self {
             Layout::Side { entries, .. } | Layout::Top { entries, .. } => entries[k],
         }
     }
 
-    /// The box of the group button in the panel's header: the right-most, 6 px from the edge. The tabs at the top have none.
     fn group_box(self) -> Option<Rect> {
         match self {
             Layout::Side { x0, y0, w, .. } => Some((x0 + w - 6 - BTN, y0 + HEAD_TOP, BTN, BTN)),
@@ -474,8 +381,6 @@ impl<'a> Layout<'a> {
         }
     }
 
-    /// The box of the `+`: left of the group button with 2 px between them in the panel; after the last tab at the top,
-    /// or, when the tabs do not all fit, at the end of the bar.
     fn new_box(self) -> Rect {
         match self {
             Layout::Side { x0, y0, w, .. } => (x0 + w - 6 - 2 * BTN - 2, y0 + HEAD_TOP, BTN, BTN),
@@ -487,8 +392,6 @@ impl<'a> Layout<'a> {
         }
     }
 
-    /// Whether the tab or chip in `r` is seen: the tabs that do not fit before the `+` are left out, and so are those
-    /// scrolled out of sight (they have no box).
     fn shown(self, r: Rect) -> bool {
         match self {
             Layout::Side { .. } => true,
@@ -496,7 +399,6 @@ impl<'a> Layout<'a> {
         }
     }
 
-    /// The same tabs starting at entry `first`.
     fn from(self, first: usize) -> Layout<'a> {
         match self {
             Layout::Top { x0, x1, entries, groups, .. } => Layout::Top { x0, x1, entries, groups, first },
@@ -504,8 +406,6 @@ impl<'a> Layout<'a> {
         }
     }
 
-    /// Where `first` goes when the strip scrolls `by` units (a wheel notch is one): positive brings the tabs to the right
-    /// into view, negative those to the left. It stops at the first unit and when the last tab is in view.
     pub fn scroll(self, by: i32) -> usize {
         let Layout::Top { entries, first, .. } = self else { return 0 };
         let mut f = unit_start(entries, first);
@@ -524,8 +424,6 @@ impl<'a> Layout<'a> {
         f
     }
 
-    /// Where `first` has to be for entry `k` to be in view: where it is if `k` is already, else the least scroll that
-    /// brings it in (or its unit to the start, when it is to the left of it).
     pub fn reveal(self, k: usize) -> usize {
         let Layout::Top { entries, first, .. } = self else { return 0 };
         let mut f = unit_start(entries, first);
@@ -546,7 +444,6 @@ impl<'a> Layout<'a> {
         f
     }
 
-    /// What is at window pixel `(px, py)`.
     pub fn hit(self, px: f32, py: f32) -> Option<Part> {
         if self.group_box().is_some_and(|b| inside(b, px, py)) {
             return Some(Part::NewGroup);
@@ -573,7 +470,6 @@ impl<'a> Layout<'a> {
         found
     }
 
-    /// The box of what `grab` is: the window's row or tab, or the group's header or chip.
     pub fn grab_box(self, grab: Grab) -> Option<Rect> {
         let mut found = None;
         self.each(&mut |k, r| {
@@ -590,7 +486,6 @@ impl<'a> Layout<'a> {
         found
     }
 
-    /// The box round window `win`'s row and the rows of its panes (the row alone, at the top).
     fn block(self, win: usize) -> Option<Rect> {
         let mut found: Option<Rect> = None;
         self.each(&mut |k, r| match self.entry(k) {
@@ -609,8 +504,6 @@ impl<'a> Layout<'a> {
         found
     }
 
-    /// The box round group `g`'s header and everything listed under it (its windows, their panes); at the top,
-    /// the container.
     fn group_block(self, g: usize) -> Option<Rect> {
         match self {
             Layout::Side { entries, .. } => {
@@ -622,7 +515,6 @@ impl<'a> Layout<'a> {
                         }
                         return false;
                     };
-                    // The group ends at the next header or at the first window that is in none.
                     if matches!(entries[k], Entry::Head(_) | Entry::Row { grouped: false, .. }) {
                         return true;
                     }
@@ -645,7 +537,6 @@ impl<'a> Layout<'a> {
         }
     }
 
-    /// The group that entry `k` is under: the last header before it, for a window in a group.
     fn group_at(self, k: usize) -> Option<usize> {
         let entries = match self {
             Layout::Side { entries, .. } | Layout::Top { entries, .. } => entries,
@@ -657,11 +548,6 @@ impl<'a> Layout<'a> {
         }
     }
 
-    /// Where dropping `grab` with the pointer at window pixel `(px, py)` would put it, or `None` when it would
-    /// not go anywhere (the pointer is off the list, or over what is being dragged). A window goes next to the
-    /// window under the pointer, before or after it by which half the pointer is in, or into the group of the
-    /// header under it, or, on the empty part of the list, out of every group; a group goes before or after
-    /// the group of what is under the pointer (a loose window: after the last one).
     pub fn target(self, grab: Grab, px: f32, py: f32) -> Option<Target> {
         let (region, along) = match self {
             Layout::Side { x0, y0, w, .. } => ((x0, y0 + HEAD_H, w, i32::MAX / 2), py),
@@ -670,8 +556,6 @@ impl<'a> Layout<'a> {
         if !inside(region, px, py) {
             return None;
         }
-        // The entry that holds the pointer: the first whose far edge is past it, so the gaps belong to the
-        // entry after them.
         let mut owner = None;
         self.each(&mut |k, r| {
             let far = if matches!(self, Layout::Side { .. }) { r.1 + r.3 } else { r.0 + r.2 };
@@ -681,7 +565,6 @@ impl<'a> Layout<'a> {
             owner.is_some()
         });
         let Some((k, r)) = owner else {
-            // Past the last entry: the empty part of the list.
             return matches!(grab, Grab::Win(_)).then_some(Target::End);
         };
         let after = |r: Rect| if matches!(self, Layout::Side { .. }) { py > (r.1 + r.3 / 2) as f32 } else { px > (r.0 + r.2 / 2) as f32 };
@@ -694,7 +577,6 @@ impl<'a> Layout<'a> {
             (Grab::Group(h), Entry::Head(g)) => (g != h).then(|| Target::Beside { group: g, after: after(r) }),
             (Grab::Group(h), Entry::Row { win, .. } | Entry::Pane { win, .. }) => match self.group_at(k) {
                 Some(g) => (g != h).then(|| Target::Beside { group: g, after: after(self.block(win).unwrap_or(r)) }),
-                // A window in none: the group goes after the last one.
                 None => {
                     let last = self.last_group()?;
                     (last != h).then_some(Target::Beside { group: last, after: true })
@@ -703,7 +585,6 @@ impl<'a> Layout<'a> {
         }
     }
 
-    /// The group listed last.
     fn last_group(self) -> Option<usize> {
         let entries = match self {
             Layout::Side { entries, .. } | Layout::Top { entries, .. } => entries,
@@ -711,11 +592,8 @@ impl<'a> Layout<'a> {
         entries.iter().rev().find_map(|e| if let Entry::Head(g) = e { Some(*g) } else { None })
     }
 
-    /// The mark that tells where a drop on `to` would go: a line before or after the window's row or tab, or
-    /// the group's block, a ring round a header or chip, or a line at the end of the list.
     pub fn mark(self, to: Target) -> Option<Mark> {
         let side = matches!(self, Layout::Side { .. });
-        // A line along `r`'s near or far edge, outside it.
         let line = |r: Rect, after: bool| -> Mark {
             Mark::Line(match (side, after) {
                 (true, false) => (r.0, r.1 - MARK, r.2, MARK),
@@ -738,7 +616,6 @@ impl<'a> Layout<'a> {
             }
             Target::Beside { group, after } => {
                 let b = self.group_block(group)?;
-                // In the panel the line is as wide as a header, not as a window's row.
                 let b = if let Layout::Side { x0, w, .. } = self { (x0 + PAD, b.1, w - 2 * PAD, b.3) } else { b };
                 Some(line(b, after))
             }
@@ -762,7 +639,6 @@ impl<'a> Layout<'a> {
         }
     }
 
-    /// The groups' containers and their group, at the top.
     fn containers(self, f: &mut dyn FnMut(usize, Rect)) {
         self.top_walk(&mut |p| {
             if let Placed::Group(g, r) = p {
@@ -773,20 +649,16 @@ impl<'a> Layout<'a> {
     }
 }
 
-/// Where the top left corner of the ghost of a dragged row of `size` goes when the pointer is at `at` and
-/// grabbed it `off` from its corner: it follows the pointer, kept inside `region`.
 pub fn ghost_at((rx, ry, rw, rh): Rect, (w, h): (i32, i32), at: (f32, f32), off: (f32, f32)) -> (i32, i32) {
     let x = (at.0 - off.0).round() as i32;
     let y = (at.1 - off.1).round() as i32;
     (x.clamp(rx, (rx + rw - w).max(rx)), y.clamp(ry, (ry + rh - h).max(ry)))
 }
 
-/// The cross's box in a row box.
 fn close_box((x, y, w, h): Rect) -> Rect {
     (x + w - 5 - CLOSE, y + (h - CLOSE) / 2, CLOSE, CLOSE)
 }
 
-/// The cross's box in a pane's row box.
 fn pane_close_box((x, y, w, h): Rect) -> Rect {
     (x + w - PANE_RIGHT - CLOSE, y + (h - CLOSE) / 2, CLOSE, CLOSE)
 }
@@ -803,7 +675,6 @@ fn plus(p: &mut Paint, b: Rect, hot: bool) {
     });
 }
 
-/// The new-group button: a rounded box with a plus in it, lit under the pointer.
 fn group_button(p: &mut Paint, b: Rect, hot: bool) {
     if hot {
         p.rrect(b.0, b.1, b.2, b.3, 8.0, WHITE, 0.07);
@@ -812,8 +683,6 @@ fn group_button(p: &mut Paint, b: Rect, hot: bool) {
     icons::paint(p, Icon::Group, b.0 as f32 + b.2 as f32 / 2.0, b.1 as f32 + b.3 as f32 / 2.0, 14.0, 1.5, c, 1.0);
 }
 
-/// How a window's row or tab sits in its group: not in one, with the group's bar on its left (the panel), or
-/// tinted with the group's colour when it is the one on screen (the tabs).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Grouping {
     No,
@@ -821,9 +690,6 @@ enum Grouping {
     Tint(u8),
 }
 
-/// What a row, a tab or a header is painted with besides its own data: whether the pointer is over it and on its
-/// cross, where its group is, how wide a digit of the pane count is, where the spinners are in their turn,
-/// and how opaque it is (1, or `DRAGGED` for the row being dragged and for its ghost).
 #[derive(Clone, Copy)]
 struct Ink {
     over: bool,
@@ -834,9 +700,6 @@ struct Ink {
     fade: f32,
 }
 
-/// A ring `d` px across that turns: its track at `track` of the opacity of `c`, and a quarter of it in `c`, whose
-/// middle is at the top when `phase` is 0 and goes round clockwise as it grows to 1 (`.spin`: a 1.6 px border
-/// with only its top coloured, turning).
 fn spinner(p: &mut Paint, cx: f32, cy: f32, d: f32, c: [f32; 3], track: f32, phase: f32) {
     use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
     let thick = 1.6;
@@ -855,10 +718,6 @@ fn spinner(p: &mut Paint, cx: f32, cy: f32, d: f32, c: [f32; 3], track: f32, pha
     });
 }
 
-/// The status icon of a row, centred on `(cx, cy)`: the prompt (a chevron and a dash, in `idle`) when nothing
-/// special is going on, a turning ring while a command runs, the mark of the agent (Claude, Codex, Antigravity) that
-/// runs (faint while it works, with a dot while it waits for the user: `icons::agent`), a red dot when the last command
-/// failed.
 fn status_icon(p: &mut Paint, cx: f32, cy: f32, st: Status, idle: [f32; 3], phase: f32) {
     match st {
         Status::Idle => {
@@ -875,17 +734,14 @@ fn status_icon(p: &mut Paint, cx: f32, cy: f32, st: Status, idle: [f32; 3], phas
     }
 }
 
-/// The width of the box that says how many panes a tab has (10 px of padding round the digits), or 0.
 fn badge_w(panes: usize, cw: i32) -> i32 {
     if panes < 2 { 0 } else { digits(panes) * cw + 10 }
 }
 
-/// Where the pane count's box is in a tab's box `b`: just left of the cross, 16 px tall.
 fn badge_box(b: Rect, w: i32) -> Rect {
     (close_box(b).0 - 7 - w, b.1 + (b.3 - 16) / 2, w, 16)
 }
 
-/// A row's or tab's background: the colour and the opacity it is lit with (the window on screen, or the pointer over it).
 fn row_bg(it: &Item, over: bool, group: Grouping) -> ([f32; 3], f32) {
     match (it.selected, group) {
         (true, Grouping::Tint(g)) => (group_color(g), 0.16),
@@ -895,8 +751,6 @@ fn row_bg(it: &Item, over: bool, group: Grouping) -> ([f32; 3], f32) {
     }
 }
 
-/// The shapes of one row or tab in box `b`: its background, status icon, unread dot, pane count and cross. In a
-/// group in the panel it has the group's bar on its left edge, and square corners there.
 fn row_shapes(p: &mut Paint, b: Rect, it: &Item, k: Ink) {
     let (x, y, rw, rh) = b;
     let Ink { over, cross_hot, group, bcw, phase, fade } = k;
@@ -904,7 +758,6 @@ fn row_shapes(p: &mut Paint, b: Rect, it: &Item, k: Ink) {
     let (bg_c, bg) = row_bg(it, over, group);
     if bg > 0.0 {
         if let Grouping::Bar(_) = group {
-            // Round only on the right: the left edge is the group's bar.
             let (fx, fy, fw, fh) = ((x - 8) as f32, y as f32, (rw + 8) as f32, rh as f32);
             p.shape(x, y, x + rw, y + rh, bg_c, bg, &|px, py| (0.5 - crate::chrome::rounded_rect(px - fx, py - fy, fw, fh, 8.0)).clamp(0.0, 1.0));
         } else {
@@ -920,26 +773,21 @@ fn row_shapes(p: &mut Paint, b: Rect, it: &Item, k: Ink) {
     }
     let ic = palette::unit(if it.selected || over { palette::DIM } else { palette::FAINT });
     status_icon(p, (x + 9) as f32 + 6.5, y as f32 + rh as f32 / 2.0, it.status, ic, phase);
-    // The number of panes, in a box before the cross (a tab at the top: the panel lists them instead).
     let bw = badge_w(it.badge, bcw);
     if bw > 0 {
         let bb = badge_box(b, bw);
         p.rrect(bb.0, bb.1, bb.2, bb.3, 5.0, WHITE, 0.07);
     }
-    // The dot of a window that printed while it was hidden.
     if it.unread && !it.selected {
-        // A flex item before the pane count (or the cross): 6 px wide, 7 from what follows, whether or not the pointer is on the row.
         let tail = (if bw > 0 { badge_box(b, bw).0 } else { close_box(b).0 } - 7) as f32 - 3.0;
         p.disc(tail, y as f32 + rh as f32 / 2.0, 3.0, palette::unit(palette::CYAN), 1.0);
     }
-    // The cross, on hover.
     if over {
         cross(p, close_box(b), cross_hot);
     }
     p.fade = 1.0;
 }
 
-/// A cross in its box `c`, lit when the pointer is on it.
 fn cross(p: &mut Paint, c: Rect, hot: bool) {
     if hot {
         p.rrect(c.0, c.1, c.2, c.3, 5.0, WHITE, 0.12);
@@ -952,8 +800,6 @@ fn cross(p: &mut Paint, c: Rect, hot: bool) {
     });
 }
 
-/// The shapes of a pane's row in box `b`: background (lit when it is the focused pane of the window on
-/// screen), the group's bar 16 px to its left, the status icon and the cross on hover.
 fn pane_shapes(p: &mut Paint, b: Rect, it: &PaneItem, over: bool, cross_hot: bool, group: Option<u8>, phase: f32) {
     let (x, y, rw, rh) = b;
     let bg = if it.active { 0.07 } else if over { 0.045 } else { 0.0 };
@@ -982,8 +828,6 @@ fn pane_shapes(p: &mut Paint, b: Rect, it: &PaneItem, over: bool, cross_hot: boo
     }
 }
 
-/// The dot of a group's header or chip: its colour, or, folded with a window running a command, a ring in its
-/// colour that turns. `cx` is where the dot's middle is.
 fn group_dot(p: &mut Paint, cx: f32, cy: f32, g: &GroupItem, phase: f32) {
     let c = group_color(g.color);
     if g.busy {
@@ -993,8 +837,6 @@ fn group_dot(p: &mut Paint, cx: f32, cy: f32, g: &GroupItem, phase: f32) {
     }
 }
 
-/// The shapes of a group's header in box `b`: a tinted background under the pointer, the colour's dot and
-/// a chevron that points down when the group is open and right when it is folded.
 fn head_shapes(p: &mut Paint, b: Rect, g: &GroupItem, over: bool, phase: f32, fade: f32) {
     let (x, y, w, h) = b;
     let c = group_color(g.color);
@@ -1016,8 +858,6 @@ fn head_shapes(p: &mut Paint, b: Rect, g: &GroupItem, over: bool, phase: f32, fa
     p.fade = 1.0;
 }
 
-/// The shapes of a group's chip in the tabs, in box `b`: a tint of the group's colour under the pointer, and
-/// its dot (or the spinner).
 fn chip_shapes(p: &mut Paint, b: Rect, g: &GroupItem, over: bool, phase: f32, fade: f32) {
     let (x, y, w, h) = b;
     p.fade = fade;
@@ -1028,8 +868,6 @@ fn chip_shapes(p: &mut Paint, b: Rect, g: &GroupItem, over: bool, phase: f32, fa
     p.fade = 1.0;
 }
 
-/// The title of one row or tab (12.5 px, dim, bright when it is the window on screen or under the pointer) and its
-/// pane count (10.5 px, centred in its box).
 fn row_text(soft: &Soft, fb: &mut [u32], b: Rect, it: &Item, over: bool, fade: f32, scratch: &mut Vec<u8>) {
     let (x, y, rw, rh) = b;
     let bw = badge_w(it.badge, badge_cw(soft));
@@ -1046,7 +884,6 @@ fn row_text(soft: &Soft, fb: &mut [u32], b: Rect, it: &Item, over: bool, fade: f
     }
 }
 
-/// The text of a pane's row (12 px).
 fn pane_text(soft: &Soft, fb: &mut [u32], b: Rect, it: &PaneItem, over: bool, scratch: &mut Vec<u8>) {
     let (x, y, rw, rh) = b;
     let room = (rw - 8 - 13 - 7 - PANE_RIGHT - CLOSE - 7).max(0);
@@ -1054,8 +891,6 @@ fn pane_text(soft: &Soft, fb: &mut [u32], b: Rect, it: &PaneItem, over: bool, sc
     soft.ui_cut_text(fb, x + 8 + 13 + 7, y + rh / 2, it.title, room, PANE_PX, c, 1.0, 400, scratch);
 }
 
-/// A group's name (12 px, medium weight, dim, bright under the pointer: `.side .gchip`) and, at the right end, how many
-/// windows it has (11 px, faint).
 fn head_text(soft: &Soft, fb: &mut [u32], b: Rect, g: &GroupItem, over: bool, fade: f32, scratch: &mut Vec<u8>) {
     let (x, y, w, h) = b;
     let mut buf = [0u8; 20];
@@ -1068,7 +903,6 @@ fn head_text(soft: &Soft, fb: &mut [u32], b: Rect, g: &GroupItem, over: bool, fa
     soft.ui_text(fb, x + w - 22 - count_w, cy, count, COUNT_PX, palette::FAINT, fade, 400, scratch);
 }
 
-/// A group chip's name (12.5 px, medium weight, dim, bright under the pointer) and its count (11 px, faint), in the tabs.
 fn chip_text(soft: &Soft, fb: &mut [u32], b: Rect, g: &GroupItem, over: bool, fade: f32, scratch: &mut Vec<u8>) {
     let (x, y, _, h) = b;
     let mut buf = [0u8; 20];
@@ -1081,7 +915,6 @@ fn chip_text(soft: &Soft, fb: &mut [u32], b: Rect, g: &GroupItem, over: bool, fa
     soft.ui_text(fb, nx + name_w + CHIP_GAP, cy, count, COUNT_PX, palette::FAINT, fade, 400, scratch);
 }
 
-/// How wide a digit of a tab's pane count is.
 fn badge_cw(soft: &Soft) -> i32 {
     soft.ui_width("0", BADGE_PX).max(1)
 }
@@ -1094,8 +927,6 @@ fn over_pane(hover: Option<Part>, win: usize, idx: usize) -> bool {
     matches!(hover, Some(Part::Pane(w, i) | Part::ClosePane(w, i)) if (w, i) == (win, idx))
 }
 
-/// A drag in progress, as the painter needs it: what is dragged (it stays where it was, at `DRAGGED` opacity),
-/// where a drop would put it (a mark there) and where its ghost is: the top left corner, in window pixels.
 #[derive(Clone, Copy, Debug)]
 pub struct Dragging {
     pub grab: Grab,
@@ -1103,8 +934,6 @@ pub struct Dragging {
     pub at: (i32, i32),
 }
 
-/// What the list is painted with besides its data: what the pointer is over, the drag in progress, and where
-/// the spinners are in their turn (`spin_phase`).
 #[derive(Clone, Copy)]
 pub struct Look {
     pub hover: Option<Part>,
@@ -1112,7 +941,6 @@ pub struct Look {
     pub phase: f32,
 }
 
-/// Whether `e` is what is being dragged.
 fn is_grab(e: Entry, drag: Option<Dragging>) -> bool {
     match (drag.map(|d| d.grab), e) {
         (Some(Grab::Win(w)), Entry::Row { win, .. }) => w == win,
@@ -1121,8 +949,6 @@ fn is_grab(e: Entry, drag: Option<Dragging>) -> bool {
     }
 }
 
-/// The mark of a drop in `p`: a line in the accent colour, or a 2 px ring round a header in its group's colour
-/// (`.drop-before`, `.drop-into`); `r` is the radius of the header's corners.
 fn paint_mark(p: &mut Paint, m: Mark, groups: &[GroupItem], r: f32) {
     match m {
         Mark::Line((x, y, w, h)) => p.shape(x, y, x + w, y + h, palette::unit(palette::ACCENT), 1.0, &|_, _| 1.0),
@@ -1138,17 +964,10 @@ fn paint_mark(p: &mut Paint, m: Mark, groups: &[GroupItem], r: f32) {
     }
 }
 
-/// The glass behind a ghost, so the rows it passes over do not show through its text.
 fn ghost_backing(p: &mut Paint, (x, y, w, h): Rect) {
     p.rrect(x, y, w, h, 8.0, palette::unit(palette::BG), 0.96);
 }
 
-/// Turns the spinners a step without painting the list again: each ring is wiped back to the glass and what lay on it
-/// (a group's container at the top, the row's lit background), and drawn at `look.phase`. The text is not painted
-/// again, which is most of what painting the list costs. What is under a ring is flat (the ring sits 9 px or more from
-/// the corners of its row), so this is the same as painting everything again, which `design.rs` checks. The list must
-/// be as the last full paint left it (same pointer, same selection, nothing dragged). `bottom` is where the panel
-/// ends; at the top, what is not shown (`Layout::shown`) is left out.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_spin(soft: &Soft, fb: &mut [u32], lay: Layout, bottom: i32, entries: &[Entry], groups: &[GroupItem], items: &Items, look: Look) {
     let (fw, fh) = soft.fb_size();
@@ -1163,14 +982,12 @@ pub fn paint_spin(soft: &Soft, fb: &mut [u32], lay: Layout, bottom: i32, entries
             continue;
         }
         let mid = b.1 as f32 + b.3 as f32 / 2.0;
-        // At the top a group's chip and tabs lie in its container, tinted with its colour.
         let tint = match *e {
             _ if panel => None,
             Entry::Head(g) => Some(group_color(groups[g].color)),
             Entry::Row { grouped: true, .. } => Some(group_color(group_of(entries, k, groups))),
             _ => None,
         };
-        // Where the ring is, what lies on the glass under it besides the tint, and how big it is.
         let (cx, lit, d) = match *e {
             Entry::Row { win, grouped } if items.win(win).status == Status::Running => {
                 let g = match (grouped, panel) {
@@ -1206,8 +1023,6 @@ pub fn paint_spin(soft: &Soft, fb: &mut [u32], lay: Layout, bottom: i32, entries
     }
 }
 
-/// The top layer of a drag, over the finished list: the ghost of what is dragged (its row or header or chip at
-/// `DRAGGED` opacity on a little glass, where the pointer took it), and the mark of where a drop would put it.
 #[allow(clippy::too_many_arguments)]
 fn paint_drag(soft: &Soft, fb: &mut [u32], lay: Layout, entries: &[Entry], groups: &[GroupItem], items: &Items, look: Look, scratch: &mut Vec<u8>) {
     let Some(d) = look.drag else { return };
@@ -1244,9 +1059,6 @@ fn paint_drag(soft: &Soft, fb: &mut [u32], lay: Layout, entries: &[Entry], group
     }
 }
 
-/// Paints the panel whose box is `(x0, y0)` (window pixels), `w` wide and `h` tall: the header with its `+`,
-/// then `entries`. `look` says what the pointer is over, what is being dragged and how far the spinners have
-/// turned; `grid_on_right` says which side the hairline is on.
 #[allow(clippy::too_many_arguments)]
 pub fn paint(soft: &Soft, fb: &mut [u32], (x0, y0, w, h): Rect, grid_on_right: bool, title: &str, entries: &[Entry], groups: &[GroupItem], items: &Items, look: Look, scratch: &mut Vec<u8>) {
     let (fw, fh) = soft.fb_size();
@@ -1257,13 +1069,11 @@ pub fn paint(soft: &Soft, fb: &mut [u32], (x0, y0, w, h): Rect, grid_on_right: b
     let lay = Layout::Side { x0, y0, w, entries };
     let bottom = y0 + h;
     let bcw = badge_cw(soft);
-    // While something is dragged the pointer lights nothing: the marks say where it would go.
     let hover = if look.drag.is_some() { None } else { look.hover };
     let ink = |over, cross_hot, group, fade| Ink { over, cross_hot, group, bcw, phase: look.phase, fade };
     let fade_of = |e: Entry| if is_grab(e, look.drag) { DRAGGED } else { 1.0 };
     {
         let mut p = Paint { fb: &mut *fb, w: fw, h: fh, ox: ox as i32, oy: oy as i32, fade: 1.0 };
-        // The hairline on the side of the grid.
         let hx = if grid_on_right { x0 + w - 1 } else { x0 };
         for y in y0..bottom {
             p.put(hx, y, WHITE, 0.07);
@@ -1289,7 +1099,6 @@ pub fn paint(soft: &Soft, fb: &mut [u32], (x0, y0, w, h): Rect, grid_on_right: b
             }
         }
     }
-    // The header's title, left of its buttons (`.side-head`: 11.5 px, faint).
     let room = lay.new_box().0 - (x0 + 16) - 8;
     soft.ui_cut_text(fb, x0 + 16, y0 + HEAD_TOP + BTN / 2, title, room, HEAD_PX, palette::FAINT, 1.0, 400, scratch);
     for (k, e) in entries.iter().enumerate() {
@@ -1306,13 +1115,10 @@ pub fn paint(soft: &Soft, fb: &mut [u32], (x0, y0, w, h): Rect, grid_on_right: b
     paint_drag(soft, fb, lay, entries, groups, items, look, scratch);
 }
 
-/// The colour of the group that the window entry `k` belongs to: that of the last header before it.
 fn group_of(entries: &[Entry], k: usize, groups: &[GroupItem]) -> u8 {
     entries[..k].iter().rev().find_map(|e| if let Entry::Head(g) = e { Some(groups[*g].color) } else { None }).unwrap_or(0)
 }
 
-/// Paints the tabs in the title bar between window pixels `x0` and `x1`, over a cleared bar: each group in a
-/// container tinted with its colour, with its chip and tabs, the loose windows' tabs, the `+`.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_top(soft: &Soft, fb: &mut [u32], (x0, x1): (i32, i32), first: usize, entries: &[Entry], groups: &[GroupItem], items: &Items, look: Look, scratch: &mut Vec<u8>) {
     let (fw, fh) = soft.fb_size();
@@ -1362,35 +1168,24 @@ pub fn paint_top(soft: &Soft, fb: &mut [u32], (x0, x1): (i32, i32), first: usize
     paint_drag(soft, fb, lay, entries, groups, items, look, scratch);
 }
 
-// ------------------------------------------------------------------ rename --
-
-/// A window's name being edited in its row (the reference's `.t-edit`): the text, the caret and the selection
-/// (characters). The row is painted with no title and `paint_rename` puts the field over it.
 pub struct Edit<'a> {
     pub text: &'a str,
     pub caret: usize,
     pub sel: Option<(usize, usize)>,
 }
 
-/// The field's height, and how far its text is from its left edge (1 px of border and 6 of padding).
 const EDIT_H: i32 = 22;
 pub const EDIT_PAD: i32 = 7;
 
-/// The field in a row's box `b`: where the title was, up to where the cross is (`flex: 1`).
 fn edit_box((x, y, w, h): Rect) -> Rect {
     let left = 9 + 13 + 7;
     (x + left, y + (h - EDIT_H) / 2, (w - left - 5 - CLOSE - 7).max(2 * EDIT_PAD), EDIT_H)
 }
 
-/// The first character shown when the caret is at character `caret` and the field shows `room` pixels of text:
-/// the text scrolls just far enough to keep the caret in view (a function of the caret, nothing is stored).
-/// `width(a, b)` is how wide characters `a..b` are.
 pub fn edit_first(caret: usize, room: i32, width: impl Fn(usize, usize) -> i32) -> usize {
     (0..=caret).find(|&k| width(k, caret) <= room).unwrap_or(caret)
 }
 
-/// How far the text of a field `field_w` pixels wide is scrolled, in pixels, when the caret is at character `caret`
-/// of `text`: the width of what is out of sight on the left (`edit_first`). What a press in the field adds to its x.
 pub fn edit_scroll(soft: &Soft, text: &str, caret: usize, field_w: i32) -> i32 {
     let at = |k: usize| text.char_indices().nth(k).map_or(text.len(), |(i, _)| i);
     let first = edit_first(caret, field_w - EDIT_PAD - 2, |a, z| soft.ui_width(&text[at(a)..at(z)], TITLE_PX));
@@ -1398,7 +1193,6 @@ pub fn edit_scroll(soft: &Soft, text: &str, caret: usize, field_w: i32) -> i32 {
 }
 
 impl Layout<'_> {
-    /// The field of window `win`'s row or tab, when it is listed.
     pub fn edit_rect(self, win: usize) -> Option<Rect> {
         let k = self.entries().iter().position(|e| matches!(e, Entry::Row { win: w, .. } if *w == win))?;
         let r = self.rect(k);
@@ -1406,8 +1200,6 @@ impl Layout<'_> {
     }
 }
 
-/// Paints the field over window `win`'s row or tab (painted with an empty title): a box with a hairline, the text in
-/// the grid's font, the selection, a solid caret, and the row's cross, which stays while the field has the focus.
 pub fn paint_rename(soft: &Soft, fb: &mut [u32], lay: Layout, win: usize, ed: &Edit, hover: Option<Part>, scratch: &mut Vec<u8>) {
     let (fw, fh) = soft.fb_size();
     let (ox, oy) = soft.origin();
@@ -1415,7 +1207,6 @@ pub fn paint_rename(soft: &Soft, fb: &mut [u32], lay: Layout, win: usize, ed: &E
     if fb.len() < fw * fh {
         return;
     }
-    // Character `k` starts at byte `at(k)`; the text from character `a` to `z` is `ed.text[at(a)..at(z)]`.
     let at = |k: usize| ed.text.char_indices().nth(k).map_or(ed.text.len(), |(i, _)| i);
     let width = |a: usize, z: usize| soft.ui_width(&ed.text[at(a)..at(z)], TITLE_PX);
     let room = b.2 - EDIT_PAD - 2;
@@ -1463,13 +1254,11 @@ mod tests {
         assert_eq!(lay.hit((c.0 + 3) as f32, (c.1 + 3) as f32), Some(Part::Close(1)));
         let b = lay.new_box();
         assert_eq!(lay.hit((b.0 + 3) as f32, (b.1 + 3) as f32), Some(Part::New));
-        // The group button is the right-most of the two, 2 px from the `+`, the same size; the tabs have none.
         let g = lay.group_box().unwrap();
         assert_eq!(lay.hit((g.0 + 3) as f32, (g.1 + 3) as f32), Some(Part::NewGroup));
         assert_eq!((g.0 - (b.0 + b.2), g.1, g.2, g.3), (2, b.1, b.2, b.3));
         assert_eq!(g.0 + g.2, 220 - 6, "6 px from the panel's edge");
         assert!(Layout::Top { x0: 118, x1: 900, entries: &e, groups: &[], first: 0 }.group_box().is_none());
-        // The margin, and rows that are not there.
         assert_eq!(lay.hit(2.0, (n.1 + 5) as f32), None);
         let few = rows(1);
         let lay = Layout::Side { x0: 0, y0: 42, w: 220, entries: &few };
@@ -1478,7 +1267,6 @@ mod tests {
 
     #[test]
     fn groups_list_their_windows_after_the_header_and_the_rest_last() {
-        // Windows 0 and 2 in group 0, 1 and 4 in group 1 (folded), 3 in none.
         let wg = [Some(0), Some(1), Some(0), None, Some(1)];
         let e = entries(&wg, &[false, true], &[1; 5], None);
         assert_eq!(
@@ -1491,7 +1279,6 @@ mod tests {
 
     #[test]
     fn a_window_with_several_panes_is_followed_by_a_row_for_each() {
-        // Window 0 (in group 0) has three panes, window 1 (in none) two, window 2 (in none) one.
         let e = entries(&[Some(0), None, None], &[false], &[3, 2, 1], None);
         assert_eq!(
             e,
@@ -1507,9 +1294,7 @@ mod tests {
                 Entry::Row { win: 2, grouped: false },
             ]
         );
-        // A folded group hides its windows and so their panes.
         assert_eq!(entries(&[Some(0), None], &[true], &[4, 1], None), [Entry::Head(0), Entry::Row { win: 1, grouped: false }]);
-        // ... except the window on screen, with its panes.
         assert_eq!(
             entries(&[Some(0), Some(0), None], &[true], &[2, 1, 1], Some(0)),
             [Entry::Head(0), Entry::Row { win: 0, grouped: true }, Entry::Pane { win: 0, idx: 0, grouped: true }, Entry::Pane { win: 0, idx: 1, grouped: true }, Entry::Row { win: 2, grouped: false }]
@@ -1520,19 +1305,14 @@ mod tests {
     fn pane_rows_are_indented_and_spaced_like_the_reference_and_found_where_drawn() {
         let e = entries(&[Some(0), None], &[false], &[2, 2], None);
         let lay = Layout::Side { x0: 0, y0: 42, w: 220, entries: &e };
-        // [Head, Row 0, Pane 0.0, Pane 0.1, Row 1, Pane 1.0, Pane 1.1]
         let (win, p0, p1, free, q0) = (lay.rect(1), lay.rect(2), lay.rect(3), lay.rect(4), lay.rect(5));
         assert_eq!((p0.3, p1.3), (PANE_H, PANE_H));
         assert_eq!(p0.1, win.1 + ROW_H + GAP);
         assert_eq!(p1.1, p0.1 + PANE_H + GAP);
-        // In a group the row is 24 px in from the panel's padding, 16 px right of the window's bar; a loose
-        // window's panes are 22 px in.
         assert_eq!(p0.0, PAD + PANE_IND_GROUPED);
         assert_eq!(p0.0 - win.0, 16);
         assert_eq!(q0.0, PAD + PANE_IND);
-        // The window that is in no group follows the group's last pane like any row (only a group has a margin above it).
         assert_eq!(free.1, p1.1 + PANE_H + GAP);
-        // Rows, crosses and windows are told apart.
         assert_eq!(lay.hit((p0.0 + 30) as f32, (p0.1 + 5) as f32), Some(Part::Pane(0, 0)));
         assert_eq!(lay.hit((p1.0 + 30) as f32, (p1.1 + 5) as f32), Some(Part::Pane(0, 1)));
         let c = pane_close_box(q0);
@@ -1547,27 +1327,22 @@ mod tests {
         let lay = Layout::Side { x0: 0, y0: 42, w: 220, entries: &e };
         let (head, a, b, free) = (lay.rect(0), lay.rect(1), lay.rect(2), lay.rect(3));
         assert_eq!(head.1, 42 + HEAD_H + SLOT_PAD + GROUP_GAP);
-        // The reference (01-default, a panel at y = 40): the group's header at 92, its first window at 119.
         assert_eq!((head.1 - 42, a.1 - 42), (92 - 40, 119 - 40));
         assert_eq!((head.3, a.3), (GROUP_H, ROW_H));
         assert_eq!(a.1, head.1 + GROUP_H + GAP);
         assert_eq!(b.1, a.1 + ROW_H + GAP);
         assert_eq!(free.1, b.1 + ROW_H + GAP, "a window in none follows the group with the gap between rows");
-        // And with no group at all the first window is at the slot's padding under the header; the buttons are 10 px under the top.
         let none = rows(1);
         let bare = Layout::Side { x0: 0, y0: 42, w: 220, entries: &none };
         assert_eq!(bare.rect(0).1, 42 + 38 + 4);
         assert_eq!(bare.new_box().1, 42 + 10);
         assert_eq!(bare.group_box().map(|g| (g.1, g.3)), Some((42 + 10, 24)));
-        // The group's windows are indented, the others are not.
         assert_eq!((a.0 - head.0, a.2 - head.2), (INDENT, -INDENT));
         assert_eq!(free.0, head.0);
-        // A header is found as a header, its windows as rows.
         assert_eq!(lay.hit((head.0 + 30) as f32, (head.1 + 5) as f32), Some(Part::Head(0)));
         assert_eq!(lay.hit((a.0 + 30) as f32, (a.1 + 5) as f32), Some(Part::Row(0)));
     }
 
-    /// A group whose chip's texts are measured as 8 px a character, as `measure` would with such a font.
     fn group(name: &str, count: usize) -> GroupItem {
         let label_w = label_w(name.chars().count() as i32 * 8, digits(count) * 8);
         GroupItem { id: 0, name: name.into(), color: 1, collapsed: false, count, busy: false, label_w }
@@ -1580,15 +1355,12 @@ mod tests {
         assert_eq!(wide.rect(0).2, TAB_W);
         let (a, b) = (wide.rect(0), wide.rect(1));
         assert_eq!(b.0, a.0 + a.2 + TAB_GAP);
-        // The `+` follows the last tab; everything fits the bar.
         let plus = wide.new_box();
         assert_eq!(plus.0, wide.rect(2).0 + wide.rect(2).2 + TAB_GAP);
         assert!(plus.0 + plus.2 <= 900);
-        // Eight tabs in a narrow bar: narrower, not narrower than the least.
         let e8 = rows(8);
         let tight = Layout::Top { x0: 118, x1: 700, entries: &e8, groups: &[], first: 0 };
         assert!(tight.rect(0).2 < TAB_W && tight.rect(0).2 >= TAB_MIN);
-        // Tabs sit inside the title bar, above its hairline.
         assert!(a.1 >= 0 && a.1 + a.3 < TITLE_H as i32);
         assert_eq!(wide.hit((a.0 + 20) as f32, (a.1 + 10) as f32), Some(Part::Row(0)));
         assert_eq!(wide.hit((a.0 + 20) as f32, 1.0), None);
@@ -1596,7 +1368,6 @@ mod tests {
 
     #[test]
     fn tabs_past_the_bar_scroll_into_reach_a_tab_at_a_time() {
-        // Nine tabs in the bar of a 900 px window (76 to 824): at their least width seven fit before the `+`.
         let e = rows(9);
         let at = |first| Layout::Top { x0: 76, x1: 824, entries: &e, groups: &[], first };
         let click = |lay: Layout, k: usize| {
@@ -1606,7 +1377,6 @@ mod tests {
         let lay = at(0);
         assert_eq!(lay.rect(0).0, 76);
         assert_eq!((click(lay, 6), click(lay, 7), lay.shown(lay.rect(8))), (Some(Part::Row(6)), None, false), "the last two are out of reach");
-        // A notch of the wheel brings one more in: the first goes out of sight (it has no box), the others come left.
         let first = lay.scroll(1);
         assert_eq!(first, 1);
         let lay = at(first);
@@ -1614,50 +1384,41 @@ mod tests {
         assert_eq!((lay.rect(1).0, lay.rect(1).2), (76, lay.rect(2).2), "the widths do not change with the scroll");
         assert_eq!((click(lay, 7), click(lay, 8)), (Some(Part::Row(7)), None));
         assert_eq!(lay.hit((lay.rect(0).0 + 10) as f32, 10.0), None, "nothing is left where it was");
-        // At the end the last tab is in view and the wheel goes no further; at the start it does not go back.
         let end = lay.scroll(50);
         assert_eq!(end, 2);
         assert_eq!(click(at(end), 8), Some(Part::Row(8)));
         assert_eq!((at(end).scroll(1), at(end).scroll(-1), at(0).scroll(-3)), (2, 1, 0));
-        // The `+` is at the end of the bar when they do not all fit, and after the last tab when they do.
         assert_eq!(lay.new_box().0, 824 - TAB_NEW);
         let few = rows(2);
         let one = Layout::Top { x0: 76, x1: 824, entries: &few, groups: &[], first: 1 };
         assert_eq!(one.new_box().0, one.rect(1).0 + one.rect(1).2 + TAB_GAP);
-        // A tab beyond the bar is brought in by the least scroll, one to the left by taking it to the start.
         assert_eq!((at(0).reveal(3), at(0).reveal(8), at(2).reveal(8), at(2).reveal(0), at(2).reveal(5)), (0, 2, 2, 0, 2));
-        // A scroll left over from fewer tabs is brought back in range.
         assert_eq!(at(99).reveal(4), 4);
     }
 
     #[test]
     fn the_tabs_scroll_a_group_with_its_windows_at_a_time() {
-        // [Head 0, a, b, c, loose d, loose e, ...]: a group is one unit.
         let wg = [Some(0), Some(0), Some(0), None, None, None, None, None, None];
         let e = entries(&wg, &[false], &[1; 9], None);
         let g = [group("docs", 3)];
         let at = |first| Layout::Top { x0: 76, x1: 700, entries: &e, groups: &g, first };
         assert_eq!(e[0], Entry::Head(0));
-        // One notch passes the whole group; a start in the middle of one is the group's start.
         assert_eq!(at(0).scroll(1), 4);
         assert_eq!(unit_start(&e, 2), 0);
         assert_eq!(unit_next(&e, 2), 4);
         assert_eq!(at(2).scroll(-1), 0, "back from inside the group is its start");
         assert_eq!(at(5).scroll(-1), 4);
         assert_eq!(at(4).scroll(-1), 0);
-        // With the group gone the header and its windows are not laid out, and the rest starts at the bar's left.
         let lay = at(4);
         assert_eq!((lay.rect(0), lay.rect(1), lay.rect(3)), ((0, 0, 0, 0), (0, 0, 0, 0), (0, 0, 0, 0)));
         assert_eq!(lay.rect(4).0, 76);
         assert!(lay.hit(80.0, 10.0).is_some());
-        // And the group's container is not drawn: it is not placed.
         let mut containers = 0;
         lay.containers(&mut |_, _| containers += 1);
         assert_eq!(containers, 0);
         let mut containers = 0;
         at(0).containers(&mut |_, _| containers += 1);
         assert_eq!(containers, 1);
-        // Showing a window of the group takes the group's start.
         assert_eq!(at(5).reveal(2), 0);
     }
 
@@ -1665,13 +1426,11 @@ mod tests {
     fn the_rename_field_sits_where_the_title_was_and_stops_before_the_cross() {
         let e = entries(&[Some(0), None], &[false], &[1, 1], None);
         let lay = Layout::Side { x0: 0, y0: 42, w: 220, entries: &e };
-        // [Head 0, Row 0 (grouped), Row 1]: window 1 is entry 2.
         let (row, f) = (lay.rect(2), lay.edit_rect(1).unwrap());
         assert_eq!((f.0 - row.0, f.3), (9 + 13 + 7, 22), "after the icon, 22 px tall as the reference's input");
         assert_eq!(f.1 - row.1, (ROW_H - 22) / 2, "centred in the row");
         assert!(f.0 + f.2 <= close_box(row).0, "it ends before the cross");
         assert_eq!(f.2, 220 - 2 * PAD - 29 - 30, "the reference's flex: 1 between the icon and the cross");
-        // A window the panel does not list (folded away) has no field; nor has one past the tabs.
         let folded = entries(&[Some(0), None], &[true], &[1, 1], None);
         assert!(Layout::Side { x0: 0, y0: 42, w: 220, entries: &folded }.edit_rect(0).is_none());
         let tabs = rows(2);
@@ -1683,19 +1442,16 @@ mod tests {
 
     #[test]
     fn the_rename_text_scrolls_just_far_enough_to_keep_the_caret_in_view() {
-        // A field 120 px wide shows 120 - 7 - 2 = 111 px of text; with 8 px characters, thirteen and the caret.
         let w8 = |a: usize, z: usize| (z - a) as i32 * 8;
         assert_eq!(edit_first(0, 111, w8), 0);
         assert_eq!(edit_first(13, 111, w8), 0, "thirteen characters fit with the caret after them: no scroll yet");
         assert_eq!(edit_first(14, 111, w8), 1, "one more: scrolled by one");
         assert_eq!(edit_first(20, 111, w8), 7);
-        // The caret is always in view, and the text is scrolled no further than that takes.
         for caret in 0..60 {
             let first = edit_first(caret, 111, w8);
             assert!(caret >= first && w8(first, caret) <= 111, "{caret}");
             assert!(first == 0 || w8(first - 1, caret) > 111, "{caret}: scrolled too far");
         }
-        // Proportional text: wide and narrow letters in turn (12 and 4 px) scroll by what they take.
         let w = |a: usize, z: usize| (a..z).map(|i| if i % 2 == 0 { 12 } else { 4 }).sum::<i32>();
         assert_eq!(edit_first(10, 40, w), 5);
         assert_eq!(edit_first(3, 0, w), 3, "a field with no room shows from the caret");
@@ -1704,28 +1460,22 @@ mod tests {
     #[test]
     fn a_folded_group_at_the_top_shows_only_the_window_on_screen_if_it_is_its_own() {
         let wg = [Some(0), Some(0), Some(1), None];
-        // Group 0 is open, group 1 is folded and its window is not the one on screen.
         let open = top_entries(&wg, &[false, true], 3);
         assert_eq!(open, [Entry::Head(0), Entry::Row { win: 0, grouped: true }, Entry::Row { win: 1, grouped: true }, Entry::Head(1), Entry::Row { win: 3, grouped: false }]);
-        // The window on screen is in the folded group: it stays, the other windows of that group go.
         let wg = [Some(0), Some(0), None];
         assert_eq!(top_entries(&wg, &[true], 1), [Entry::Head(0), Entry::Row { win: 1, grouped: true }, Entry::Row { win: 2, grouped: false }]);
         assert_eq!(top_entries(&wg, &[true], 2), [Entry::Head(0), Entry::Row { win: 2, grouped: false }]);
-        // No panes are listed: a tab says how many there are.
         assert_eq!(top_entries(&[None, None], &[], 0), rows(2));
     }
 
     #[test]
     fn a_group_at_the_top_is_a_container_with_a_chip_and_its_tabs_like_the_reference() {
-        // A group of two windows and one loose window.
         let wg = [Some(0), Some(0), None];
         let e = top_entries(&wg, &[false], 0);
         let groups = [group("arcton", 3)];
         let lay = Layout::Top { x0: 118, x1: 900, entries: &e, groups: &groups, first: 0 };
         let (chip, a, b, loose) = (lay.rect(0), lay.rect(1), lay.rect(2), lay.rect(3));
-        // 9 px of padding, an 8 px dot, 6 px gaps, the name and the count: 9 + 8 + 6 + 6 * 8 + 6 + 8 + 9.
         assert_eq!((chip.2, chip.3), (CHIP_FIXED + 7 * 8, CHIP_H));
-        // The container has 2 px of padding round the chip and the tabs, 2 px between them.
         let mut boxes = Vec::new();
         lay.containers(&mut |g, r| boxes.push((g, r)));
         let (g, c) = boxes[0];
@@ -1734,15 +1484,12 @@ mod tests {
         assert_eq!(a.0, chip.0 + chip.2 + GROUP_INNER);
         assert_eq!(b.0, a.0 + a.2 + GROUP_INNER);
         assert_eq!(c.0 + c.2, b.0 + b.2 + GROUP_PAD);
-        // The chip is centred on the tabs; the loose tab is 4 px after the container.
         assert_eq!(chip.1 + chip.3 / 2, a.1 + a.3 / 2);
         assert_eq!(loose.0, c.0 + c.2 + TAB_GAP);
-        // Everything is found where it is drawn: the chip is the group's header, the tabs its windows.
         assert_eq!(lay.hit((chip.0 + 20) as f32, (chip.1 + 5) as f32), Some(Part::Head(0)));
         assert_eq!(lay.hit((a.0 + 20) as f32, (a.1 + 5) as f32), Some(Part::Row(0)));
         assert_eq!(lay.hit((b.0 + 20) as f32, (b.1 + 5) as f32), Some(Part::Row(1)));
         assert_eq!(lay.hit((loose.0 + 20) as f32, (loose.1 + 5) as f32), Some(Part::Row(2)));
-        // The padding of the container is nothing; the `+` follows the loose tab.
         assert_eq!(lay.hit((c.0 + 1) as f32, (c.1 + 1) as f32), None);
         assert_eq!(lay.new_box().0, loose.0 + loose.2 + TAB_GAP);
     }
@@ -1752,7 +1499,6 @@ mod tests {
         let wg = [Some(0), Some(0), Some(1), None];
         let e = top_entries(&wg, &[false, false], 0);
         let groups = [group("arcton", 3), group("docs", 1)];
-        // [Head 0, Row 0, Row 1, Head 1, Row 2, Row 3]
         for x1 in [500, 700, 900, 1400] {
             let lay = Layout::Top { x0: 118, x1, entries: &e, groups: &groups, first: 0 };
             let plus = lay.new_box();
@@ -1761,12 +1507,10 @@ mod tests {
             if last.0 + last.2 + TAB_GAP <= plus.0 {
                 assert_eq!(plus.0, last.0 + last.2 + TAB_GAP, "{x1}");
             }
-            // Every tab is the same width, between the least and the natural.
             let w = lay.rect(1).2;
             assert!((TAB_MIN..=TAB_W).contains(&w), "{x1}");
             assert_eq!([lay.rect(2).2, lay.rect(4).2, lay.rect(5).2], [w; 3], "{x1}");
         }
-        // As the bar narrows the tabs do: with room for them all they are the natural width.
         let narrow = Layout::Top { x0: 118, x1: 500, entries: &e, groups: &groups, first: 0 };
         let roomy = Layout::Top { x0: 118, x1: 1400, entries: &e, groups: &groups, first: 0 };
         assert!(narrow.rect(1).2 < roomy.rect(1).2);
@@ -1779,7 +1523,6 @@ mod tests {
         let lay = Layout::Top { x0: 118, x1: 600, entries: &e, groups: &[], first: 0 };
         let plus = lay.new_box();
         assert_eq!(plus.0 + plus.2, 600, "the + is pinned to the end of the bar");
-        // The tabs after the last one that fits are not found, nor drawn.
         let seen = (0..e.len()).filter(|&k| lay.shown(lay.rect(k))).count();
         assert!(seen > 0 && seen < 20);
         let off = lay.rect(19);
@@ -1794,7 +1537,6 @@ mod tests {
         let long = group("a very very long group name indeed", 12);
         assert_eq!(chip_w(&long), CHIP_MAX, "a long name takes all a chip has room for, and no more");
         assert_eq!(chip_w(&group("x", 1)), CHIP_FIXED + 2 * 8);
-        // A count too wide for any name leaves none, and the chip is still no wider than its texts.
         assert_eq!(label_w(50, CHIP_MAX), CHIP_MAX);
     }
 
@@ -1822,10 +1564,6 @@ mod tests {
         assert!((spin_phase(1_000_200) - 0.25).abs() < 1e-6);
     }
 
-    // ------------------------------------------------------------ dragging --
-
-    /// The panel's rows for a group of two windows (0, 1, the second with two panes), a folded group (window 2,
-    /// hidden) and two loose windows (3, 4).
     fn panel() -> Vec<Entry> {
         entries(&[Some(0), Some(0), Some(1), None, None], &[false, true], &[1, 2, 1, 1, 1], None)
     }
@@ -1834,20 +1572,15 @@ mod tests {
     fn a_window_over_a_row_goes_before_or_after_it_by_the_half_the_pointer_is_in() {
         let e = panel();
         let lay = Layout::Side { x0: 0, y0: 42, w: 220, entries: &e };
-        // [Head 0, Row 0, Row 1, Pane 1.0, Pane 1.1, Head 1, Row 3, Row 4]
         let r3 = lay.rect(6);
         let (x, up) = ((r3.0 + 20) as f32, (r3.1 + 3) as f32);
         assert_eq!(lay.target(Grab::Win(4), x, up), Some(Target::Near { win: 3, after: false }));
         assert_eq!(lay.target(Grab::Win(4), x, (r3.1 + r3.3 - 3) as f32), Some(Target::Near { win: 3, after: true }));
-        // Over itself: nowhere.
         assert_eq!(lay.target(Grab::Win(3), x, up), None);
-        // A window of several panes is one block: over its pane rows it is the block's half that counts.
         let (row1, p0, p1) = (lay.rect(2), lay.rect(3), lay.rect(4));
-        // The block is 30 + 26 + 26 px: the first pane's row is in its upper half, the second's in its lower.
         assert_eq!(lay.target(Grab::Win(4), x, (p0.1 + 2) as f32), Some(Target::Near { win: 1, after: false }));
         assert_eq!(lay.target(Grab::Win(4), x, (p1.1 + p1.3 - 2) as f32), Some(Target::Near { win: 1, after: true }));
         assert_eq!(lay.target(Grab::Win(4), x, (row1.1 + 2) as f32), Some(Target::Near { win: 1, after: false }));
-        // The gap between two rows belongs to the one after it, so there is always a target.
         let gap = (r3.1 + r3.3) as f32;
         assert_eq!(lay.target(Grab::Win(0), x, gap + 0.5), Some(Target::Near { win: 4, after: false }));
     }
@@ -1859,13 +1592,10 @@ mod tests {
         let (h0, h1) = (lay.rect(0), lay.rect(5));
         assert_eq!(lay.target(Grab::Win(3), (h0.0 + 30) as f32, (h0.1 + 5) as f32), Some(Target::Into(0)));
         assert_eq!(lay.target(Grab::Win(3), (h1.0 + 30) as f32, (h1.1 + 5) as f32), Some(Target::Into(1)));
-        // Below the last row: out of every group.
         let last = lay.rect(7);
         assert_eq!(lay.target(Grab::Win(0), 30.0, (last.1 + last.3 + 40) as f32), Some(Target::End));
-        // Off the panel: nothing; in its header: nothing.
         assert_eq!(lay.target(Grab::Win(0), 300.0, (h0.1 + 5) as f32), None);
         assert_eq!(lay.target(Grab::Win(0), 30.0, 50.0), None);
-        // A group is not dropped on the empty part.
         assert_eq!(lay.target(Grab::Group(0), 30.0, (last.1 + last.3 + 40) as f32), None);
     }
 
@@ -1877,10 +1607,8 @@ mod tests {
         let x = (h1.0 + 30) as f32;
         assert_eq!(lay.target(Grab::Group(0), x, (h1.1 + 2) as f32), Some(Target::Beside { group: 1, after: false }));
         assert_eq!(lay.target(Grab::Group(0), x, (h1.1 + h1.3 - 2) as f32), Some(Target::Beside { group: 1, after: true }));
-        // Over a window of group 0: the group 0's block, by the half of that window.
         assert_eq!(lay.target(Grab::Group(1), (row0.0 + 30) as f32, (row0.1 + 2) as f32), Some(Target::Beside { group: 0, after: false }));
         assert_eq!(lay.target(Grab::Group(1), (row0.0 + 30) as f32, (row0.1 + row0.3 - 2) as f32), Some(Target::Beside { group: 0, after: true }));
-        // Over itself: nowhere. Over a loose window: after the last group, which is where it already is for the last.
         assert_eq!(lay.target(Grab::Group(0), (h0.0 + 30) as f32, (h0.1 + 5) as f32), None);
         assert_eq!(lay.target(Grab::Group(0), (loose.0 + 30) as f32, (loose.1 + 5) as f32), Some(Target::Beside { group: 1, after: true }));
         assert_eq!(lay.target(Grab::Group(1), (loose.0 + 30) as f32, (loose.1 + 5) as f32), None);
@@ -1892,19 +1620,16 @@ mod tests {
         let e = top_entries(&wg, &[false], 0);
         let groups = [group("arcton", 2)];
         let lay = Layout::Top { x0: 118, x1: 900, entries: &e, groups: &groups, first: 0 };
-        // [Head 0, Row 0, Row 1, Row 2, Row 3]
         let (chip, a, loose) = (lay.rect(0), lay.rect(1), lay.rect(4));
         let y = (a.1 + 10) as f32;
         assert_eq!(lay.target(Grab::Win(3), (chip.0 + 10) as f32, y), Some(Target::Into(0)));
         assert_eq!(lay.target(Grab::Win(3), (a.0 + 10) as f32, y), Some(Target::Near { win: 0, after: false }));
         assert_eq!(lay.target(Grab::Win(3), (a.0 + a.2 - 10) as f32, y), Some(Target::Near { win: 0, after: true }));
         assert_eq!(lay.target(Grab::Win(0), (a.0 + 10) as f32, y), None, "over itself");
-        // Over the window at the far end, then the empty part, the `+` included: out of every group.
         assert_eq!(lay.target(Grab::Win(0), (loose.0 + 10) as f32, y), Some(Target::Near { win: 3, after: false }));
         let plus = lay.new_box();
         assert_eq!(lay.target(Grab::Win(0), (plus.0 + 5) as f32, y), Some(Target::End));
         assert_eq!(lay.target(Grab::Win(0), 890.0, y), Some(Target::End));
-        // A group over a loose tab: after the last group, where the only one is already; off the bar: nothing.
         assert_eq!(lay.target(Grab::Group(0), (loose.0 + 10) as f32, y), None);
         assert_eq!(lay.target(Grab::Win(3), (a.0 + 10) as f32, 60.0), None, "below the bar");
         assert_eq!(lay.target(Grab::Win(3), 50.0, y), None, "left of the tabs");
@@ -1916,22 +1641,16 @@ mod tests {
         let e = panel();
         let lay = Layout::Side { x0: 0, y0: 42, w: 220, entries: &e };
         let (row, loose, h1) = (lay.rect(6), lay.rect(7), lay.rect(5));
-        // A line 2 px thick along the row's top or bottom edge, outside it.
         assert_eq!(lay.mark(Target::Near { win: 3, after: false }), Some(Mark::Line((row.0, row.1 - MARK, row.2, MARK))));
         assert_eq!(lay.mark(Target::Near { win: 3, after: true }), Some(Mark::Line((row.0, row.1 + row.3, row.2, MARK))));
-        // A window with panes: after its last pane's row.
         let (w1, p1) = (lay.rect(2), lay.rect(4));
         assert_eq!(lay.mark(Target::Near { win: 1, after: true }), Some(Mark::Line((w1.0, p1.1 + p1.3, w1.2, MARK))));
-        // A ring round the header; its colour is the group's.
         assert_eq!(lay.mark(Target::Into(1)), Some(Mark::Ring(h1, 1)));
-        // A group: its block, from the header to its last window's last pane, as wide as the header.
         let h0 = lay.rect(0);
         assert_eq!(lay.mark(Target::Beside { group: 0, after: false }), Some(Mark::Line((h0.0, h0.1 - MARK, h0.2, MARK))));
         assert_eq!(lay.mark(Target::Beside { group: 0, after: true }), Some(Mark::Line((h0.0, p1.1 + p1.3, h0.2, MARK))));
-        // The end of the list is below the last row.
         let Some(Mark::Line((_, y, _, _))) = lay.mark(Target::End) else { panic!() };
         assert!(y > loose.1 + loose.3);
-        // At the top the lines are vertical, along the tab's side; the ring is round the chip.
         let wg = [Some(0), None];
         let te = top_entries(&wg, &[false], 0);
         let groups = [group("g", 1)];
@@ -1943,14 +1662,11 @@ mod tests {
         let mut c = (0, (0, 0, 0, 0));
         top.containers(&mut |g, r| c = (g, r));
         assert_eq!(top.mark(Target::Beside { group: 0, after: false }), Some(Mark::Line((c.1.0 - MARK, c.1.1, MARK, c.1.3))));
-        // A window that is not listed has no mark.
         assert_eq!(top.mark(Target::Near { win: 9, after: true }), None);
     }
 
     #[test]
     fn a_drag_from_a_press_to_a_drop_does_what_its_mark_promised() {
-        // Group 0 holds windows 0 and 1; 2 and 3 are loose. Drag window 3 over group 0's header: a ring, and
-        // the drop puts it first in the group.
         let wg = [Some(0), Some(0), None, None];
         let e = entries(&wg, &[false], &[1; 4], None);
         let lay = Layout::Side { x0: 0, y0: 42, w: 220, entries: &e };
@@ -1959,13 +1675,10 @@ mod tests {
         assert_eq!(lay.mark(to), Some(Mark::Ring(head, 0)));
         let a = crate::dnd::arrange(&wg, 1, Grab::Win(3), to).unwrap();
         assert_eq!((a.order.as_slice(), a.group.as_slice()), (&[3, 0, 1, 2][..], &[Some(0), Some(0), Some(0), None][..]));
-        // What the panel lists after it: the new order, the window now under its header.
         let wg2 = a.group;
         let e2 = entries(&wg2, &[false], &[1; 4], None);
         assert_eq!(e2, [Entry::Head(0), Entry::Row { win: 0, grouped: true }, Entry::Row { win: 1, grouped: true }, Entry::Row { win: 2, grouped: true }, Entry::Row { win: 3, grouped: false }]);
 
-        // At the top: drag the last tab before the second one; the mark is the line before it, and the window
-        // takes its group.
         let te = top_entries(&wg, &[false], 0);
         let groups = [group("g", 2)];
         let top = Layout::Top { x0: 118, x1: 900, entries: &te, groups: &groups, first: 0 };
@@ -1980,12 +1693,9 @@ mod tests {
     #[test]
     fn the_ghost_follows_the_pointer_inside_the_list() {
         let region = (10, 40, 200, 300);
-        // Grabbed 20 px in and 5 down from the row's corner: the corner follows.
         assert_eq!(ghost_at(region, (100, 30), (100.0, 100.0), (20.0, 5.0)), (80, 95));
-        // Kept inside, on every side.
         assert_eq!(ghost_at(region, (100, 30), (0.0, 0.0), (20.0, 5.0)), (10, 40));
         assert_eq!(ghost_at(region, (100, 30), (500.0, 900.0), (20.0, 5.0)), (110, 310));
-        // A box as big as the region: it cannot move.
         assert_eq!(ghost_at((10, 40, 100, 30), (100, 30), (50.0, 90.0), (0.0, 0.0)), (10, 40));
     }
 
@@ -1995,7 +1705,6 @@ mod tests {
         let lay = Layout::Side { x0: 0, y0: 42, w: 220, entries: &e };
         assert_eq!(lay.grab_box(Grab::Win(3)), Some(lay.rect(6)));
         assert_eq!(lay.grab_box(Grab::Group(1)), Some(lay.rect(5)));
-        // A window in a folded group is not listed.
         assert_eq!(lay.grab_box(Grab::Win(2)), None);
         assert_eq!(lay.grab_box(Grab::Group(7)), None);
     }
@@ -2012,7 +1721,6 @@ mod tests {
     fn the_items_are_read_back_as_they_were_pushed() {
         let mut it = Items::default();
         for round in 0..2 {
-            // Filled again after a clear: the second round reuses what the first allocated.
             it.clear();
             it.push_win("one", true, false, 2, Status::Running);
             it.push_pane(true, Status::Running, |t| t.push_str("Pane 1"));
