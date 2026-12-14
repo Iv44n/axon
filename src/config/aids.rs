@@ -1,7 +1,5 @@
 use std::path::PathBuf;
 
-/// The debugging aids that start a screen or a state for screenshots and measurements: a run with one of them is not
-/// the user's session, so it neither reads nor writes it.
 pub const NAMES: [&str; 10] = ["AXON_WINDOWS", "AXON_GROUPS", "AXON_PANES", "AXON_RUNNING", "AXON_SETTINGS", "AXON_OVERVIEW", "AXON_HOSTS", "AXON_LIST_UI", "AXON_DEMO_OVERLAY", "AXON_SELFTEST"];
 
 pub struct Aids {
