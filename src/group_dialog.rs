@@ -10,7 +10,7 @@ use crate::{
     overlay::{BTN_H, CARD, Click, Clicks, Cx, Cursor, Geo, Ink, Modal, Out, Overlay, PX, PX_HINT, PX_SMALL, PX_TITLE, Text, accent, button, button_width, dim, fg},
     paint::{BLACK, Paint, WHITE, seg},
     base::palette::group_color,
-    plat::Key,
+    platform::Key,
 };
 
 pub const TAG: u32 = 0x4744_4c47;
@@ -769,7 +769,7 @@ impl GroupDialog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plat::Mods;
+    use crate::platform::Mods;
 
     const G: Geo = Geo { w: 1000, h: 640, square: false };
 

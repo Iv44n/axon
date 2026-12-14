@@ -8,12 +8,12 @@ description: axon's architecture (GPU terminal in Rust) - layers, data flow, dep
 ## Data flow (one direction)
 
 ```
-wl_keyboard/wl_pointer ─► wl.rs ─► xkb.rs ─► input.rs ─► bytes ─► PTY (alacritty thread)
+wl_keyboard/wl_pointer ─► platform/wayland.rs ─► platform/xkb.rs ─► input.rs ─► bytes ─► PTY (alacritty thread)
                                                                      │ reads output
                                                      Term<Proxy> (FairMutex) ◄┘  parses VT, updates grid
                                                           │ Event::Wakeup (coalesced by AtomicBool, eventfd)
                                                           ▼
-poll wakes wlapp ─► View::build ─► soft.rs rows ─► wl_shm buffer ─► wl.rs present (frame callback paces)
+poll wakes wlapp ─► View::build ─► soft.rs rows ─► wl_shm buffer ─► platform/wayland.rs present (frame callback paces)
 ```
 (The `winit` fallback: `winit` events ─► `input::encode` ─► PTY; `user_event` ─► `State::build` ─► `Gpu::render`.)
 
@@ -31,8 +31,8 @@ poll wakes wlapp ─► View::build ─► soft.rs rows ─► wl_shm buffer ─
 | `main.rs` | entry: `cli::command`, then the platform's app: `wlapp::run` (Windows; Linux on Wayland) or `fallback::run` (Linux, X11 or no Wayland) | all |
 | `cli.rs` | the command line: `--help`, `--version`, `config` (`path`, `show`, `edit`), `shell-init`, `upgrade`; anything else opens the window | `config`, `context`, `upgrade` |
 | `fallback.rs` | the `winit` + `wgpu` app (`State`: window+session+mouse), Linux only, until X11 has its own client | all |
-| `plat.rs` | the platform seam ([0039](../../../knowledge/decisions/core/0039-windows-port.md)): `Event`, `Key`, `Mods`, cursor shapes, `Wake`, and `Plat` = `wl::Wl` or `win::Win`; `wlapp.rs` sees only these | `xkb`/`win` (aliased) |
-| `win.rs` | own Win32 window (Windows): layered, per-pixel alpha (`UpdateLayeredWindow`), own move/resize/maximize, `ToUnicodeEx` keys, clipboard, `MsgWaitForMultipleObjectsEx` loop | `windows-sys`, `geom` (`EDGE_*`, `margins`), `plat`, `os::windows` (`wide`) |
+| `platform.rs` | the platform seam ([0039](../../../knowledge/decisions/core/0039-windows-port.md)): `Event`, `Key`, `Mods`, cursor shapes, `Wake`, and `Plat` = `wayland::Wl` or `win32::Win`; `wlapp.rs` sees only these | `xkb`/`win` (aliased) |
+| `platform/win32.rs` | own Win32 window (Windows): layered, per-pixel alpha (`UpdateLayeredWindow`), own move/resize/maximize, `ToUnicodeEx` keys, clipboard, `MsgWaitForMultipleObjectsEx` loop | `windows-sys`, `geom` (`EDGE_*`, `margins`), `plat`, `os::windows` (`wide`) |
 | `os.rs` + `os/` | the system without a window ([0050](../../../knowledge/decisions/core/0050-source-layers-english-no-comments.md)): `paths` (home, config, state and runtime folders), `proc` (a process's folder and life, user and host names, this process's CPU and memory), `locale`, `time` (local hour and minute; `tz`, the own zone reader), `fonts` (where fonts are), `scope` (the systemd scope probe and `systemd-run`'s arguments, ADR 0038), `windows` (the Win32 queries; `unsafe` allowed) | `windows-sys` |
 | `base/geom.rs` | the shared geometry: `Rect` (x, y, w, h), `inside` (a window pixel in a box) and `point_in` (integer), `ease` (the fades' smoothstep), `mix`/`mix3`, the `EDGE_*` resize bits, the shadow's size and the `margins` it needs around the window | — |
 | `base/cell.rs` | `Cell`, `F_*` flags, `T_*` special tiles, `pack`; the contract between the grid builder and a renderer: `Glyphs`, `Backend` and `Fold` (how a pane's lines are laid on its rows, ADR 0037) | bytemuck |
@@ -75,13 +75,13 @@ poll wakes wlapp ─► View::build ─► soft.rs rows ─► wl_shm buffer ─
 | `mouse.rs` | mouse reports for programs (xterm 1000/1002/1003; SGR, UTF-8, classic): pure `encode`, own tests | `xkb` (`Mods`), alacritty (`TermMode`) |
 | `view.rs` | grid -> cells: `View::build(term, focused, &mut impl cell::Backend)`, damage, cursor and selection rows; `fold` lays the terminal's lines on the rows as a `cell::Fold` (the composer docked at the bottom, ADR 0037; flat for the alternate screen and for a backend that does not dock) | `cell`, `color`, `palette`, alacritty |
 | `session.rs` | `Term` + PTY thread (`spawn`, `resize`), `grid_size`; the shell in a systemd scope of its own (`os::scope`, ADR 0038: `systemd-run --user --scope` execs in place, so the pid is the shell's) | alacritty |
-| `wl.rs` | own Wayland client: wire protocol, `xdg_toplevel`, `wl_shm` buffers, frame callbacks, `wl_seat` pointer + keyboard, cursor shape, `wl_data_device` clipboard | `rustix` |
-| `wlapp.rs` | the app on `plat::Plat` (`wl.rs` on Linux, `win.rs` on Windows) + `soft.rs` + `session.rs`: windows (`Win`, one `Pane` = one shell each; a group's windows are shown side by side, `Shown`/`shown()`: ADR 0034), keyboard to the focused pane, pointer to the pane under it, selection, clipboard; one blocking `poll` loop; routes keys, pointer and wheel to `overlay::Stack` first (`overlay_owns`, `overlay_reply`). `wlapp/groups_ui.rs` (child module) is `impl App` for windows, groups, menus, rename and undo: `spawn_win`, `close_wins`, `open_group_dialog`, `menu_ran`, `start_rename` | all of the above |
+| `platform/wayland.rs` | own Wayland client: wire protocol, `xdg_toplevel`, `wl_shm` buffers, frame callbacks, `wl_seat` pointer + keyboard, cursor shape, `wl_data_device` clipboard | `rustix` |
+| `wlapp.rs` | the app on `platform::Plat` (`platform/wayland.rs` on Linux, `platform/win32.rs` on Windows) + `soft.rs` + `session.rs`: windows (`Win`, one `Pane` = one shell each; a group's windows are shown side by side, `Shown`/`shown()`: ADR 0034), keyboard to the focused pane, pointer to the pane under it, selection, clipboard; one blocking `poll` loop; routes keys, pointer and wheel to `overlay::Stack` first (`overlay_owns`, `overlay_reply`). `wlapp/groups_ui.rs` (child module) is `impl App` for windows, groups, menus, rename and undo: `spawn_win`, `close_wins`, `open_group_dialog`, `menu_ran`, `start_rename` | all of the above |
 | `wlapp/hosts_ui.rs` | The panel of servers, the app's side: open and close (it takes the settings' place), its effects (connect: the window in a session, the empty prompt, or a new window in the group *Servers*; save, delete with *Undo*, import, export, copy), the *More* menu, `ssh_session` (what the hook's `L` says of an ssh: label, cyan dot, *Save as* toast), the palette's servers, `AXON_HOSTS` | `wlapp`, `hosts`, `ssh`, `menu` |
 | `wlapp/keep.rs` | The session between runs, the app's side: `plan` (restore or not: the setting, a debugging aid, who owns the file), `snapshot`, `note_session` / `tick_session` (written 1.5 s after the first change; the loop's only timer for it), `save_session` (also when the app ends), `restore_session` (the windows after the first, in their folders and groups) | `wlapp`, `restore` |
 | `wlapp/selftest.rs` | `AXON_SELFTEST=<dir>`: the app tests itself (shell, directory, clipboard, maximize, idle CPU and memory) and writes a report and its frame; CI uses it | `wlapp` |
 | `wlapp/windows_overview.rs` | the app's side of the overview, a child of `wlapp.rs` (sees `App`, `Win`, `Pane`): `Alt+O`, `sync_overview` (cards from the windows each frame), `overview_ran` (what a click asked), `AppGrid` (the `overlay::Grid` that reads a pane's last rows with `try_lock_unfair`, so a frame never waits for a terminal that is not on screen, and paints them in the grid's font) | `wlapp`, `overview`, `overlay` |
-| `xkb.rs` | keyboard layouts: `libxkbcommon` through `dlopen`, keymap text → keysym + text, compose | libc only |
+| `platform/xkb.rs` | keyboard layouts: `libxkbcommon` through `dlopen`, keymap text → keysym + text, compose | libc only |
 | `input.rs` | `encode_key(xkb key)` and the winit `encode` → xterm bytes | `xkb`, winit (until stage E), alacritty `TermMode` |
 | `base/palette.rs` | The `terminal.html` tokens (text, `DIM`, amber `ACCENT`, six hues), the ANSI table (`named`, `indexed`), `unit()`, `group_color` (a group's eight colours) | `rgb` |
 | `base/rgb.rs` | axon's own `Rgb`: what the palette, the renderer and the panels pass around, so none of them names `vte` | — |
@@ -89,7 +89,7 @@ poll wakes wlapp ─► View::build ─► soft.rs rows ─► wl_shm buffer ─
 | `shader.wgsl` | Vertex/fragment for cells and background | — |
 
 ## Dependency rules (inviolable)
-1. `gpu.rs`, `soft.rs` and `wl.rs` do **not** know about `alacritty_terminal` or `Term`. Renderers only receive rows of `Cell { tile|flags, fg, bg }` through `view::Backend`; the position is the index.
+1. `gpu.rs`, `soft.rs` and `platform/wayland.rs` do **not** know about `alacritty_terminal` or `Term`. Renderers only receive rows of `Cell { tile|flags, fg, bg }` through `view::Backend`; the position is the index.
 2. `input.rs` is pure: no state, no I/O, unit-testable.
 3. `base/palette.rs` is data + pure functions. Future themes replace its constants, not its logic.
 4. Nothing outside `main.rs`/`app` touches `winit::event_loop`.
@@ -119,7 +119,7 @@ Planned features and where they live:
 - Mouse reporting (xterm 1000/1006): `mouse.rs` (encoding, done) + `wlapp.rs` (capture).
 - Ligatures/color emoji: `axon-render` (second RGBA atlas); `Cell` gains a flag bit.
 - Scrollback search, hyperlinks (OSC 8): `view` (highlighting) + `session` (queries to `Term`).
-- Cross-platform: done for Windows ([0039](../../../knowledge/decisions/core/0039-windows-port.md)): the app is platform-neutral over `plat.rs`; a new platform is a new `Plat` (a window layer with the methods `wlapp.rs` calls: `wait_wake`, `read_events`, `framebuffer`, `present`, `set_clipboard`, ...), its `Wake`, and the shell in `session.rs`. Nothing but `os/`, `win.rs`, `wl.rs`, `xkb.rs`, `fallback.rs`, `gpu.rs` and a few `#[cfg]` blocks in `session.rs`, `upgrade.rs`, `wlapp.rs` and `wlapp/selftest.rs` knows the system.
+- Cross-platform: done for Windows ([0039](../../../knowledge/decisions/core/0039-windows-port.md)): the app is platform-neutral over `platform.rs`; a new platform is a new `Plat` (a window layer with the methods `wlapp.rs` calls: `wait_wake`, `read_events`, `framebuffer`, `present`, `set_clipboard`, ...), its `Wake`, and the shell in `session.rs`. Nothing but `os/`, `platform/win32.rs`, `platform/wayland.rs`, `platform/xkb.rs`, `fallback.rs`, `gpu.rs` and a few `#[cfg]` blocks in `session.rs`, `upgrade.rs`, `wlapp.rs` and `wlapp/selftest.rs` knows the system.
 
 ## When to update this skill
 Every time a module is added or a dependency rule changes. Keep the table and the diagram up to date.

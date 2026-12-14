@@ -11,7 +11,7 @@ use crate::{
     overlay::{Cap, Fade, Ink, PX, PX_HINT, PX_SMALL, PX_TITLE, Text, accent, dim, faint, fg, kbd},
     paint::{Paint, WHITE},
     base::palette,
-    plat::Key,
+    platform::Key,
     ssh::{self, Check, Found, Host, Issue, IssueKind, Level, Problem},
 };
 
@@ -1388,7 +1388,7 @@ impl WithText for Field {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{base::i18n, plat::Mods};
+    use crate::{base::i18n, platform::Mods};
 
     fn sample() -> Vec<Host> {
         ssh::sample()

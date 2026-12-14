@@ -9,7 +9,7 @@ use crate::{
     input::sym,
     paint::{BLACK, Paint, WHITE, seg},
     base::palette,
-    plat::Key,
+    platform::Key,
     soft::Dock,
 };
 
@@ -1747,7 +1747,7 @@ struct Lay {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plat::Mods;
+    use crate::platform::Mods;
     use std::time::{Duration, Instant};
 
     fn fams() -> Vec<(String, PathBuf)> {

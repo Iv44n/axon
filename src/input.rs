@@ -1,5 +1,5 @@
 use alacritty_terminal::term::TermMode;
-use crate::plat::Key as XKey;
+use crate::platform::Key as XKey;
 #[cfg(target_os = "linux")]
 use winit::{
     event::KeyEvent,
@@ -200,7 +200,7 @@ fn text_key(k: &XKey) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plat::Mods;
+    use crate::platform::Mods;
 
     fn key(sym: u32, text: &str, shift: bool, ctrl: bool, alt: bool) -> XKey {
         XKey { sym, text: text.into(), mods: Mods { shift, ctrl, alt } }

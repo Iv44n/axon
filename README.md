@@ -503,9 +503,9 @@ src/
 ├─ upgrade.rs   `axon upgrade`: finds its own prefix, asks for the latest release, runs the website's installer
 ├─ view.rs      grid → cells for any renderer (damage, cursor, selection); `Fold`: the prompt docked at the bottom
 ├─ session.rs   Term + PTY thread; the shell of each OS (`pwsh`, `powershell`, `cmd` on Windows)
-├─ plat.rs      the platform seam: `Event`, `Key`, `Mods`, cursor shapes, `Wake`; `Plat` is `wl::Wl` or `win::Win`
-├─ wl.rs        own Wayland client: wire protocol, window, shm buffers (their mapping: one of the three places allowed `unsafe`, ADR 0049) (Linux)
-├─ win.rs       own Win32 window: layered, per-pixel alpha, own move/resize, keys, clipboard (Windows, ADR 0039)
+├─ platform.rs      the platform seam: `Event`, `Key`, `Mods`, cursor shapes, `Wake`; `Plat` is `wayland::Wl` or `win32::Win`
+├─ platform/wayland.rs        own Wayland client: wire protocol, window, shm buffers (their mapping: one of the three places allowed `unsafe`, ADR 0049) (Linux)
+├─ platform/win32.rs       own Win32 window: layered, per-pixel alpha, own move/resize, keys, clipboard (Windows, ADR 0039)
 ├─ fallback.rs  the `winit` + `wgpu` app, the X11 fallback (Linux)
 ├─ wlapp.rs     the app on plat + soft.rs, on both systems: windows (a group's are shown split), keyboard, pointer, clipboard, one wait loop
 │  ├─ selftest.rs          `AXON_SELFTEST`: the app tests itself in CI
@@ -513,7 +513,7 @@ src/
 │  ├─ hosts_ui.rs          the panel of servers, the app's side: connect, save, import, export; what the hook says of an ssh
 │  ├─ keep.rs              the session between runs: the snapshot, when it is written, opening it again
 │  └─ windows_overview.rs  the app's side of the overview: cards from the windows, the terminals' text for the previews
-├─ xkb.rs       keyboard layouts through libxkbcommon (dlopen; allowed `unsafe` until the own keymap parser)
+├─ platform/xkb.rs       keyboard layouts through libxkbcommon (dlopen; allowed `unsafe` until the own keymap parser)
 ├─ input.rs     Keys → xterm sequences (pure)
 ├─ mouse.rs     mouse reports for programs (xterm 1000/1002/1003, SGR, UTF-8, classic; pure)
 ├─ design.rs    (tests) design board frames, own PNG encoder, incremental-repaint check
@@ -522,10 +522,10 @@ design/board.html   the design board (frames from scripts/design.sh)
 site/index.html     the website (GitHub Pages), built by scripts/site.sh
 ```
 
-No `unsafe` (ADR 0049): `Cargo.toml` denies it for the crate, and only `xkb.rs`, `win.rs` and the mapping of the
-window's pixels in `wl.rs` allow it, by name. Anything else that needs it does not build.
+No `unsafe` (ADR 0049): `Cargo.toml` denies it for the crate, and only `platform/xkb.rs`, `platform/win32.rs` and the mapping of the
+window's pixels in `platform/wayland.rs` allow it, by name. Anything else that needs it does not build.
 
-Flow: `wl_keyboard → xkb → input → PTY → Term (alacritty) → coalesced Wakeup → View::build → soft → wl_shm buffer` (Linux); on Windows the keys come from `win.rs` (`ToUnicodeEx`), the PTY is ConPTY and the buffer goes out with `UpdateLayeredWindow`.
+Flow: `wl_keyboard → xkb → input → PTY → Term (alacritty) → coalesced Wakeup → View::build → soft → wl_shm buffer` (Linux); on Windows the keys come from `platform/win32.rs` (`ToUnicodeEx`), the PTY is ConPTY and the buffer goes out with `UpdateLayeredWindow`.
 
 The architecture, dependency rules, performance budgets and modularization roadmap are documented
 as Claude Code skills in [`.claude/skills/`](.claude/skills):

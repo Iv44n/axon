@@ -12,7 +12,7 @@ use crate::{
     paint::{Paint, WHITE},
     base::palette::{self, group_color},
     side::Status,
-    plat::Key,
+    platform::Key,
 };
 
 pub const TAG: u32 = 0x4f56_5700;
@@ -1103,7 +1103,7 @@ fn paint_tile(p: &mut Paint, t: &Text, r: Rect, lit: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{overlay::NoGrid, plat::Mods};
+    use crate::{overlay::NoGrid, platform::Mods};
 
     const G: Geo = Geo { w: 900, h: 620, square: false };
     const AREA: Rect = (220, 42, 680, 550);

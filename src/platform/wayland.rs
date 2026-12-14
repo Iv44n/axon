@@ -9,7 +9,7 @@ use std::{
     path::PathBuf,
 };
 
-use crate::plat::{Event, cursor};
+use crate::platform::{Event, cursor};
 use rustix::{
     event::{PollFd, PollFlags, poll},
     fs::{MemfdFlags, SealFlags, fcntl_add_seals, ftruncate, memfd_create},
@@ -566,7 +566,7 @@ impl Wl {
         }
     }
 
-    pub fn wait_wake(&self, wake: &crate::plat::Wake, timeout: Option<std::time::Duration>) -> io::Result<(bool, bool)> {
+    pub fn wait_wake(&self, wake: &crate::platform::Wake, timeout: Option<std::time::Duration>) -> io::Result<(bool, bool)> {
         let ts = timeout.map(|d| rustix::event::Timespec { tv_sec: d.as_secs() as i64, tv_nsec: d.subsec_nanos() as i64 });
         let mut fds = [PollFd::new(&self.sock, PollFlags::IN), PollFd::new(wake, PollFlags::IN)];
         match poll(&mut fds, ts.as_ref()) {

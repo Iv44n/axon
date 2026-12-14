@@ -42,10 +42,10 @@ use crate::{
     shell, ssh,
     soft::{Dock, Slot, Soft, UNFOCUSED},
     view::View,
-    plat::{Event, Key, Mods, Plat, Wake, cursor},
+    platform::{Event, Key, Mods, Plat, Wake, cursor},
 };
 #[cfg(target_os = "linux")]
-use crate::xkb::Xkb;
+use crate::platform::xkb::Xkb;
 use windows_overview::AppGrid;
 
 mod groups_ui;
@@ -2035,7 +2035,7 @@ impl App {
         #[cfg(target_os = "linux")]
         return self.xkb.as_ref().map(|x| x.mods()).unwrap_or_default();
         #[cfg(windows)]
-        return crate::win::mods();
+        return crate::platform::win32::mods();
     }
 
     #[cfg(target_os = "linux")]

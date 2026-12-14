@@ -4,7 +4,7 @@ use crate::{
     base::geom::Rect,
     overlay::{Ink, PX, PX_INPUT, Text, accent, dim, faint, fg, ring},
     paint::{Paint, WHITE},
-    plat::Key,
+    platform::Key,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -421,7 +421,7 @@ pub fn paint(p: &mut Paint, t: &Text, f: &Field, r: Rect, look: Look, focused: b
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plat::Mods;
+    use crate::platform::Mods;
 
     fn key(sym: u32) -> Key {
         Key { sym, ..Key::default() }

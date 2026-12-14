@@ -5,7 +5,7 @@ use crate::{
     overlay::{Cap, Ink, KBD_GAP, PX, PX_HEAD, PX_SMALL, Text, accent, dim, faint, fg, kbd, kbd_row},
     paint::{Paint, WHITE},
     base::palette::group_color,
-    plat::Key,
+    platform::Key,
 };
 
 pub const MAX_QUERY: usize = 40;
@@ -594,7 +594,7 @@ impl List {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plat::Mods;
+    use crate::platform::Mods;
 
     fn key(sym: u32) -> Key {
         Key { sym, ..Key::default() }

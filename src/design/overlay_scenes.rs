@@ -8,7 +8,7 @@ use crate::{
     overlay::{Geo, Overlay, Stack},
     overlay_demo::{self, Dialog, Shape, picker, window_menu},
     picker::Picker,
-    plat::{Key, Mods},
+    platform::{Key, Mods},
 };
 
 enum Show {

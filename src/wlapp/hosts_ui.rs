@@ -125,7 +125,7 @@ impl App {
         }
     }
 
-    pub(super) fn hosts_key(&mut self, k: &crate::plat::Key) -> bool {
+    pub(super) fn hosts_key(&mut self, k: &crate::platform::Key) -> bool {
         let e = match (self.hosts.as_mut(), self.book.as_ref()) {
             (Some(h), Some(b)) => h.key(k, &b.hosts),
             _ => return false,
@@ -174,7 +174,7 @@ impl App {
     }
 
     pub(super) fn hosts_cursor(&self) -> u32 {
-        use crate::plat::cursor;
+        use crate::platform::cursor;
         match self.hosts.as_deref() {
             Some(h) if h.over_text() => cursor::TEXT,
             Some(h) if h.over_button() => cursor::POINTER,

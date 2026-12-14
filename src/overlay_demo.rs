@@ -11,7 +11,7 @@ use crate::{
     overlay::{BTN_H, Click, Clicks, Cx, Cursor, Geo, Ink, Modal, Out, Overlay, PX_HINT, PX_TITLE, Stack, button, button_width, dim, fg},
     paint::{Paint, WHITE},
     picker::Picker,
-    plat::Key,
+    platform::Key,
 };
 
 pub const TAG: u32 = 0x4f56_4552;
@@ -261,7 +261,7 @@ pub fn picker() -> Picker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{overlay::Text, plat::Mods};
+    use crate::{overlay::Text, platform::Mods};
 
     const G: Geo = Geo { w: 900, h: 620, square: false };
 

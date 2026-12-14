@@ -1,5 +1,5 @@
 #![allow(unsafe_code)]
-use crate::plat::{Key, Mods};
+use crate::platform::{Key, Mods};
 use std::{
     ffi::{CStr, CString, c_char, c_int, c_void},
     ptr::NonNull,

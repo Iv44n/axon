@@ -9,7 +9,7 @@ use crate::{
     paint::{BLACK, Paint, WHITE},
     base::palette,
     toast::Toast,
-    plat::Key,
+    platform::Key,
 };
 
 pub const CARD: [f32; 3] = [0.078, 0.078, 0.086];

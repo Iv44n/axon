@@ -29,7 +29,7 @@ use windows_sys::{
 use crate::{
     base::geom::{self, EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP},
     os::windows::wide,
-    plat::{Event, Key, Mods, cursor},
+    platform::{Event, Key, Mods, cursor},
 };
 
 const MIN_SIZE: (i32, i32) = (320, 200);
@@ -39,7 +39,7 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 const WHEEL_DELTA: i32 = 120;
 const CLASS: &str = "axon_window";
 const APP_ID: &str = "axon.terminal";
-const ICON: &[u8] = include_bytes!("../assets/axon.ico");
+const ICON: &[u8] = include_bytes!("../../assets/axon.ico");
 fn ico_png(ico: &[u8], px: u32) -> Option<&[u8]> {
     let count = u16::from_le_bytes(ico.get(4..6)?.try_into().ok()?) as usize;
     let mut best: Option<(u32, &[u8])> = None;

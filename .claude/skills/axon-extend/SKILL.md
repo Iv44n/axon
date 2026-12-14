@@ -8,7 +8,7 @@ description: Step-by-step recipes for extending axon - new keyboard shortcut, co
 Before any change: read `axon-architecture` (dependency rules) and, if it touches rendering, `axon-renderer`.
 
 ## New app keyboard shortcut
-1. App shortcuts (not sent to the shell) are intercepted in `App::handle_key` in `wlapp.rs` (keysyms from `xkb.rs`), **before** `input::encode_key`; the `winit` fallback has its own copy in `window_event → KeyboardInput` in `main.rs` until stage E. Use `Ctrl+Shift+…` to avoid clashing with terminal apps.
+1. App shortcuts (not sent to the shell) are intercepted in `App::handle_key` in `wlapp.rs` (keysyms from `platform/xkb.rs`), **before** `input::encode_key`; the `winit` fallback has its own copy in `window_event → KeyboardInput` in `main.rs` until stage E. Use `Ctrl+Shift+…` to avoid clashing with terminal apps.
 2. Implement the action as an `App` method (`copy`, `paste`, `zoom`, …), not inline.
 3. If a redraw is needed: `self.dirty = true` (the loop draws on the next frame callback).
 4. Document the shortcut in `CLAUDE.md` or the README.
@@ -40,7 +40,7 @@ Done for the `wl` backend: `mouse.rs` is the pure encoder (`encode(mode, Event, 
 `TermEvent` arrives through `Ev::Term` in `user_event`. Add an arm there; keep the action off the PTY thread.
 
 ## New platform
-- Windows is done ([0039](../../../knowledge/decisions/core/0039-windows-port.md)): `win.rs` is the window layer, `plat.rs` the seam. macOS: the same: a window layer that gives `wlapp.rs` the `Plat` methods, a `Wake`, the keys as `plat::Key` (X11 keysyms for the special ones), the shell in `session.rs`, the font folders in `font.rs`; `alacritty_terminal::tty` already abstracts the PTY. Check `cargo check --target <triple>` first; a platform you cannot run needs a CI job that runs `AXON_SELFTEST` (`.github/workflows/windows.yml`). The crate denies `unsafe` ([0049](../../../knowledge/decisions/core/0049-no-unsafe-code.md)): the new window layer's system calls get `#![allow(unsafe_code)]` in that one module, as `win.rs` has, with the case made in an ADR; nothing else does (the `Wake` and the local time live in the window module too).
+- Windows is done ([0039](../../../knowledge/decisions/core/0039-windows-port.md)): `platform/win32.rs` is the window layer, `platform.rs` the seam. macOS: the same: a window layer that gives `wlapp.rs` the `Plat` methods, a `Wake`, the keys as `platform::Key` (X11 keysyms for the special ones), the shell in `session.rs`, the font folders in `font.rs`; `alacritty_terminal::tty` already abstracts the PTY. Check `cargo check --target <triple>` first; a platform you cannot run needs a CI job that runs `AXON_SELFTEST` (`.github/workflows/windows.yml`). The crate denies `unsafe` ([0049](../../../knowledge/decisions/core/0049-no-unsafe-code.md)): the new window layer's system calls get `#![allow(unsafe_code)]` in that one module, as `platform/win32.rs` has, with the case made in an ADR; nothing else does (the `Wake` and the local time live in the window module too).
 - Change `PresentMode`/alpha only with evidence.
 
 ## Definition of done for any change

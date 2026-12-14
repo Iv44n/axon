@@ -189,7 +189,7 @@ impl App {
             }
             #[cfg(windows)]
             Phase::DragMove(n) => {
-                run.pull.cursor = crate::win::cursor_pos();
+                run.pull.cursor = crate::platform::win32::cursor_pos();
                 let (_, dx, dy) = DRAGS[n];
                 self.plat.selftest_mouse(run.pull.at.0 + dx, run.pull.at.1 + dy, None);
                 run.phase = Phase::DragRelease(n);
@@ -204,7 +204,7 @@ impl App {
             Phase::WaitDragged(n) => {
                 let grip = DRAGS[n].0;
                 let (r0, r) = (run.pull.rect, self.plat.screen_rect());
-                let c = crate::win::cursor_pos();
+                let c = crate::platform::win32::cursor_pos();
                 let (dx, dy) = (c.0 - run.pull.cursor.0, c.1 - run.pull.cursor.1);
                 let want = match grip {
                     Grip::Corner => [r0[0], r0[1], r0[2] + dx, r0[3] + dy],

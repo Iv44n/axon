@@ -1,4 +1,4 @@
-use crate::plat::Mods;
+use crate::platform::Mods;
 use alacritty_terminal::term::TermMode;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

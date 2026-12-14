@@ -1,3 +1,10 @@
+#[cfg(target_os = "linux")]
+pub mod wayland;
+#[cfg(windows)]
+pub mod win32;
+#[cfg(target_os = "linux")]
+pub mod xkb;
+
 pub mod cursor {
     pub const DEFAULT: u32 = 1;
     pub const POINTER: u32 = 4;
@@ -50,9 +57,9 @@ pub struct Key {
 }
 
 #[cfg(target_os = "linux")]
-pub use crate::wl::Wl as Plat;
+pub use crate::platform::wayland::Wl as Plat;
 #[cfg(windows)]
-pub use crate::win::Win as Plat;
+pub use crate::platform::win32::Win as Plat;
 
 #[cfg(target_os = "linux")]
 pub struct Wake(std::os::fd::OwnedFd);
@@ -81,4 +88,4 @@ impl std::os::fd::AsFd for Wake {
 }
 
 #[cfg(windows)]
-pub use crate::win::Wake;
+pub use crate::platform::win32::Wake;

@@ -9,7 +9,7 @@ use crate::{
     base::geom::{Rect, inside},
     overlay::{Cap, Click, Clicks, Cx, Cursor, Geo, Modal, Out, Overlay},
     paint::Paint,
-    plat::Key,
+    platform::Key,
 };
 
 pub struct Picker {
@@ -179,7 +179,7 @@ impl Overlay for Picker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{commands, overlay::Text, overlay_demo, plat::Mods};
+    use crate::{commands, overlay::Text, overlay_demo, platform::Mods};
 
     const G: Geo = Geo { w: 900, h: 620, square: false };
 

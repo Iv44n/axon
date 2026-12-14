@@ -33,7 +33,7 @@ mod overlay_demo;
 mod overview;
 mod paint;
 mod picker;
-mod plat;
+mod platform;
 mod restore;
 mod session;
 mod settings;
@@ -44,13 +44,7 @@ mod ssh;
 mod toast;
 mod upgrade;
 mod view;
-#[cfg(windows)]
-mod win;
-#[cfg(target_os = "linux")]
-mod wl;
 mod wlapp;
-#[cfg(target_os = "linux")]
-mod xkb;
 
 fn main() {
     #[cfg(windows)]
