@@ -1,11 +1,3 @@
-//! The app's side of groups, context menus, inline rename and toasts
-//! ([0029](../../knowledge/decisions/workspace/0029-group-dialog-menus-rename-toasts.md)): what the screens in `group_dialog.rs`
-//! and `ctxmenu.rs` and the rename field in `side.rs` do to the windows. The rules (names, colours, what a close
-//! takes out and puts back) are `groups.rs`, pure and tested; this is the part that owns the shells.
-//!
-//! A close keeps the closed windows (shells running, hidden) until the toast that offers to undo it is gone: undo
-//! puts them back where they were with their groups, and when the time is up the stash is dropped, which ends the
-//! shells (`Pane::drop`). Nothing runs on a timer for it but the one wake at the stash's end.
 use std::time::Instant;
 
 use super::*;
@@ -18,13 +10,9 @@ use crate::{
     toast,
 };
 
-/// The command the undo button of a close's toast runs (`Ran { tag: TOAST, id }`).
 pub const CMD_UNDO: u32 = 0x4752_0001;
-/// F2, the reference's key for renaming the window under the pointer.
 const KS_F2: u32 = 0xffbf;
 
-/// What a menu is about, kept while it is open: a window or a group by its stable id (its index can shift under an
-/// open menu when a shell ends), a pane by its window's id and its place in it, or the empty part of the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
     Win(u64),
@@ -33,50 +21,38 @@ pub enum Target {
     Strip,
 }
 
-/// A window's name being edited in its row.
 pub struct Rename {
     pub win: u64,
     pub field: Field,
     clicks: Clicks,
 }
 
-/// What a close took out, until its toast is gone: each window with the place it had and the group it was in, and the
-/// fresh window that was opened so that the app was not left with none.
 pub struct Undo {
     entries: Vec<(usize, Win, Option<Group>)>,
     placeholder: Option<u64>,
     pub until: Instant,
 }
 
-/// How a window is opened.
 #[derive(Default)]
 pub struct Spawn {
-    /// The folder its shell starts in (none: where the window on screen is).
     pub dir: Option<PathBuf>,
     pub group: Option<usize>,
     pub name: String,
-    /// A command typed into its shell as soon as it starts.
     pub cmd: Option<String>,
-    /// The window it goes right after (none: last in its group).
     pub after: Option<u64>,
     pub activate: bool,
 }
 
 impl App {
-    // --------------------------------------------------------------- lookups --
-
-    /// The index of the window with `id`.
     pub(super) fn win_index(&self, id: u64) -> Option<usize> {
         self.wins.iter().position(|w| w.id == id)
     }
 
-    /// Shows `msg` in a toast for a few seconds.
     pub(super) fn toast(&mut self, msg: &str) {
         self.overlays.toast(msg, None, 0, Instant::now());
         self.dirty = true;
     }
 
-    /// The folder of window `wi`'s shell.
     fn win_dir(&self, wi: usize) -> Option<PathBuf> {
         self.wins[wi].pane().cwd_now()
     }
@@ -86,8 +62,6 @@ impl App {
         self.groups_made as u32
     }
 
-    /// A group for window `wi` alone, made the way the dialog would suggest (the name of its folder, the next colour):
-    /// what a split of a window in no group starts from (ADR 0034). Returns its index; the window is in it.
     pub(super) fn group_around(&mut self, wi: usize) -> usize {
         let taken: Vec<&str> = self.groups.iter().map(|g| g.name.as_str()).collect();
         let base = win_place(&self.wins[wi]).rsplit('/').next().unwrap_or("");
@@ -100,10 +74,6 @@ impl App {
         g
     }
 
-    // ------------------------------------------------------------- windows --
-
-    /// Opens a window with a shell of its own (`Spawn` says where, in which group, named how, with which command);
-    /// returns the number it was given.
     pub(super) fn spawn_win(&mut self, o: Spawn) -> u64 {
         let n = self.next_win;
         self.next_win += 1;
@@ -111,7 +81,6 @@ impl App {
         let scope = self.scope_for_new();
         let pane = Pane::spawn(&self.wake, n, (self.cols, self.rows, self.cw, self.ch), self.cfg.input.cursor, self.chips_on(), dir, scope);
         if let Some(cmd) = o.cmd {
-            // The shell reads it as soon as it is up: what is typed ahead waits in the terminal.
             pane.pty.notify(format!("{cmd}\r").into_bytes());
         }
         let mut w = Win::new(pane, n);
@@ -130,13 +99,11 @@ impl App {
         n
     }
 
-    /// A copy of window `wi`: a new shell in the same folder, in the same group, right after it.
     fn duplicate_win(&mut self, wi: usize) {
         let o = Spawn { dir: self.win_dir(wi), group: self.wins[wi].group, after: Some(self.wins[wi].id), activate: true, ..Spawn::default() };
         self.spawn_win(o);
     }
 
-    /// What a close of the windows at `idx` says in its toast.
     fn closed_label(&self, idx: &[usize]) -> String {
         match idx {
             [i] => fill(tr(Str::ToastClosed), &[win_title(&self.wins[*i])]),
@@ -144,17 +111,12 @@ impl App {
         }
     }
 
-    /// A middle click on a window's row or tab closes it, with the Undo toast (the reference's `auxclick` on the strip).
-    /// Returns whether it was on one.
     pub(super) fn middle_click_close(&mut self) -> bool {
         let Some(side::Part::Row(i) | side::Part::Close(i)) = self.side_part_at(self.mouse.0, self.mouse.1) else { return false };
         self.close_wins(&[self.wins[i].id], None);
         true
     }
 
-    /// Closes the windows with `ids` and offers to undo it: they leave the list, the toast says so with an Undo button,
-    /// and they stay alive, out of sight, until it is gone. Closing every window leaves a fresh one (the reference's
-    /// placeholder); closing the only window quits, as before.
     pub(super) fn close_wins(&mut self, ids: &[u64], label: Option<String>) {
         let mut idx: Vec<usize> = ids.iter().filter_map(|&id| self.win_index(id)).collect();
         idx.sort_unstable();
@@ -172,7 +134,6 @@ impl App {
         let was = self.wins[self.cur].id;
         let of: Vec<Option<usize>> = self.wins.iter().map(|w| w.group).collect();
         let cur = groups::after_close_in(&of, self.cur, &idx);
-        // Out of the list, last first so that the indices stay right; each remembers its group.
         let mut entries = Vec::with_capacity(idx.len());
         for &i in idx.iter().rev() {
             let w = self.wins.remove(i);
@@ -193,7 +154,6 @@ impl App {
         self.dirty = true;
     }
 
-    /// Puts back what the last close took out, where it was, with its groups.
     fn undo_close(&mut self) {
         let Some(u) = self.undo.take() else { return };
         let restored: Vec<u64> = u.entries.iter().map(|(_, w, _)| w.id).collect();
@@ -203,7 +163,6 @@ impl App {
             back.push((i, w));
         }
         groups::reinsert(&mut self.wins, back);
-        // The fresh window that was opened in their place goes, unless something else was opened beside it.
         if let Some(pid) = u.placeholder {
             let only_it = self.wins.iter().all(|w| w.id == pid || restored.contains(&w.id));
             if only_it && let Some(pi) = self.win_index(pid) {
@@ -218,14 +177,12 @@ impl App {
         self.switch_to(first);
     }
 
-    /// Drops the stash of a close once its toast is gone (the shells end).
     pub(super) fn tick_undo(&mut self, now: Instant) {
         if self.undo.as_ref().is_some_and(|u| now >= u.until) {
             self.undo = None;
         }
     }
 
-    /// Moves window `wi` into the group with id `to`, or out of its group (none).
     pub(super) fn move_to_group(&mut self, wi: usize, to: Option<u32>) {
         let name = win_title(&self.wins[wi]).to_string();
         match to {
@@ -251,7 +208,6 @@ impl App {
         self.rebuild_side();
     }
 
-    /// Dissolves group `gid`: its windows stay, in none.
     fn dissolve_group(&mut self, gid: u32) {
         let Some(g) = groups::index_of(&self.groups, gid) else { return };
         let name = self.groups[g].name.clone();
@@ -266,7 +222,6 @@ impl App {
         self.toast(&msg);
     }
 
-    /// Closes group `gid` with all its windows (with the undo toast).
     fn close_group(&mut self, gid: u32) {
         let Some(g) = groups::index_of(&self.groups, gid) else { return };
         let ids: Vec<u64> = self.wins.iter().filter(|w| w.group == Some(g)).map(|w| w.id).collect();
@@ -274,10 +229,6 @@ impl App {
         self.close_wins(&ids, Some(label));
     }
 
-    // ------------------------------------------------------- the group dialog --
-
-    /// Opens the group dialog: to make a group (with `members`, the ids of the windows ticked at first) or, with
-    /// `edit`, to change the name and colour of the group with that id.
     pub(super) fn open_group_dialog(&mut self, edit: Option<u32>, members: Vec<u64>) {
         if self.overlays.has(group_dialog::TAG) {
             return;
@@ -309,14 +260,12 @@ impl App {
         self.open_overlay(group_dialog::TAG, Box::new(dialog));
     }
 
-    /// The Alt+G dialog: the window on screen is ticked when it is in no group.
     pub(super) fn group_dialog_here(&mut self) {
         let w = &self.wins[self.cur];
         let members = if w.group.is_none() { vec![w.id] } else { Vec::new() };
         self.open_group_dialog(None, members);
     }
 
-    /// A valid form: make the group (with its windows and the template's new ones) or change the group.
     fn apply_form(&mut self, s: Submit) {
         if let Some(gid) = s.edit {
             if let Some(g) = groups::index_of(&self.groups, gid) {
@@ -337,7 +286,6 @@ impl App {
                 ticked.push(m);
             }
         }
-        // The template's windows start where the one on screen is, as the reference's do.
         let dir = self.win_dir(self.cur);
         let project = dir.as_deref().map(groups::project_at).unwrap_or_default();
         let names = [tr(Str::TplServer), tr(Str::TplTests), tr(Str::TplGit)];
@@ -357,9 +305,6 @@ impl App {
         self.toast(&msg);
     }
 
-    // ------------------------------------------------------------------ menus --
-
-    /// The panel's or the tabs' box at window pixel `(x, y)`, when it is over the list but not over a row.
     fn in_list(&self, x: f32, y: f32) -> bool {
         if self.tabs_on_top() {
             let (x0, x1) = tabs_span(self.w);
@@ -368,8 +313,6 @@ impl App {
         self.side_box().is_some_and(|(bx, by, bw, bh)| x >= bx as f32 && x < (bx + bw) as f32 && y >= by as f32 && y < (by + bh) as f32)
     }
 
-    /// A right click at window pixel `(x, y)`: opens the menu of what is under it in the list of windows (a window, a
-    /// group's header, a pane's row, or the empty part). False when the pointer is not on the list.
     pub(super) fn open_context_menu(&mut self, x: f32, y: f32) -> bool {
         let part = self.side_part_at(x, y);
         if part.is_none() && !self.in_list(x, y) {
@@ -389,12 +332,10 @@ impl App {
             _ => (Target::Strip, ctxmenu::strip_menu(at, true)),
         };
         self.menu_for = Some(target);
-        // The first item is lit, as the reference's `first.focus()`: Enter chooses it, the arrows move from it.
         self.open_overlay(ctxmenu::TAG, Box::new(menu.focus_first()));
         true
     }
 
-    /// A menu item was chosen: does it to what the menu was opened on.
     pub(super) fn menu_ran(&mut self, id: u32) {
         let (Some(cmd), Some(target)) = (Cmd::from_id(id), self.menu_for.take()) else { return };
         match (cmd, target) {
@@ -463,7 +404,6 @@ impl App {
         }
     }
 
-    /// The group dialog ran its command: a valid form is waiting in the shared cell.
     pub(super) fn dialog_ran(&mut self, id: u32) {
         if id == group_dialog::CMD_SUBMIT {
             let answer = self.answer.borrow_mut().take();
@@ -473,7 +413,6 @@ impl App {
         }
     }
 
-    /// A toast's button.
     pub(super) fn toast_ran(&mut self, id: u32) {
         if id == CMD_UNDO {
             self.undo_close();
@@ -482,11 +421,6 @@ impl App {
         }
     }
 
-    // --------------------------------------------------------- debugging aid --
-
-    /// `AXON_LIST_UI=dialog|edit|menu|group-menu|pane-menu|strip-menu|rename|close|toast` starts with one of this
-    /// file's screens open (screenshots and smoke tests of a window that cannot be driven by hand). False if the name
-    /// is none of them, or the screen needs a group and there is none (`AXON_GROUPS=1`).
     pub(super) fn list_ui(&mut self, kind: &str) -> bool {
         let id = self.wins[self.cur].id;
         let at = (80, 160);
@@ -522,9 +456,6 @@ impl App {
         true
     }
 
-    // ----------------------------------------------------------------- rename --
-
-    /// Starts renaming window `wi` in its row (the field is the reference's `.t-edit`): its name, all selected.
     pub(super) fn start_rename(&mut self, wi: usize) {
         if self.rename.is_some() || wi >= self.wins.len() || !(self.tabs_on_top() || self.side_box().is_some()) {
             return;
@@ -537,8 +468,6 @@ impl App {
         self.dirty = true;
     }
 
-    /// Ends the rename: with `commit` the window gets the typed name (the automatic one again when it is empty or the
-    /// automatic name itself); without, nothing changes.
     pub(super) fn finish_rename(&mut self, commit: bool) {
         let Some(r) = self.rename.take() else { return };
         if commit && let Some(wi) = self.win_index(r.win) {
@@ -551,11 +480,8 @@ impl App {
         self.dirty = true;
     }
 
-    /// A key while a rename is open: it is the field's (Enter commits, Esc cancels), the shell hears nothing. None
-    /// when no rename is open (or its window went): the key is the app's. Some says whether the key may repeat.
     pub(super) fn rename_key(&mut self, k: &Key) -> Option<bool> {
         self.rename.as_ref()?;
-        // Its window went (a shell ended), or the list is not on screen (`Alt+B`): there is nothing to edit.
         if self.rename_box().is_none() {
             self.rename = None;
             self.side_dirty = true;
@@ -587,7 +513,6 @@ impl App {
         Some(true)
     }
 
-    /// The field's box in window pixels.
     fn rename_box(&self) -> Option<crate::geom::Rect> {
         let r = self.rename.as_ref()?;
         let wi = self.win_index(r.win)?;
@@ -595,9 +520,6 @@ impl App {
         lay.edit_rect(wi)
     }
 
-    /// A press at window pixel `(x, y)` while a rename is open. On the field it places the caret (a double click
-    /// selects a word, a third everything) and is taken; anywhere else it ends the rename, as the reference's blur, and
-    /// is the app's.
     pub(super) fn rename_press(&mut self, x: f32, y: f32, time: u32) -> bool {
         let Some(b) = self.rename_box() else {
             self.finish_rename(true);
@@ -617,15 +539,12 @@ impl App {
         true
     }
 
-    /// The button came up: a drag in the field ends.
     pub(super) fn rename_release(&mut self) {
         if let Some(r) = self.rename.as_mut() {
             r.field.release();
         }
     }
 
-    /// The pointer moved to window pixel `(x, y)` with a drag in the rename field: the selection grows to it. True if
-    /// a drag is in progress (the move is then the field's alone).
     pub(super) fn rename_drag(&mut self, x: f32) -> bool {
         let Some(b) = self.rename_box() else { return false };
         let soft = &self.soft;
@@ -638,8 +557,6 @@ impl App {
         true
     }
 
-    /// F2 over a window's row or tab renames it (the reference's key for the tab with the keyboard on it). True if it
-    /// did; over nothing the key is the shell's, which may use F2 itself.
     pub(super) fn f2_rename(&mut self, k: &Key) -> bool {
         let m = k.mods;
         if k.sym != KS_F2 || m.ctrl || m.alt || m.shift {

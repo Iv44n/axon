@@ -1,7 +1,3 @@
-//! The app's side of the overview of windows (`overview.rs`, [0028](../../knowledge/decisions/workspace/0028-overview.md)): open
-//! it (`Alt+O`), bring the cards up to date from the windows every frame while it is open, run what it asks for
-//! (`Cmd`), and give it the terminal's text and the grid's font at draw time (`AppGrid`, an `overlay::Grid`).
-//! A child of `wlapp.rs` so that it sees `App`, `Win` and `Pane` without making them public.
 use alacritty_terminal::{
     grid::Dimensions,
     index::{Column, Line},
@@ -12,21 +8,14 @@ use super::groups_ui::Spawn;
 use super::*;
 use crate::overview::{self, Card, Cmd, Overview};
 
-/// How many rows of a pane's text the filter looks in (the reference's `log.slice(-30)`).
 const SEARCH_ROWS: usize = 30;
 
-/// The last `rows` rows of text of `p`'s screen, ending at its last row with text (or the cursor's row), with the
-/// trailing blanks of each row cut and `\n` between them, appended to `out`. Read under the terminal's lock and
-/// copied at once: nothing of the terminal is kept. A terminal whose lock the PTY thread holds (it is parsing) is not
-/// waited for, as the window on screen is: the frame must not block on a window out of sight. False then, and
-/// nothing is appended.
 pub(super) fn pane_tail(p: &Pane, rows: usize, out: &mut String) -> bool {
     let Some(t) = p.term.try_lock_unfair() else { return false };
     term_tail(&t, rows, out);
     true
 }
 
-/// `pane_tail` of a terminal.
 fn term_tail<L: alacritty_terminal::event::EventListener>(t: &Term<L>, rows: usize, out: &mut String) {
     let g = t.grid();
     let (lines, cols) = (t.screen_lines() as i32, t.columns());
@@ -54,8 +43,6 @@ fn term_tail<L: alacritty_terminal::event::EventListener>(t: &Term<L>, rows: usi
     }
 }
 
-/// The cards of `wins` for the overview, in their order (the panel's), reusing what `cards` already holds. `needle`
-/// is the filter in lower case: a card whose terminal says it (in any of its panes) is marked, whatever its name.
 fn fill_cards(wins: &[Win], groups: &[Group], cur: usize, needle: &str, cards: &mut Vec<Card>, out: &mut Vec<overview::Group>, scratch: &mut String) {
     cards.resize_with(wins.len(), Card::default);
     for (i, (c, w)) in cards.iter_mut().zip(wins).enumerate() {
@@ -77,7 +64,6 @@ fn fill_cards(wins: &[Win], groups: &[Group], cur: usize, needle: &str, cards: &
         if needle.is_empty() {
             c.text_hit = false;
         } else {
-            // A terminal that is busy says nothing this frame: the card keeps the answer it had.
             let (mut hit, mut busy) = (false, false);
             for p in &w.panes {
                 scratch.clear();
@@ -101,7 +87,6 @@ fn fill_cards(wins: &[Win], groups: &[Group], cur: usize, needle: &str, cards: &
     }
 }
 
-/// The terminal's text and the grid's font, for the overlays that preview a window.
 pub(super) struct AppGrid<'a> {
     pub soft: &'a Soft,
     pub wins: &'a [Win],
@@ -111,7 +96,6 @@ pub(super) struct AppGrid<'a> {
 impl overlay::Grid for AppGrid<'_> {
     fn tail(&mut self, id: u32, rows: usize, out: &mut String) -> bool {
         let Some(w) = self.wins.iter().find(|w| w.id as u32 == id) else { return false };
-        // A busy terminal leaves the card's text out for this frame; the next one tries again.
         pane_tail(w.pane(), rows, out);
         w.pane().history.running()
     }
@@ -133,13 +117,11 @@ impl overlay::Grid for AppGrid<'_> {
 }
 
 impl App {
-    /// The workspace in window pixels: where the overview is, with the panels of windows and settings beside it.
     pub(super) fn overview_area(&self) -> crate::geom::Rect {
         let r = self.soft.workspace(self.w, self.h);
         (r.x, r.y, r.w, r.h)
     }
 
-    /// `Alt+O`: opens the overview of windows, or closes it.
     pub(super) fn toggle_overview(&mut self) {
         if self.overlays.has(overview::TAG) {
             return self.close_overview();
@@ -150,33 +132,27 @@ impl App {
         self.open_overlay(overview::TAG, Box::new(ov));
     }
 
-    /// Takes the overview away (a window was chosen, or one was picked in the panel).
     pub(super) fn close_overview(&mut self) {
         if self.overlays.close(overview::TAG) {
             self.overlay_reply(Reply { closed: true, ..Reply::default() });
         }
     }
 
-    /// Goes to window `i` the way the panel does: whatever is open over the workspace gives way.
     pub(super) fn go_to(&mut self, i: usize) {
         self.close_overview();
         self.switch_to(i);
     }
 
-    /// Brings the open overview up to date: where the workspace is, and what each window is (title, directory,
-    /// status, panes, unread), read from the windows themselves. Once per frame while it is open.
     pub(super) fn sync_overview(&mut self) {
         let area = self.overview_area();
         let Some(ov) = self.overlays.with::<Overview>(overview::TAG) else { return };
         ov.area = area;
-        // The filter is borrowed out of the overlay while its cards are rewritten.
         let needle = std::mem::take(&mut ov.lower);
         fill_cards(&self.wins, &self.groups, self.cur, &needle, &mut ov.cards, &mut ov.groups, &mut ov.text);
         ov.lower = needle;
         ov.settle();
     }
 
-    /// What the overview asked for (`overview::Cmd`). `Go` came with the overview closed; the others left it open.
     pub(super) fn overview_ran(&mut self, id: u32) {
         let Some(cmd) = Cmd::decode(id) else { return };
         match cmd {
@@ -190,9 +166,7 @@ impl App {
                 self.spawn_win(Spawn::default());
                 self.overlays.toast(tr(Str::OvToastNewWindow), None, 0, Instant::now());
             }
-            // The group dialog, over the overview: empty for the button and the tile, with a card's window ticked for a drop on the tile.
             Cmd::NewGroup(id) => self.open_group_dialog(None, id.into_iter().map(u64::from).collect()),
-            // A card dropped on a section: its window goes into the group (or out of every group), with the toast.
             Cmd::Move => {
                 let dropped = self.overlays.with::<Overview>(overview::TAG).and_then(|ov| ov.dropped.take());
                 if let Some((id, g)) = dropped
@@ -204,7 +178,6 @@ impl App {
                     }
                 }
             }
-            // The chip of a group's section: the dialog in edit mode (the overview's groups are the app's, in order).
             Cmd::EditGroup(g) => {
                 if let Some(id) = self.groups.get(g as usize).map(|g| g.id) {
                     self.open_group_dialog(Some(id), Vec::new());
@@ -227,7 +200,6 @@ mod tests {
 
     use super::*;
 
-    /// A terminal of `cols` x `rows` that has been sent `output`.
     fn term(cols: usize, rows: usize, output: &str) -> Term<VoidListener> {
         let mut t = Term::new(Config::default(), &session::Size { cols, rows }, VoidListener);
         Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(&mut t, output.as_bytes());
@@ -254,7 +226,6 @@ mod tests {
         let t = term(20, 24, "a\r\nb");
         assert_eq!(tail(&t, 3), "a\nb", "the 22 blank rows under the text are not part of it");
         assert_eq!(tail(&term(20, 24, ""), 5), "", "one empty row at the cursor");
-        // The cursor below the last text keeps its row: a prompt line with nothing typed yet.
         assert_eq!(tail(&term(20, 24, "a\r\n\r\n"), 3), "a\n\n");
     }
 

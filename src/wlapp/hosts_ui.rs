@@ -1,12 +1,3 @@
-//! The app's side of the panel of SSH servers ([0048](../../knowledge/decisions/workspace/0048-ssh-servers-by-alias.md)), a
-//! child of `wlapp.rs`: opening and closing it (`Alt+H`, the title bar's button, the palette; it takes the settings' place),
-//! what its effects do (connect, save, delete with an *Undo*, import, export, copy, its *More* menu), and what the shell's hook
-//! says about ssh: a window whose shell runs `ssh web` is in a session to `web` (its label is the alias, its status a cyan
-//! dot, the panel says "connected"), and an ssh to an address that is not saved offers to save it.
-//!
-//! Connecting does what makes sense (the reference's `connectHere`): a window that has a session to that server already is
-//! brought on screen; else the pane with the focus types `ssh <alias>` if it is at an empty prompt; else a new window in the
-//! group *Servers* runs it.
 use std::time::Instant;
 
 use alacritty_terminal::event::Notify;
@@ -24,24 +15,19 @@ use crate::{
     view,
 };
 
-/// The tag the *More* menu is opened under, and its commands.
 pub const MENU_TAG: u32 = 0x484f_5354;
 const MENU_IMPORT: u32 = 1;
 const MENU_EXPORT: u32 = 2;
 const MENU_COPY: u32 = 3;
-/// The commands of the panel's toasts' buttons (`toast_ran`): put a deleted server back, save an ssh the shell ran.
 pub const CMD_UNDO_HOST: u32 = 0x4855;
 pub const CMD_SAVE_SSH: u32 = 0x4853;
-/// The colour of the servers (the reference's `cyan`): their group, their dot.
 const CYAN: u8 = 2;
 
 impl App {
-    /// The servers, read the first time they are needed.
     pub(super) fn book(&mut self) -> &mut Book {
         self.book.get_or_insert_with(Book::load)
     }
 
-    /// Whether each saved server has a session open in some window now.
     fn live_hosts(&self) -> Vec<bool> {
         let Some(b) = &self.book else { return Vec::new() };
         let mut live = vec![false; b.hosts.len()];
@@ -53,7 +39,6 @@ impl App {
         live
     }
 
-    /// The panel shows the servers and the sessions as they are now.
     pub(super) fn hosts_refresh(&mut self) {
         let live = self.live_hosts();
         if let (Some(h), Some(b)) = (self.hosts.as_mut(), self.book.as_ref()) {
@@ -63,7 +48,6 @@ impl App {
         }
     }
 
-    /// `Alt+H` and the title bar's button: opens the panel (the settings close: they share the place) or closes it.
     pub(super) fn toggle_hosts(&mut self) {
         if self.hosts.is_some() {
             self.close_hosts();
@@ -72,7 +56,6 @@ impl App {
         }
     }
 
-    /// Opens the panel on the list, or gives it the keyboard when it is open (the palette's *SSH servers*).
     pub(super) fn open_hosts(&mut self) {
         if let Some(h) = self.hosts.as_mut() {
             h.focused = true;
@@ -83,7 +66,6 @@ impl App {
         if self.panel.is_some() {
             self.close_settings();
         }
-        // Read again: the file may have been edited by hand since.
         self.book = Some(Book::load());
         let live = self.live_hosts();
         let b = self.book.as_ref().expect("just loaded");
@@ -95,7 +77,6 @@ impl App {
         self.relayout();
     }
 
-    /// Closes the panel: the grid takes its room back and the keyboard goes to the terminal.
     pub(super) fn close_hosts(&mut self) {
         if self.hosts.take().is_none() {
             return;
@@ -107,7 +88,6 @@ impl App {
         self.relayout();
     }
 
-    /// What an input to the panel asks of the app.
     pub(super) fn hosts_effect(&mut self, e: Effect) {
         if e == Effect::None {
             return;
@@ -145,7 +125,6 @@ impl App {
         }
     }
 
-    /// A key while the panel has the keyboard; it never reaches the shell. Returns whether the panel is still open.
     pub(super) fn hosts_key(&mut self, k: &crate::plat::Key) -> bool {
         let e = match (self.hosts.as_mut(), self.book.as_ref()) {
             (Some(h), Some(b)) => h.key(k, &b.hosts),
@@ -155,7 +134,6 @@ impl App {
         self.hosts.is_some()
     }
 
-    /// A primary-button press or release while the panel is open: whether the panel took it (as `panel_button`).
     pub(super) fn hosts_button(&mut self, pressed: bool, time: u32) -> bool {
         let over = self.in_prefs(self.mouse.0, self.mouse.1);
         let (Some(h), Some(b)) = (self.hosts.as_mut(), self.book.as_ref()) else { return false };
@@ -195,7 +173,6 @@ impl App {
         self.hosts_effect(e);
     }
 
-    /// The pointer's shape over the panel.
     pub(super) fn hosts_cursor(&self) -> u32 {
         use crate::plat::cursor;
         match self.hosts.as_deref() {
@@ -205,10 +182,6 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------ connecting --
-
-    /// Connects to server `i`: to the window that has a session to it already, in the pane with the focus when it waits at
-    /// an empty prompt, else in a new window of the group *Servers* (always there with `window`).
     pub(super) fn connect_host(&mut self, i: usize, window: bool) {
         let Some(alias) = self.book().hosts.get(i).map(|h| h.alias.clone()) else { return };
         self.book().touch(i, ssh::now());
@@ -237,7 +210,6 @@ impl App {
         self.hosts_refresh();
     }
 
-    /// Types `text` into the shell of the pane with the focus, the view back at the bottom.
     fn type_line(&mut self, text: &str) {
         let pane = self.wins[self.cur].pane();
         let mut t = pane.term.lock();
@@ -250,8 +222,6 @@ impl App {
         self.dirty = true;
     }
 
-    /// A new window in the group *Servers* (made, in cyan, when there is none) whose shell runs `ssh <alias>`, in the home
-    /// folder, on screen.
     fn host_window(&mut self, alias: &str) {
         let name = tr(Str::HostsGroup);
         let g = match self.groups.iter().position(|g| g.name == name) {
@@ -267,10 +237,6 @@ impl App {
         self.spawn_win(o);
     }
 
-    // ---------------------------------------------------------------- saving --
-
-    /// The panel's form was saved: in place of server `at` or as a new one, written to axon's file (and the `Include` into
-    /// `~/.ssh/config` the first time), and the panel back on the list.
     fn save_host(&mut self, at: Option<usize>, host: ssh::Host) {
         let alias = host.alias.clone();
         let b = self.book();
@@ -294,7 +260,6 @@ impl App {
         self.toast(&msg);
     }
 
-    /// Takes server `i` out, with an *Undo* in the toast.
     fn delete_host(&mut self, i: usize) {
         let b = self.book();
         if i >= b.hosts.len() {
@@ -349,7 +314,6 @@ impl App {
         self.toast(tr(Str::ToastConfigCopied));
     }
 
-    /// The servers changed: the panel goes back to its list, and the windows in a session say the alias they have now.
     fn after_book_change(&mut self) {
         let live = self.live_hosts();
         if let (Some(h), Some(b)) = (self.hosts.as_mut(), self.book.as_ref()) {
@@ -361,7 +325,6 @@ impl App {
         self.dirty = true;
     }
 
-    /// Each window in a session is labelled with its server's alias, or its address when it is not saved.
     fn relabel_remotes(&mut self) {
         let Some(b) = self.book.as_ref() else { return };
         let mut changed = Vec::new();
@@ -381,9 +344,6 @@ impl App {
         self.side_dirty = true;
     }
 
-    // ------------------------------------------------------------ the menu --
-
-    /// A command of the *More* menu.
     pub(super) fn hosts_menu_ran(&mut self, id: u32) {
         let text = match id {
             MENU_IMPORT => Some(self.book().read_ssh_config().map_err(|e| e.to_string())),
@@ -414,7 +374,6 @@ impl App {
         self.dirty = true;
     }
 
-    /// A button of one of the panel's toasts.
     pub(super) fn hosts_toast_ran(&mut self, id: u32) {
         match id {
             CMD_UNDO_HOST => self.undo_host_delete(),
@@ -434,11 +393,6 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------- sessions --
-
-    /// The shell of pane `j` of window `i` started an ssh session to `d`: its label is the server's alias (else its
-    /// address), the server was used now, and an ssh typed to an address says whether it has an alias already, or offers
-    /// to save it as one (the reference's footers, here in a toast, for a window on screen).
     pub(super) fn ssh_session(&mut self, i: usize, j: usize, d: Dest) {
         let b = self.book();
         let found = ssh::find(&b.hosts, &d);
@@ -474,9 +428,6 @@ impl App {
         }
     }
 
-    // --------------------------------------------------------- the palette --
-
-    /// The servers as the palette lists them, the last used first.
     pub(super) fn host_infos(&mut self) -> Vec<commands::HostInfo> {
         let local = ssh::local_user();
         let b = self.book();
@@ -486,10 +437,6 @@ impl App {
             .collect()
     }
 
-    // ------------------------------------------------------- debugging aid --
-
-    /// `AXON_HOSTS=list|new|edit|import|export` starts with the panel open on that view (screenshots and measurements).
-    /// False if the name is none of them.
     pub(super) fn hosts_ui(&mut self, kind: &str) -> bool {
         if !matches!(kind, "" | "1" | "list" | "new" | "edit" | "import" | "export") {
             return false;
@@ -509,7 +456,6 @@ impl App {
     }
 }
 
-/// A path with the home folder written `~`.
 fn tidy(p: &str) -> String {
     let home = crate::os::paths::home();
     crate::context::tidy_dir(p, home.as_deref().and_then(std::path::Path::to_str))

@@ -1,11 +1,3 @@
-//! `AXON_SELFTEST=<folder>` (ADR 0039): the app tests itself, for CI, where nobody is there to look. It runs the real
-//! window and shell: types a command through the same path a key takes, waits for what the shell prints, moves to
-//! another directory, puts text on the clipboard and reads it back, maximizes and restores the window, on Windows drags
-//! it by a corner and by its title bar with the system's own mouse, lets it idle
-//! and counts the CPU it uses and the memory it holds, then writes
-//! `selftest.txt` (what happened, and `RESULT: ok` or `RESULT: FAILED`) and `frame.argb` (the window's pixels: the
-//! width and the height as two little-endian `u32`, then each pixel's `u32`) into the folder and exits with 0 or 1.
-//! Nothing here runs unless the variable is set.
 use std::{
     fmt::Write as _,
     path::PathBuf,
@@ -19,25 +11,18 @@ use alacritty_terminal::{
 
 use super::*;
 
-/// A command whose output only exists if the shell ran it: the sum is the shell's, not part of what is typed.
 const COMMAND: &str = if cfg!(windows) { "echo (\"axon-selftest-\" + 6 * 7)" } else { "echo axon-selftest-$((6*7))" };
 const MARK: &str = "axon-selftest-42";
-/// Where the second command takes the shell, and what the pane's directory ends in once it is there.
 const CD: &str = if cfg!(windows) { "Set-Location $env:TEMP" } else { "cd /tmp" };
 const CD_ENDS: [&str; 2] = ["temp", "tmp"];
-/// How long the window settles after the last step, and how long it is then left alone to be counted.
 const SETTLE: Duration = Duration::from_secs(1);
 const IDLE: Duration = Duration::from_secs(3);
-/// The most CPU an idle window may use in `IDLE`: the rule is none; this is a margin for the system's own noise.
 const IDLE_CPU_MAX_MS: u64 = 150;
-/// How long the whole run may take before it is a failure.
 const LIMIT: Duration = Duration::from_secs(60);
 const STEP: Duration = Duration::from_millis(200);
-/// How long a dragged window may take to be where the pointer took it.
 #[cfg(windows)]
 const DRAG_WAIT: Duration = Duration::from_secs(2);
 
-/// What the window is pulled by: its bottom right corner (`win.rs` resizes it) or its title bar (it moves).
 #[cfg(windows)]
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Grip {
@@ -45,13 +30,9 @@ enum Grip {
     Title,
 }
 
-/// The drags, in order, and how far the pointer goes in each: the corner inwards first (the window gets smaller, so the
-/// move that follows keeps it on a small screen). Windows only: on Wayland the compositor moves and resizes the window,
-/// which a test inside it cannot hold.
 #[cfg(windows)]
 const DRAGS: [(Grip, i32, i32); 2] = [(Grip::Corner, -120, -80), (Grip::Title, 60, 40)];
 
-/// A drag under way: the window's rectangle before it, where the button went down and where the pointer then was.
 #[cfg(windows)]
 #[derive(Clone, Copy, Default)]
 struct Pull {
@@ -62,14 +43,11 @@ struct Pull {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Phase {
-    /// Let the shell print its first prompt and the window its first frame.
     Start,
     WaitOutput,
     WaitDir,
     WaitMaximized,
     WaitRestored,
-    /// The button goes down on the grip of drag `n` (`DRAGS`), the pointer moves, the button comes up, and the window is
-    /// looked at.
     #[cfg(windows)]
     DragPress(usize),
     #[cfg(windows)]
@@ -78,20 +56,16 @@ enum Phase {
     DragRelease(usize),
     #[cfg(windows)]
     WaitDragged(usize),
-    /// Nothing happens for `SETTLE`, then the CPU time is noted ...
     Settle,
-    /// ... and nothing happens for `IDLE`, then it is noted again.
     Idle,
 }
 
 pub struct Run {
     dir: PathBuf,
     start: Instant,
-    /// When `tick` looks again.
     pub next: Instant,
     phase: Phase,
     phase_at: Instant,
-    /// The process's CPU time (ms) when the idle count started.
     cpu0: u64,
     #[cfg(windows)]
     pull: Pull,
@@ -99,7 +73,6 @@ pub struct Run {
 }
 
 impl Run {
-    /// A run when `AXON_SELFTEST` names a folder, none otherwise.
     pub fn new(dir: Option<&std::path::Path>) -> Option<Run> {
         let dir = dir?;
         let now = Instant::now();
@@ -118,7 +91,6 @@ impl Run {
 }
 
 impl App {
-    /// The text of the pane on screen, history and all.
     fn selftest_text(&self) -> String {
         let t = self.wins[self.cur].pane().term.lock();
         let g = t.grid();
@@ -126,7 +98,6 @@ impl App {
         t.bounds_to_string(Point::new(top, Column(0)), Point::new(bottom, Column(g.columns().saturating_sub(1))))
     }
 
-    /// Types `line` and Enter as keys, as a keyboard would.
     fn selftest_type(&mut self, line: &str) {
         for c in line.chars() {
             self.handle_key(&Key { sym: c as u32, text: c.to_string(), mods: Mods::default() });
@@ -134,8 +105,6 @@ impl App {
         self.handle_key(&Key { sym: 0xff0d, text: "\r".into(), mods: Mods::default() });
     }
 
-    /// Where to press to pull the window by `grip`, in buffer pixels: the bottom right corner, or a point of the title
-    /// bar with nothing on it.
     #[cfg(windows)]
     fn selftest_grip(&self, grip: Grip) -> Option<(i32, i32)> {
         let (ml, mt, _) = geom::margins(self.ui.maximized);
@@ -147,7 +116,6 @@ impl App {
             }
             Grip::Title => {
                 let y = chrome::TITLE_H as f32 / 2.0;
-                // From the middle outwards, in eighths of the width.
                 let x = [4, 3, 5, 2, 6, 1, 7].map(|k| (self.w * k / 8) as f32).into_iter().find(|&x| at(x, y) == Hit::Title && self.side_part_at(x, y).is_none())?;
                 (x, y)
             }
@@ -155,7 +123,6 @@ impl App {
         Some((x as i32 + ml as i32, y as i32 + mt as i32))
     }
 
-    /// One step of the run: called by the loop whenever `Run::next` is due.
     pub(super) fn tick_selftest(&mut self) {
         let Some(mut run) = self.selftest.take() else { return };
         let now = Instant::now();
@@ -222,7 +189,6 @@ impl App {
             }
             #[cfg(windows)]
             Phase::DragMove(n) => {
-                // Where the press really put the pointer: the window follows it from there.
                 run.pull.cursor = crate::win::cursor_pos();
                 let (_, dx, dy) = DRAGS[n];
                 self.plat.selftest_mouse(run.pull.at.0 + dx, run.pull.at.1 + dy, None);
@@ -275,7 +241,6 @@ impl App {
         self.selftest = Some(run);
     }
 
-    /// Writes the report and the frame, and ends the process: 0 when `failure` is none.
     fn selftest_end(&mut self, mut run: Run, failure: Option<String>) {
         let (ml, mt, mb) = geom::margins(self.ui.maximized);
         let (w, h) = (self.w as usize + 2 * ml, self.h as usize + mt + mb);
