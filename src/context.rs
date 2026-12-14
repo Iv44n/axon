@@ -13,12 +13,9 @@
 //!   `current-context`), and the shell's own variables (`CONDA_DEFAULT_ENV`, `VIRTUAL_ENV`,
 //!   `PYENV_VERSION`, `KUBECONFIG`), which only the shell knows: `axon shell-init` makes it write them
 //!   to the file named by `$AXON_CONTEXT` at every prompt.
-use std::{
-    path::{Path, PathBuf},
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::path::{Path, PathBuf};
 
-use crate::config::Chip;
+use crate::{config::Chip, os};
 
 /// The longest a chip's text gets, in characters; anything beyond is cut with `…`.
 const MAX_CHARS: usize = 40;
@@ -47,44 +44,19 @@ pub struct Probe {
     pub clock24: bool,
 }
 
-/// The directory process `pid` is in: the kernel's `/proc/<pid>/cwd` on Linux, the process's own block on Windows (cmd
-/// and most programs; PowerShell's `cd` does not move it, so its hook says where it is, see `history::Hook::Dir`).
-pub fn cwd_of(pid: u32) -> Option<PathBuf> {
-    #[cfg(target_os = "linux")]
-    return std::fs::read_link(format!("/proc/{pid}/cwd")).ok();
-    #[cfg(windows)]
-    return crate::win::process_cwd(pid);
-}
-
-/// The user's home directory: `$HOME`, or on Windows `%USERPROFILE%`.
-pub fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).filter(|h| !h.is_empty()).map(PathBuf::from)
-}
-
-fn user_name() -> String {
-    ["USER", "LOGNAME", "USERNAME"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty())).unwrap_or_default()
-}
-
-fn host_name() -> String {
-    #[cfg(target_os = "linux")]
-    return std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
-    #[cfg(windows)]
-    return std::env::var("COMPUTERNAME").unwrap_or_default();
-}
-
 /// Reads everything. Slow: a thread, not the UI.
 pub fn gather(p: &Probe) -> Context {
-    let home = home_dir();
-    let cwd = p.cwd.clone().or_else(|| cwd_of(p.pid)).unwrap_or_default();
+    let home = os::paths::home();
+    let cwd = p.cwd.clone().or_else(|| os::proc::cwd(p.pid)).unwrap_or_default();
     let report = p.report.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).map(|t| parse_report(&t)).unwrap_or_default();
     let mut c = Context { cwd: cwd.to_string_lossy().into_owned(), ..Context::default() };
     let set = |c: &mut Context, chip: Chip, v: String| c.text[chip as usize] = clean(&v);
 
-    let (h, m) = local_hm();
+    let (h, m) = os::time::local_hm();
     set(&mut c, Chip::Time, clock_text(h, m, p.clock24));
-    let user = user_name();
+    let user = os::proc::user_name();
     set(&mut c, Chip::User, user.clone());
-    let host = host_name();
+    let host = os::proc::host_name();
     if !user.is_empty() && !host.trim().is_empty() {
         set(&mut c, Chip::Host, format!("{user}@{}", host.trim()));
     }
@@ -116,10 +88,7 @@ pub fn gather(p: &Probe) -> Context {
 /// The file a window's shell reports to: `$XDG_RUNTIME_DIR/axon-<pid>-<n>.ctx` (on Windows, in the temporary
 /// directory), `pid` being axon's own and `n` the window's number.
 pub fn report_path(pid: u32, n: u64) -> Option<PathBuf> {
-    #[cfg(target_os = "linux")]
-    let dir = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty())?);
-    #[cfg(windows)]
-    let dir = std::env::temp_dir();
+    let dir = os::paths::runtime_dir()?;
     Some(dir.join(format!("axon-{pid}-{n}.ctx")))
 }
 
@@ -129,18 +98,10 @@ pub fn remove_stale_reports(dir: &Path) {
     for e in entries.flatten() {
         let name = e.file_name();
         let pid = name.to_str().and_then(|n| n.strip_prefix("axon-")).and_then(|n| n.strip_suffix(".ctx").or_else(|| n.strip_suffix(".chips"))).and_then(|n| n.split('-').next()).and_then(|n| n.parse::<u32>().ok());
-        if pid.is_some_and(|p| !process_alive(p)) {
+        if pid.is_some_and(|p| !os::proc::alive(p)) {
             let _ = std::fs::remove_file(e.path());
         }
     }
-}
-
-/// Whether process `pid` still runs (a report file of one that does not is stale).
-pub fn process_alive(pid: u32) -> bool {
-    #[cfg(target_os = "linux")]
-    return Path::new(&format!("/proc/{pid}")).exists();
-    #[cfg(windows)]
-    return crate::win::process_alive(pid);
 }
 
 // ---------------------------------------------------------- shell hooks --
@@ -391,8 +352,7 @@ pub fn clean(s: &str) -> String {
 pub fn tidy_dir(path: &str, home: Option<&str>) -> String {
     let sep = if path.contains('\\') && !path.contains('/') { '\\' } else { '/' };
     let is_sep = |c: char| c == '/' || c == '\\';
-    // Windows paths do not tell upper from lower case.
-    let same = |a: &str, b: &str| if cfg!(windows) { a.eq_ignore_ascii_case(b) } else { a == b };
+    let same = os::paths::same_name;
     let under_home = home
         .filter(|h| !h.is_empty() && !h.trim_end_matches(is_sep).is_empty())
         .and_then(|h| path.get(..h.len()).filter(|head| same(head, h)).map(|_| &path[h.len()..]))
@@ -510,29 +470,6 @@ pub fn kube_context(text: &str) -> Option<String> {
     (!v.is_empty()).then(|| v.to_string())
 }
 
-// ------------------------------------------------------------------ time --
-
-fn epoch() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
-}
-
-/// The local hour and minute (`std` does not know the time zone): Windows asks the system, in `win.rs`.
-#[cfg(windows)]
-use crate::win::local_hm;
-
-/// The local hour and minute: the time zone's offset comes from our own reader of the zone files (`tz.rs`).
-#[cfg(target_os = "linux")]
-fn local_hm() -> (u32, u32) {
-    let t = epoch();
-    let s = (t + i64::from(crate::tz::offset(t))).rem_euclid(86_400);
-    ((s / 3600) as u32, (s / 60 % 60) as u32)
-}
-
-/// How long until the minute changes: when the time chip has to be repainted.
-pub fn until_next_minute() -> Duration {
-    Duration::from_secs(60 - epoch().rem_euclid(60) as u64)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -544,13 +481,6 @@ mod tests {
         assert_eq!(clock_text(0, 5, false), "12:05 am");
         assert_eq!(clock_text(12, 0, false), "12:00 pm");
         assert_eq!(clock_text(0, 5, true), "00:05");
-    }
-
-    #[test]
-    fn the_local_time_is_a_real_time() {
-        let (h, m) = local_hm();
-        assert!(h < 24 && m < 60);
-        assert!((1..=60).contains(&until_next_minute().as_secs()));
     }
 
     #[test]
@@ -919,7 +849,7 @@ mod tests {
             let path = format!("{}:{}", fake.display(), std::env::var("PATH").unwrap_or_default());
             let t = std::time::Instant::now();
             for_each_shell("slow", &d, true, None, &[("PATH", path)], |sh, r| assert_eq!(r.changes, "", "{sh}"));
-            assert!(t.elapsed() < Duration::from_secs(4 * SHELLS.len() as u64), "the hook waited for git");
+            assert!(t.elapsed() < std::time::Duration::from_secs(4 * SHELLS.len() as u64), "the hook waited for git");
             let _ = std::fs::remove_dir_all(&d);
         }
     }

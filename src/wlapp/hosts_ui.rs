@@ -263,7 +263,7 @@ impl App {
             }
         };
         let after = self.wins.iter().rev().find(|w| w.group == Some(g)).map(|w| w.id);
-        let o = Spawn { dir: crate::context::home_dir(), group: Some(g), cmd: Some(format!("ssh {alias}")), after, activate: true, ..Spawn::default() };
+        let o = Spawn { dir: crate::os::paths::home(), group: Some(g), cmd: Some(format!("ssh {alias}")), after, activate: true, ..Spawn::default() };
         self.spawn_win(o);
     }
 
@@ -511,6 +511,6 @@ impl App {
 
 /// A path with the home folder written `~`.
 fn tidy(p: &str) -> String {
-    let home = crate::context::home_dir();
+    let home = crate::os::paths::home();
     crate::context::tidy_dir(p, home.as_deref().and_then(std::path::Path::to_str))
 }

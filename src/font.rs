@@ -30,35 +30,8 @@ const CJK: &[(u32, u32)] = &[
     (0x20000, 0x3FFFF), // ideograph extensions
 ];
 
-/// The fonts consulted for a character the primary one lacks, in order (a path and the code points it is for).
-#[cfg(target_os = "linux")]
 fn fallback_files() -> Vec<(PathBuf, &'static [(u32, u32)])> {
-    [
-        ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", &[][..]),
-        ("/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf", &[]),
-        ("/usr/share/fonts/truetype/noto/NotoSansSymbols-Regular.ttf", &[]),
-        ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", CJK),
-    ]
-    .into_iter()
-    .map(|(p, r)| (PathBuf::from(p), r))
-    .collect()
-}
-
-/// Windows ships Segoe UI Symbol (arrows, braille, dingbats, the box and block characters Consolas lacks) and a CJK font
-/// per language (YaHei: Chinese, Malgun Gothic: Korean, Yu Gothic and MS Gothic: Japanese).
-#[cfg(windows)]
-fn fallback_files() -> Vec<(PathBuf, &'static [(u32, u32)])> {
-    let dir = windows_fonts_dir();
-    [("seguisym.ttf", &[][..]), ("lucon.ttf", &[]), ("msyh.ttc", CJK), ("malgun.ttf", CJK), ("YuGothR.ttc", CJK), ("msgothic.ttc", CJK)]
-        .into_iter()
-        .map(|(f, r)| (dir.join(f), r))
-        .collect()
-}
-
-/// `%SystemRoot%\Fonts`.
-#[cfg(windows)]
-fn windows_fonts_dir() -> PathBuf {
-    PathBuf::from(std::env::var_os("SystemRoot").or_else(|| std::env::var_os("windir")).unwrap_or_else(|| "C:\\Windows".into())).join("Fonts")
+    crate::os::fonts::fallbacks().into_iter().map(|(p, cjk)| (p, if cjk { CJK } else { &[][..] })).collect()
 }
 
 pub struct Fonts {
@@ -99,29 +72,6 @@ const STYLE_WORDS: &[&str] = &[
     "bold", "light", "thin", "medium", "black", "extra", "semi", "demi", "condensed", "italic", "oblique",
 ];
 
-/// Fonts directories searched by family name.
-fn font_dirs() -> Vec<PathBuf> {
-    #[cfg(target_os = "linux")]
-    {
-        let home = crate::context::home_dir().unwrap_or_default();
-        vec![
-            home.join(".local/share/fonts"),
-            home.join(".fonts"),
-            PathBuf::from("/usr/local/share/fonts"),
-            PathBuf::from("/usr/share/fonts"),
-        ]
-    }
-    #[cfg(windows)]
-    {
-        // The system's, and the ones installed for this user only.
-        let mut dirs = vec![windows_fonts_dir()];
-        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-            dirs.push(PathBuf::from(local).join("Microsoft\\Windows\\Fonts"));
-        }
-        dirs
-    }
-}
-
 /// Letters and digits only, lower case: "JetBrains Mono" and "JetBrainsMono[wght]" compare by prefix.
 fn squash(s: &str) -> String {
     s.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect()
@@ -131,10 +81,10 @@ fn squash(s: &str) -> String {
 /// italic or oblique, and is the plain style (no Bold, Light...) with the shortest name. Looks
 /// through the font directories, up to six levels down.
 fn find_family(name: &str) -> Option<PathBuf> {
-    find_in(font_dirs(), name).or_else(|| {
+    find_in(crate::os::fonts::dirs(), name).or_else(|| {
         // A family whose files are not named after it (Windows' Consolas is `consola.ttf`): by the name inside the font.
         let want = squash(name);
-        list_monospaced(font_dirs()).into_iter().find(|(n, _)| squash(n) == want).map(|(_, p)| p)
+        list_monospaced(crate::os::fonts::dirs()).into_iter().find(|(n, _)| squash(n) == want).map(|(_, p)| p)
     })
 }
 
@@ -209,7 +159,7 @@ fn family_name(path: &Path) -> Option<String> {
 
 /// The monospaced families installed: `(name, file)`, one file each (the plain style), by name.
 pub fn monospaced_families() -> Vec<(String, PathBuf)> {
-    list_monospaced(font_dirs())
+    list_monospaced(crate::os::fonts::dirs())
 }
 
 fn list_monospaced(dirs: Vec<PathBuf>) -> Vec<(String, PathBuf)> {
@@ -304,7 +254,7 @@ fn find_any(dirs: Vec<PathBuf>, names: &[&str]) -> Option<PathBuf> {
 }
 
 pub fn expand_home(p: &str) -> PathBuf {
-    match (p.strip_prefix("~/").or_else(|| p.strip_prefix("~\\")), crate::context::home_dir()) {
+    match (p.strip_prefix("~/").or_else(|| p.strip_prefix("~\\")), crate::os::paths::home()) {
         (Some(rest), Some(home)) => home.join(rest),
         _ => PathBuf::from(p),
     }
@@ -349,28 +299,7 @@ impl Fonts {
             }
             font
         });
-        let mut candidates: Vec<PathBuf> = Vec::new();
-        #[cfg(target_os = "linux")]
-        {
-            let home = crate::context::home_dir().unwrap_or_default();
-            for f in ["JetBrainsMono[wght].ttf", "CascadiaMonoNF.ttf", "CascadiaMono.ttf"] {
-                candidates.push(home.join(".local/share/fonts").join(f));
-            }
-            for f in [
-                "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-                "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
-                "/usr/share/fonts/truetype/ubuntu/UbuntuMono-R.ttf",
-            ] {
-                candidates.push(f.into());
-            }
-        }
-        // Windows: Cascadia Mono where it is (Windows 11, Windows Terminal), else the Consolas every Windows has.
-        #[cfg(windows)]
-        for dir in font_dirs() {
-            for f in ["JetBrainsMono-Regular.ttf", "CascadiaMono.ttf", "consola.ttf", "lucon.ttf", "cour.ttf"] {
-                candidates.push(dir.join(f));
-            }
-        }
+        let candidates = crate::os::fonts::monospace();
         let primary = configured
             .or_else(|| candidates.iter().find_map(|p| load_font(p)))
             .expect("no monospaced font found (set font.family in ~/.config/axon/config.toml)");
@@ -715,7 +644,7 @@ impl UiFont {
         if let Some(f) = UI_FONT.with(|w| w.borrow().upgrade()) {
             return Some(f);
         }
-        let font = find_any(font_dirs(), &UI_FAMILIES).and_then(|p| load_ui_font(&p)).map(|font| std::rc::Rc::new(UiFont { font }))?;
+        let font = find_any(crate::os::fonts::dirs(), &UI_FAMILIES).and_then(|p| load_ui_font(&p)).map(|font| std::rc::Rc::new(UiFont { font }))?;
         UI_FONT.with(|w| *w.borrow_mut() = std::rc::Rc::downgrade(&font));
         Some(font)
     }

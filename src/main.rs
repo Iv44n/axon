@@ -1,6 +1,6 @@
 //! axon — minimalist terminal.
 // A Windows build is a window program: no console flashes up when it is started from a shortcut. The commands that print
-// (`axon --version`, `axon config show`, `axon upgrade`) attach to the console they were typed in (`win::attach_console`).
+// (`axon --version`, `axon config show`, `axon upgrade`) attach to the console they were typed in (`os::windows::attach_console`).
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod agent;
 mod bar;
@@ -31,6 +31,7 @@ mod input;
 mod list;
 mod menu;
 mod mouse;
+mod os;
 mod overlay;
 mod overlay_demo;
 mod overview;
@@ -46,8 +47,6 @@ mod side;
 mod soft;
 mod ssh;
 mod toast;
-#[cfg(target_os = "linux")]
-mod tz;
 mod upgrade;
 mod view;
 #[cfg(windows)]
@@ -60,7 +59,7 @@ mod xkb;
 
 fn main() {
     #[cfg(windows)]
-    win::attach_console();
+    os::windows::attach_console();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(code) = cli::command(&args) {
         std::process::exit(code);

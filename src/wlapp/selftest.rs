@@ -19,32 +19,6 @@ use alacritty_terminal::{
 
 use super::*;
 
-/// The CPU time this process has used, in milliseconds.
-fn cpu_ms() -> u64 {
-    #[cfg(windows)]
-    return crate::win::cpu_ms();
-    // `utime` and `stime` of /proc/self/stat (fields 14 and 15, after the command in parentheses), in clock ticks of 10 ms.
-    #[cfg(not(windows))]
-    return std::fs::read_to_string("/proc/self/stat")
-        .ok()
-        .and_then(|s| {
-            let f: Vec<&str> = s.rsplit_once(')')?.1.split_whitespace().collect();
-            Some((f.get(11)?.parse::<u64>().ok()? + f.get(12)?.parse::<u64>().ok()?) * 10)
-        })
-        .unwrap_or(0);
-}
-
-/// The memory this process holds in RAM, in kilobytes.
-fn resident_kb() -> u64 {
-    #[cfg(windows)]
-    return crate::win::resident_kb();
-    #[cfg(not(windows))]
-    return std::fs::read_to_string("/proc/self/status")
-        .ok()
-        .and_then(|s| s.lines().find_map(|l| l.strip_prefix("VmRSS:")?.trim().strip_suffix("kB")?.trim().parse().ok()))
-        .unwrap_or(0);
-}
-
 /// A command whose output only exists if the shell ran it: the sum is the shell's, not part of what is typed.
 const COMMAND: &str = if cfg!(windows) { "echo (\"axon-selftest-\" + 6 * 7)" } else { "echo axon-selftest-$((6*7))" };
 const MARK: &str = "axon-selftest-42";
@@ -283,12 +257,12 @@ impl App {
                 }
             }
             Phase::Settle => {
-                run.cpu0 = cpu_ms();
+                run.cpu0 = crate::os::proc::cpu_ms();
                 (run.phase, run.phase_at, run.next) = (Phase::Idle, now, now + IDLE);
             }
             Phase::Idle => {
-                let used = cpu_ms().saturating_sub(run.cpu0);
-                let _ = writeln!(run.log, "idle: {used} ms of CPU in {} ms; resident memory {:.1} MB", ms(run.phase_at), resident_kb() as f64 / 1024.0);
+                let used = crate::os::proc::cpu_ms().saturating_sub(run.cpu0);
+                let _ = writeln!(run.log, "idle: {used} ms of CPU in {} ms; resident memory {:.1} MB", ms(run.phase_at), crate::os::proc::resident_kb() as f64 / 1024.0);
                 let failure = (used > IDLE_CPU_MAX_MS).then(|| format!("an idle window used {used} ms of CPU in {} ms (the most is {IDLE_CPU_MAX_MS})", ms(run.phase_at)));
                 return self.selftest_end(run, failure);
             }

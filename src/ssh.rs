@@ -704,8 +704,8 @@ impl Book {
     /// Reads axon's file and the uses. A file that is not there is an empty book.
     pub fn load() -> Book {
         let file = crate::config::path().and_then(|p| Some(p.parent()?.join("ssh_config")));
-        let ssh_config = crate::context::home_dir().map(|h| h.join(".ssh").join("config"));
-        let used = crate::restore::path_named("ssh-used");
+        let ssh_config = crate::os::paths::home().map(|h| h.join(".ssh").join("config"));
+        let used = crate::os::paths::state_file("ssh-used");
         let mut hosts: Vec<Host> = file.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).map(|t| read_config(&t).0.into_iter().map(|f| f.host).collect()).unwrap_or_default();
         if let Some(t) = used.as_ref().and_then(|u| std::fs::read_to_string(u).ok()) {
             read_used(&t, &mut hosts);
@@ -734,7 +734,7 @@ impl Book {
         let Some(file) = &self.file else { return Ok(Saved::Written) };
         write_atomic(file, write_config(&self.hosts).as_bytes(), false)?;
         let Some(cfg) = &self.ssh_config else { return Ok(Saved::Written) };
-        let line = include_line(file, crate::context::home_dir().as_deref());
+        let line = include_line(file, crate::os::paths::home().as_deref());
         let text = match std::fs::read_to_string(cfg) {
             Ok(t) => t,
             Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),

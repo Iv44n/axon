@@ -213,15 +213,7 @@ pub struct Config {
 
 /// Where the file is expected, whether it exists or not.
 pub fn path() -> Option<PathBuf> {
-    let dir = match std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
-        Some(d) => PathBuf::from(d),
-        // `~/.config` on Linux; `%APPDATA%` (`C:\Users\me\AppData\Roaming`) on Windows.
-        #[cfg(target_os = "linux")]
-        None => PathBuf::from(std::env::var_os("HOME")?).join(".config"),
-        #[cfg(windows)]
-        None => std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(PathBuf::from).or_else(|| crate::context::home_dir().map(|h| h.join("AppData").join("Roaming")))?,
-    };
-    Some(dir.join("axon").join("config.toml"))
+    Some(crate::os::paths::config_home()?.join("axon").join("config.toml"))
 }
 
 /// Reads the file and the environment. Problems are printed to stderr, once each.

@@ -41,7 +41,7 @@ windows-sys = { version = "0.59.0", features = [
 ] }
 
 # No `unsafe` (ADR 0049): the compiler refuses it everywhere but where a module allows it by name, at the system's edge
-# (`xkb.rs`, `win.rs`, the mapping of `wl.rs`).
+# (`xkb.rs`, `win.rs`, `os/windows.rs`, the mapping of `wl.rs`).
 [lints.rust]
 unsafe_code = "deny"
 

@@ -21,16 +21,7 @@ const AIDS: [&str; 10] = ["AXON_WINDOWS", "AXON_GROUPS", "AXON_PANES", "AXON_RUN
 /// it is called as this one. An id that another program took after the owner ended must not keep the session from being
 /// opened again.
 fn axon_runs(pid: u32) -> bool {
-    if !context::process_alive(pid) {
-        return false;
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let comm = |p: &str| std::fs::read_to_string(format!("/proc/{p}/comm")).ok();
-        comm(&pid.to_string()).is_some_and(|c| Some(c) == comm("self"))
-    }
-    #[cfg(windows)]
-    true
+    crate::os::proc::alive(pid) && crate::os::proc::same_program(pid)
 }
 
 /// What this run does with the session.
@@ -55,7 +46,7 @@ pub(super) fn plan(cfg: &Config) -> Plan {
 
 /// The folder a saved window opens in: where it was, if that is still a folder, else the home.
 pub(super) fn folder(saved: &str) -> Option<PathBuf> {
-    Some(PathBuf::from(saved)).filter(|p| !saved.is_empty() && p.is_dir()).or_else(context::home_dir)
+    Some(PathBuf::from(saved)).filter(|p| !saved.is_empty() && p.is_dir()).or_else(crate::os::paths::home)
 }
 
 impl App {
@@ -120,7 +111,7 @@ mod tests {
     fn a_folder_that_is_gone_opens_in_the_home_and_one_that_exists_opens_there() {
         let here = std::env::temp_dir();
         assert_eq!(folder(&here.to_string_lossy()), Some(here));
-        let home = context::home_dir();
+        let home = crate::os::paths::home();
         assert_eq!(folder("/this/folder/does/not/exist"), home);
         assert_eq!(folder(""), home);
     }

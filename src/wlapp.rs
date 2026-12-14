@@ -313,7 +313,7 @@ struct App {
     wake: Arc<Wake>,
     /// The number the next window gets (for its report file and its PTY).
     next_win: u64,
-    /// Whether a shell can be given a scope of its own on this machine (`session::scope_probe`); None while the
+    /// Whether a shell can be given a scope of its own on this machine (`os::scope::probe`); None while the
     /// file had `[windows] scope = false` and nothing was tried. Read through `scope_for_new`.
     scope_ok: Option<bool>,
     /// What the pointer is over in the panel of windows, and whether the panel has to be painted again.
@@ -480,7 +480,7 @@ fn dir_name(dir: &str) -> &str {
 impl Pane {
     /// The directory the pane's shell is in: what its hook said, else what its process says.
     fn cwd_now(&self) -> Option<PathBuf> {
-        self.cwd.clone().or_else(|| context::cwd_of(self.shell))
+        self.cwd.clone().or_else(|| crate::os::proc::cwd(self.shell))
     }
 
     /// Reads the directory of the pane's shell again. True when it is another one. Asked when the shell may have
@@ -489,7 +489,7 @@ impl Pane {
     fn read_dir(&mut self) -> bool {
         // A shell that has ended has no folder to read: the last one it was seen in stays (the session keeps it).
         let Some(cwd) = self.cwd_now() else { return false };
-        let home = context::home_dir();
+        let home = crate::os::paths::home();
         let dir = context::tidy_dir(&cwd.to_string_lossy(), home.as_deref().and_then(std::path::Path::to_str));
         let moved = dir != self.dir || cwd != self.place;
         (self.dir, self.place) = (dir, cwd);
@@ -767,7 +767,7 @@ impl App {
         let cfg = config::load();
         i18n::set(cfg.lang.resolve_here());
         // The scope's try runs while the window is made (ADR 0038); it is awaited before the first shell.
-        let scope_probe = session::scope_probe(cfg.windows.scope);
+        let scope_probe = crate::os::scope::probe(cfg.windows.scope);
         let base_px = cfg.font.size;
         let shown_font = cfg.font.clone();
         let opacity = cfg.opacity.unwrap_or(chrome::OPACITY);
@@ -2028,7 +2028,7 @@ impl App {
     /// Whether the next shell starts in a scope of its own: the setting says so (it follows a reload) and the machine
     /// can (tried once, here, when the file did not want it at the start and wants it now).
     fn scope_for_new(&mut self) -> bool {
-        self.cfg.windows.scope && *self.scope_ok.get_or_insert_with(|| session::scope_probe(true).works())
+        self.cfg.windows.scope && *self.scope_ok.get_or_insert_with(|| crate::os::scope::probe(true).works())
     }
 
     /// Whether the chips are shown: asked for and with at least one chip to show.
@@ -2093,7 +2093,7 @@ impl App {
             if r.clock_at.is_some() {
                 self.context_due(pi, now);
             }
-            self.wins[cur].panes[pj].refresh.clock_at = Some(now + context::until_next_minute());
+            self.wins[cur].panes[pj].refresh.clock_at = Some(now + crate::os::time::until_next_minute());
         }
         let pane = &mut self.wins[cur].panes[pj];
         if pane.refresh.due.is_some_and(|d| now >= d) {
