@@ -50,6 +50,7 @@ use windows_overview::AppGrid;
 mod chips_ui;
 mod dnd_ui;
 mod draw;
+mod events;
 mod groups_ui;
 mod hosts_ui;
 mod keep;
@@ -61,7 +62,6 @@ mod pointer;
 mod selftest;
 mod settings_ui;
 mod windows_overview;
-mod events;
 
 use list_ui::*;
 use pointer::*;
