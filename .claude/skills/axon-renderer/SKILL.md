@@ -1,13 +1,13 @@
 ---
 name: axon-renderer
-description: Internals of axon's renderer (wgpu 30) - glyph atlas, cell buffer format, uniforms, WGSL shader, special tiles and API gotchas. Use it when modifying gpu.rs or shader.wgsl, or adding visual effects.
+description: Internals of axon's renderer (wgpu 30) - glyph atlas, cell buffer format, uniforms, WGSL shader, special tiles and API gotchas. Use it when modifying x11/gpu.rs or x11/shader.wgsl, or adding visual effects.
 ---
 
-# Renderer (`src/gpu.rs`, `src/shader.wgsl`; CPU twin in `src/render/soft.rs`)
+# Renderer (`src/x11/gpu.rs`, `src/x11/shader.wgsl`; CPU twin in `src/render/soft.rs`)
 
 **Direction ([0011](../../../knowledge/decisions/core/0011-software-render-wl-shm.md)):** the GPU path is going away. `render/soft.rs` already paints the
-same `Cell` rows on the CPU into an `Argb8888` framebuffer (premultiplied) and matches `shader.wgsl` to within 1/255 on the fixed scenes.
-`AXON_BACKEND=wl` runs it on the own Wayland client (`platform/wayland.rs`). Until `gpu.rs` is deleted, a change to the cells (colors, overlays, text blending) must be made in **both** `shader.wgsl` and `render/soft.rs`,
+same `Cell` rows on the CPU into an `Argb8888` framebuffer (premultiplied) and matches `x11/shader.wgsl` to within 1/255 on the fixed scenes.
+`AXON_BACKEND=wl` runs it on the own Wayland client (`platform/wayland.rs`). Until `x11/gpu.rs` is deleted, a change to the cells (colors, overlays, text blending) must be made in **both** `x11/shader.wgsl` and `render/soft.rs`,
 and checked with the pixel diff in `axon-data-oriented-design`. The frame around the grid (glass body, rounded corners, title bar, buttons: `render/chrome.rs`,
 [0012](../../../knowledge/decisions/interface/0012-glass-chrome-black-white.md)) exists only on the CPU path; the shader keeps a black-and-white gradient and no title bar until it is deleted. The framebuffer is the retained state: `Soft::write_rows` repaints only
 the damaged pixel rows, so there is no cell buffer.
@@ -20,7 +20,7 @@ the damaged pixel rows, so there is no cell buffer.
 - **One fixed cell per grid position**: `Cell { tf: u32, fg: u32, bg: u32 }`, 12 bytes. The cell buffer is a flat
   array indexed by `row * cols + col` (the shader gets the position from the instance index, nothing stores it).
   `tf`: tile in bits 0-15; flags above: `F_UNDER` (16), `F_STRIKE` (17), cursor shape at bits 18-19
-  (`F_BEAM`, `F_BAR`, `F_BOX`). Colors are RGBA8 packed with `pack`. Constants are mirrored in `shader.wgsl`.
+  (`F_BEAM`, `F_BAR`, `F_BOX`). Colors are RGBA8 packed with `pack`. Constants are mirrored in `x11/shader.wgsl`.
 - A cell with `tf == 0` and `bg.a == 0` is empty: the vertex shader emits a degenerate triangle.
 - 6-vertex quad generated in the shader (`QUAD[vi]`), `draw(0..6, 0..rows*cols)`.
 - Fragment: `textureLoad` (no sampler, pixel-exact) → `fg * cov + bg.rgb * bg.a * (1 - cov)`, alpha `mix(bg.a, 1, cov)` (plain source-over; never square the coverage); **premultiplied** output,

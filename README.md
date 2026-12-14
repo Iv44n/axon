@@ -466,7 +466,7 @@ src/
 ├─ main.rs      picks the backend; the `winit` + `wgpu` fallback app
 ├─ base/cell.rs      Cell format, flags, tile contract shared by the renderers
 ├─ render/font.rs      fonts, glyph table, special tiles (shared by the renderers)
-├─ gpu.rs       wgpu, atlas, pipelines
+├─ x11/gpu.rs       wgpu, atlas, pipelines
 ├─ render/soft.rs      CPU renderer into an ARGB framebuffer
 ├─ render/chrome.rs    window frame: glass look, rounded corners, title bar, buttons, shadow, hit testing
 ├─ base/palette.rs   the colour tokens (amber accent, six hues) and ANSI resolution
@@ -506,7 +506,7 @@ src/
 ├─ platform.rs      the platform seam: `Event`, `Key`, `Mods`, cursor shapes, `Wake`; `Plat` is `wayland::Wl` or `win32::Win`
 ├─ platform/wayland.rs        own Wayland client: wire protocol, window, shm buffers (their mapping: one of the three places allowed `unsafe`, ADR 0049) (Linux)
 ├─ platform/win32.rs       own Win32 window: layered, per-pixel alpha, own move/resize, keys, clipboard (Windows, ADR 0039)
-├─ fallback.rs  the `winit` + `wgpu` app, the X11 fallback (Linux)
+├─ x11/app.rs  the `winit` + `wgpu` app, the X11 fallback (Linux)
 ├─ wlapp.rs     the app on plat + render/soft.rs, on both systems: windows (a group's are shown split), keyboard, pointer, clipboard, one wait loop
 │  ├─ selftest.rs          `AXON_SELFTEST`: the app tests itself in CI
 │  ├─ groups_ui.rs         windows, groups, menus, rename and undo: what owns the shells
@@ -517,7 +517,7 @@ src/
 ├─ term/input.rs     Keys → xterm sequences (pure)
 ├─ term/mouse.rs     mouse reports for programs (xterm 1000/1002/1003, SGR, UTF-8, classic; pure)
 ├─ debug/design.rs    (tests) design board frames, own PNG encoder, incremental-repaint check
-└─ shader.wgsl  Cell and background shaders
+└─ x11/shader.wgsl  Cell and background shaders
 design/board.html   the design board (frames from scripts/design.sh)
 site/index.html     the website (GitHub Pages), built by scripts/site.sh
 ```

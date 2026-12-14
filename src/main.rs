@@ -5,10 +5,6 @@ mod cli;
 mod commands;
 mod config;
 mod debug;
-#[cfg(target_os = "linux")]
-mod fallback;
-#[cfg(target_os = "linux")]
-mod gpu;
 mod hosts;
 mod os;
 mod platform;
@@ -19,6 +15,8 @@ mod ui;
 mod upgrade;
 mod wlapp;
 mod workspace;
+#[cfg(target_os = "linux")]
+mod x11;
 
 fn main() {
     #[cfg(windows)]
@@ -38,6 +36,6 @@ fn main() {
         if backend == "wl" && wlapp::run() {
             return;
         }
-        fallback::run();
+        x11::app::run();
     }
 }

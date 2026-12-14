@@ -28,9 +28,9 @@ poll wakes wlapp ─► View::build ─► render/soft.rs rows ─► wl_shm buf
 
 | Module | Responsibility | May depend on |
 |---|---|---|
-| `main.rs` | entry: `cli::command`, then the platform's app: `wlapp::run` (Windows; Linux on Wayland) or `fallback::run` (Linux, X11 or no Wayland) | all |
+| `main.rs` | entry: `cli::command`, then the platform's app: `wlapp::run` (Windows; Linux on Wayland) or `x11::app::run` (Linux, X11 or no Wayland) | all |
 | `cli.rs` | the command line: `--help`, `--version`, `config` (`path`, `show`, `edit`), `shell-init`, `upgrade`; anything else opens the window | `config`, `context`, `upgrade` |
-| `fallback.rs` | the `winit` + `wgpu` app (`State`: window+session+mouse), Linux only, until X11 has its own client | all |
+| `x11/app.rs` | the `winit` + `wgpu` app (`State`: window+session+mouse), Linux only, until X11 has its own client | all |
 | `platform.rs` | the platform seam ([0039](../../../knowledge/decisions/core/0039-windows-port.md)): `Event`, `Key`, `Mods`, cursor shapes, `Wake`, and `Plat` = `wayland::Wl` or `win32::Win`; `wlapp.rs` sees only these | `xkb`/`win` (aliased) |
 | `platform/win32.rs` | own Win32 window (Windows): layered, per-pixel alpha (`UpdateLayeredWindow`), own move/resize/maximize, `ToUnicodeEx` keys, clipboard, `MsgWaitForMultipleObjectsEx` loop | `windows-sys`, `geom` (`EDGE_*`, `margins`), `plat`, `os::windows` (`wide`) |
 | `os.rs` + `os/` | the system without a window ([0050](../../../knowledge/decisions/core/0050-source-layers-english-no-comments.md)): `paths` (home, config, state and runtime folders), `proc` (a process's folder and life, user and host names, this process's CPU and memory), `locale`, `time` (local hour and minute; `tz`, the own zone reader), `fonts` (where fonts are), `scope` (the systemd scope probe and `systemd-run`'s arguments, ADR 0038), `windows` (the Win32 queries; `unsafe` allowed) | `windows-sys` |
@@ -38,8 +38,8 @@ poll wakes wlapp ─► View::build ─► render/soft.rs rows ─► wl_shm buf
 | `base/cell.rs` | `Cell`, `F_*` flags, `T_*` special tiles, `pack`; the contract between the grid builder and a renderer: `Glyphs`, `Backend` and `Fold` (how a pane's lines are laid on its rows, ADR 0037) | bytemuck |
 | `render/font.rs` | `Fonts` (fallbacks, rasterizing), `GlyphTable`, special tile bitmaps; `UiFont::shared` hands the window (`Soft`, which holds it from its first frame), the settings panel and the overlays one parsed proportional font, read through `cmap::narrow` ([0036](../../../knowledge/decisions/interface/0036-the-reference-cleaner.md)) | fontdue, `cmap` |
 | `render/cmap.rs` | a font file with its character map narrowed to what an interface draws (`narrow`, `ui_char`): own reader of `cmap` formats 4 and 12, writes one format 12 table, so `fontdue` parses ~900 outlines instead of ~2 900 (Inter) | - |
-| `gpu.rs` | wgpu, atlas, pipelines, `render()` (to be deleted: [0011](../../../knowledge/decisions/core/0011-software-render-wl-shm.md)) | winit (`Window` only), `cell`, `font` |
-| `render/soft.rs` | CPU renderer into an `Argb8888` framebuffer (grid, title, status bar when on, interface text in the UI font `ui_text`/`ui_width`/`ui_cut`, the `Dock`s beside the grid for the windows' panel and the settings panel; `Dock::panel_width`, the docked panel's 372 px); one `Slot` per pane (`set_layout`, `select`, border and ring on full frames, `set_dim` for panes without focus, the pane's cross, `restore` gives back the frame under a toast); the replacement for `gpu.rs` | `cell`, `chrome`, `font`, `palette`, `paint`, `panes` (`Rect`), `icons` (`chip`), `view` (trait only) |
+| `x11/gpu.rs` | wgpu, atlas, pipelines, `render()` (to be deleted: [0011](../../../knowledge/decisions/core/0011-software-render-wl-shm.md)) | winit (`Window` only), `cell`, `font` |
+| `render/soft.rs` | CPU renderer into an `Argb8888` framebuffer (grid, title, status bar when on, interface text in the UI font `ui_text`/`ui_width`/`ui_cut`, the `Dock`s beside the grid for the windows' panel and the settings panel; `Dock::panel_width`, the docked panel's 372 px); one `Slot` per pane (`set_layout`, `select`, border and ring on full frames, `set_dim` for panes without focus, the pane's cross, `restore` gives back the frame under a toast); the replacement for `x11/gpu.rs` | `cell`, `chrome`, `font`, `palette`, `paint`, `panes` (`Rect`), `icons` (`chip`), `view` (trait only) |
 | `render/chrome.rs` | window frame on the CPU: glass look, rounded corners, title bar and status bar hairlines, buttons, settings icon and shadow per pixel (buffer = window + `margins`), `hit` testing in window pixels, `Ui` state | `geom` |
 | `debug/design.rs` | tests only: design board frames and tokens (`scripts/design.sh` → `design/board.html`), own PNG encoder, the incremental-equals-full repaint check | `soft`, `view`, `session`, `chrome`, `palette` |
 | `settings.rs` | the settings panel (Font, Input and Windows pages), docked beside the grid and non-modal ([0026](../../../knowledge/decisions/workspace/0026-docked-settings-panel.md)): state, layout computed on demand, hit testing, keys, scrolling, painting into its cleared box; the desktop's proportional `UiFont` only while open | `chrome`, `config` (types), `paint`, `font`, `input::sym`, `xkb::Key`, `soft::Dock` (the width) |
@@ -86,10 +86,10 @@ poll wakes wlapp ─► View::build ─► render/soft.rs rows ─► wl_shm buf
 | `base/palette.rs` | The `terminal.html` tokens (text, `DIM`, amber `ACCENT`, six hues), the ANSI table (`named`, `indexed`), `unit()`, `group_color` (a group's eight colours) | `rgb` |
 | `base/rgb.rs` | axon's own `Rgb`: what the palette, the renderer and the panels pass around, so none of them names `vte` | — |
 | `term/color.rs` | the terminal's colours in axon's: `resolve` (a cell's `Color` through the terminal's table, else the palette), `by_index` (OSC 4/10/11 replies), `from_vte` / `to_vte` | alacritty `vte::ansi`, `palette`, `rgb` |
-| `shader.wgsl` | Vertex/fragment for cells and background | — |
+| `x11/shader.wgsl` | Vertex/fragment for cells and background | — |
 
 ## Dependency rules (inviolable)
-1. `gpu.rs`, `render/soft.rs` and `platform/wayland.rs` do **not** know about `alacritty_terminal` or `Term`. Renderers only receive rows of `Cell { tile|flags, fg, bg }` through `view::Backend`; the position is the index.
+1. `x11/gpu.rs`, `render/soft.rs` and `platform/wayland.rs` do **not** know about `alacritty_terminal` or `Term`. Renderers only receive rows of `Cell { tile|flags, fg, bg }` through `view::Backend`; the position is the index.
 2. `term/input.rs` is pure: no state, no I/O, unit-testable.
 3. `base/palette.rs` is data + pure functions. Future themes replace its constants, not its logic.
 4. Nothing outside `main.rs`/`app` touches `winit::event_loop`.
@@ -119,7 +119,7 @@ Planned features and where they live:
 - Mouse reporting (xterm 1000/1006): `term/mouse.rs` (encoding, done) + `wlapp.rs` (capture).
 - Ligatures/color emoji: `axon-render` (second RGBA atlas); `Cell` gains a flag bit.
 - Scrollback search, hyperlinks (OSC 8): `view` (highlighting) + `session` (queries to `Term`).
-- Cross-platform: done for Windows ([0039](../../../knowledge/decisions/core/0039-windows-port.md)): the app is platform-neutral over `platform.rs`; a new platform is a new `Plat` (a window layer with the methods `wlapp.rs` calls: `wait_wake`, `read_events`, `framebuffer`, `present`, `set_clipboard`, ...), its `Wake`, and the shell in `term/session.rs`. Nothing but `os/`, `platform/win32.rs`, `platform/wayland.rs`, `platform/xkb.rs`, `fallback.rs`, `gpu.rs` and a few `#[cfg]` blocks in `term/session.rs`, `upgrade.rs`, `wlapp.rs` and `wlapp/selftest.rs` knows the system.
+- Cross-platform: done for Windows ([0039](../../../knowledge/decisions/core/0039-windows-port.md)): the app is platform-neutral over `platform.rs`; a new platform is a new `Plat` (a window layer with the methods `wlapp.rs` calls: `wait_wake`, `read_events`, `framebuffer`, `present`, `set_clipboard`, ...), its `Wake`, and the shell in `term/session.rs`. Nothing but `os/`, `platform/win32.rs`, `platform/wayland.rs`, `platform/xkb.rs`, `x11/app.rs`, `x11/gpu.rs` and a few `#[cfg]` blocks in `term/session.rs`, `upgrade.rs`, `wlapp.rs` and `wlapp/selftest.rs` knows the system.
 
 ## When to update this skill
 Every time a module is added or a dependency rule changes. Keep the table and the diagram up to date.
