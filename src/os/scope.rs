@@ -5,16 +5,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// How long `Probe::works` waits for `systemd-run`: a user manager that does not answer must not hold the
-/// first window back for the bus's own timeout (25 s).
 const PROBE_WAIT: Duration = Duration::from_secs(2);
 
-/// What `systemd-run` is given to start `shell` in a scope of its own (`[windows] scope`, ADR 0038): a transient
-/// unit in `app.slice`, named as the freedesktop convention names an application's (`app-axon-<axon's pid>w<window>`),
-/// so the system monitor and `systemd-cgtop` list it as what it is. `--scope` puts the process in the scope and then
-/// `exec`s the command in that same process, so the shell keeps the pid axon reads `/proc` by. `--quiet` keeps the
-/// "Running scope as unit" notice off the terminal, `--collect` lets the unit go even when it ends in failure.
-/// systemd-run reads `$$` as an escaped `$`, so the program's own `$` are doubled.
 pub fn args(shell: &str, axon: u32, window: u64) -> Vec<String> {
     vec![
         "--user".into(),
@@ -29,8 +21,6 @@ pub fn args(shell: &str, axon: u32, window: u64) -> Vec<String> {
     ]
 }
 
-/// Whether this machine can give a shell a scope: systemd is the init system (`booted` is its `/run/systemd/system`),
-/// its user manager listens (a private socket or the user bus under `runtime`) and `systemd-run` is on the `path`.
 fn possible(booted: &Path, runtime: Option<&OsStr>, path: Option<&OsStr>) -> bool {
     let Some(run) = runtime.map(Path::new) else { return false };
     booted.is_dir()
@@ -38,12 +28,8 @@ fn possible(booted: &Path, runtime: Option<&OsStr>, path: Option<&OsStr>) -> boo
         && path.is_some_and(|p| std::env::split_paths(p).any(|dir| dir.join("systemd-run").is_file()))
 }
 
-/// A try of the scope, started early (`probe`) so it runs while the window is being made, and awaited
-/// (`works`) just before the first shell: a `systemd-run` that fails would leave a window with no shell, and the
-/// last window closing quits axon, so a machine where it fails must be known before the first one.
 pub struct Probe(Option<Child>);
 
-/// Starts the probe when `wanted` and the machine could (`possible`): `systemd-run` running `true` in a scope.
 pub fn probe(wanted: bool) -> Probe {
     let possible = wanted
         && possible(
@@ -66,15 +52,12 @@ pub fn probe(wanted: bool) -> Probe {
 }
 
 impl Probe {
-    /// Whether a shell can have its scope here: the probe ended well. One that was not wanted, could not start or
-    /// takes longer than `PROBE_WAIT` (it is killed) says no.
     pub fn works(mut self) -> bool {
         self.0.take().is_some_and(|child| ended_well(child, PROBE_WAIT))
     }
 }
 
 impl Drop for Probe {
-    /// A probe nobody waited for (the window could not be made after all) does not outlive its use or stay a zombie.
     fn drop(&mut self) {
         if let Some(mut child) = self.0.take() {
             let _ = child.kill();
@@ -83,7 +66,6 @@ impl Drop for Probe {
     }
 }
 
-/// Whether `child` exits with success within `limit`; one still running then is killed and reaped.
 fn ended_well(mut child: Child, limit: Duration) -> bool {
     let end = Instant::now() + limit;
     loop {
@@ -111,14 +93,12 @@ mod tests {
         }
         assert_eq!(a[a.len() - 2..], ["--", "/bin/zsh"], "the shell comes after `--`, alone: no arguments, as the PTY layer starts it");
         assert!(a.iter().any(|x| x == "--description=axon window 3"));
-        // Two windows of one axon, and two axons, never share a unit name.
         assert_ne!(args("sh", 1, 0), args("sh", 1, 1));
         assert_ne!(args("sh", 1, 0), args("sh", 2, 0));
     }
 
     #[test]
     fn a_dollar_in_the_shells_path_survives_systemd_runs_escaping() {
-        // systemd-run turns `$$` into `$` even for a scope (measured), so `/opt/a$b/sh` has to go as `$$`.
         assert_eq!(args("/opt/a$b/sh", 1, 0).last().unwrap(), "/opt/a$$b/sh");
         assert_eq!(args("/bin/bash", 1, 0).last().unwrap(), "/bin/bash");
     }
@@ -134,16 +114,13 @@ mod tests {
         let path = std::env::join_paths([&other, &bin]).unwrap();
         let ok = |booted: &Path, runtime: Option<&OsStr>, path: Option<&OsStr>| possible(booted, runtime, path);
 
-        // No user manager yet: neither its private socket nor the bus.
         assert!(!ok(&booted, Some(run.as_os_str()), Some(&path)));
-        // The bus alone is enough (`systemd-run --user` falls back to it), and so is the private socket.
         std::fs::write(run.join("bus"), "").unwrap();
         assert!(ok(&booted, Some(run.as_os_str()), Some(&path)));
         std::fs::remove_file(run.join("bus")).unwrap();
         std::fs::create_dir_all(run.join("systemd")).unwrap();
         std::fs::write(run.join("systemd/private"), "").unwrap();
         assert!(ok(&booted, Some(run.as_os_str()), Some(&path)));
-        // Each missing piece says no: not booted with systemd, no runtime dir, no systemd-run on the PATH.
         assert!(!ok(&root.join("nothing"), Some(run.as_os_str()), Some(&path)));
         assert!(!ok(&booted, None, Some(&path)));
         assert!(!ok(&booted, Some(run.as_os_str()), Some(other.as_os_str())));

@@ -1,19 +1,10 @@
-//! The local time's offset from UTC, read from the time zone database the way the C library reads it: `TZ`, else
-//! `/etc/localtime`; a zone file is TZif (RFC 8536), a rule is POSIX (`CET-1CEST,M3.5.0,M10.5.0/3`). Our own, so the
-//! clock chip needs no call into C (`localtime_r`) and no `unsafe`.
-//!
-//! Nothing is kept: the file is read again each time the clock is asked, on the context thread, so a zone changed
-//! while axon runs is seen at the next minute.
-
 use std::path::{Path, PathBuf};
 
-/// Seconds east of UTC in the local zone at `t` (Unix seconds). UTC when the zone cannot be read.
 pub fn offset(t: i64) -> i32 {
     let Some(tz) = std::env::var_os("TZ") else {
         return file_offset(Path::new("/etc/localtime"), t).unwrap_or(0);
     };
     let tz = tz.to_string_lossy();
-    // `:name` is always a file; a bare name is a file if there is one, else a rule.
     let (name, file_only) = match tz.strip_prefix(':') {
         Some(n) => (n, true),
         None => (&*tz, false),
@@ -30,7 +21,6 @@ pub fn offset(t: i64) -> i32 {
 }
 
 fn file_offset(path: &Path, t: i64) -> Option<i32> {
-    // A zone file is a few kB; anything far larger is not one.
     let f = std::fs::read(path).ok().filter(|f| f.len() < 1 << 20)?;
     tzif_offset(&f, t)
 }
@@ -43,7 +33,6 @@ fn be64(f: &[u8], at: usize) -> Option<i64> {
     Some(i64::from_be_bytes(f.get(at..at + 8)?.try_into().ok()?))
 }
 
-/// The six counts of a TZif header at `at`: `isutcnt, isstdcnt, leapcnt, timecnt, typecnt, charcnt`.
 fn counts(f: &[u8], at: usize) -> Option<[usize; 6]> {
     if f.get(at..at + 4)? != b"TZif" {
         return None;
@@ -55,11 +44,8 @@ fn counts(f: &[u8], at: usize) -> Option<[usize; 6]> {
     Some(n)
 }
 
-/// Seconds east of UTC at `t` by a TZif file: the type of the last transition at or before `t`; after the last one the
-/// footer's rule (version 2 and later); before the first one the first type.
 pub fn tzif_offset(f: &[u8], t: i64) -> Option<i32> {
     let [isut, isstd, leap, time, typ, chars] = counts(f, 0)?;
-    // Version 2 and later repeat the data with 64-bit times after the 32-bit block, and end with the rule.
     let v2 = *f.get(4)? >= b'2';
     let (at, size) = if v2 { (44 + time * 5 + typ * 6 + chars + leap * 8 + isstd + isut, 8) } else { (0, 4) };
     let [isut, isstd, leap, time, typ, chars] = if v2 { counts(f, at)? } else { [isut, isstd, leap, time, typ, chars] };
@@ -71,7 +57,6 @@ pub fn tzif_offset(f: &[u8], t: i64) -> Option<i32> {
     let types = index + time;
     let end = types + typ * 6 + chars + leap * (size + 4) + isstd + isut;
     let when = |i: usize| if v2 { be64(f, times + 8 * i) } else { be32(f, times + 4 * i).map(i64::from) };
-    // How many transitions are at or before `t` (they are in order).
     let (mut lo, mut hi) = (0, time);
     while lo < hi {
         let mid = (lo + hi) / 2;
@@ -94,18 +79,13 @@ pub fn tzif_offset(f: &[u8], t: i64) -> Option<i32> {
     be32(f, types + ty * 6)
 }
 
-/// When in the year a rule's daylight time starts or ends.
 #[derive(Clone, Copy)]
 enum Day {
-    /// `Jn`: 1 to 365, February 29 never counted.
     Julian(u16),
-    /// `n`: 0 to 365, February 29 counted.
     Zero(u16),
-    /// `Mm.w.d`: day `d` (0 = Sunday) of week `w` (5 = the last) of month `m`.
     Month(u8, u8, u8),
 }
 
-/// A rule's text, read from the left.
 struct Text<'a> {
     s: &'a [u8],
     at: usize,
@@ -132,7 +112,6 @@ impl Text<'_> {
         (self.at > from && n <= max).then_some(n)
     }
 
-    /// A zone's name: three letters or more, or anything between `<` and `>` (`<-05>`).
     fn name(&mut self) -> Option<()> {
         if self.eat(b'<') {
             while self.peek().is_some_and(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'-') {
@@ -147,7 +126,6 @@ impl Text<'_> {
         (self.at - from >= 3).then_some(())
     }
 
-    /// `[+-]hh[:mm[:ss]]` in seconds; hours up to `max_h`.
     fn clock(&mut self, max_h: u32) -> Option<i32> {
         let neg = self.eat(b'-');
         if !neg {
@@ -175,14 +153,11 @@ impl Text<'_> {
         } else {
             Day::Zero(self.number(365)? as u16)
         };
-        // The local time of day of the change: 02:00 unless said, and up to ±167 hours (RFC 8536 3.3.1).
         let time = if self.eat(b'/') { self.clock(167)? } else { 7200 };
         Some((day, time))
     }
 }
 
-/// Seconds east of UTC at `t` by a POSIX rule. Its offsets count west (`CET-1` is an hour east); without a daylight
-/// offset the daylight time is an hour ahead, and without dates it follows the US' rules, as in the C library.
 pub fn rule_offset(rule: &str, t: i64) -> Option<i32> {
     let mut p = Text { s: rule.as_bytes(), at: 0 };
     p.name()?;
@@ -202,7 +177,6 @@ pub fn rule_offset(rule: &str, t: i64) -> Option<i32> {
     if p.peek().is_some() {
         return None;
     }
-    // The year of the standard time; the start is given in standard time, the end in daylight time.
     let year = year_of((t - i64::from(std_west)).div_euclid(86_400));
     let at = |(day, time): (Day, i32), west: i32| (first_day(year, day) * 86_400 + i64::from(time)) + i64::from(west);
     let (s, e) = (at(start, std_west), at(end, dst_west));
@@ -214,7 +188,6 @@ fn leap(y: i64) -> bool {
     y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)
 }
 
-/// Days from 1970-01-01 to the date (proleptic Gregorian; H. Hinnant's `days_from_civil`).
 fn days(y: i64, m: u32, d: u32) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
@@ -223,7 +196,6 @@ fn days(y: i64, m: u32, d: u32) -> i64 {
     era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
 }
 
-/// The year of a day counted from 1970-01-01 (`civil_from_days`).
 fn year_of(day: i64) -> i64 {
     let z = day + 719_468;
     let era = z.div_euclid(146_097);
@@ -234,7 +206,6 @@ fn year_of(day: i64) -> i64 {
     yoe + era * 400 + i64::from(mp >= 10)
 }
 
-/// The day (from 1970-01-01) a rule's date falls on in `year`.
 fn first_day(year: i64, day: Day) -> i64 {
     let jan1 = days(year, 1, 1);
     match day {
@@ -243,7 +214,6 @@ fn first_day(year: i64, day: Day) -> i64 {
         Day::Month(m, w, d) => {
             let first = days(year, u32::from(m), 1);
             let next = if m == 12 { days(year + 1, 1, 1) } else { days(year, u32::from(m) + 1, 1) };
-            // 1970-01-01 was a Thursday (4).
             let mut day = first + (i64::from(d) - (first + 4).rem_euclid(7)).rem_euclid(7) + 7 * (i64::from(w) - 1);
             while day >= next {
                 day -= 7;
@@ -257,7 +227,6 @@ fn first_day(year: i64, day: Day) -> i64 {
 mod tests {
     use super::*;
 
-    /// Unix seconds of a UTC date and time.
     fn utc(y: i64, mo: u32, d: u32, h: i64, mi: i64) -> i64 {
         days(y, mo, d) * 86_400 + h * 3600 + mi * 60
     }
@@ -284,14 +253,12 @@ mod tests {
     #[test]
     fn daylight_time_starts_and_ends_on_the_rule_s_days() {
         let cet = "CET-1CEST,M3.5.0,M10.5.0/3";
-        // 2026: the last Sunday of March is the 29th (01:00 UTC), of October the 25th (01:00 UTC).
         assert_eq!(rule_offset(cet, utc(2026, 1, 15, 12, 0)), Some(3600));
         assert_eq!(rule_offset(cet, utc(2026, 3, 29, 0, 59)), Some(3600));
         assert_eq!(rule_offset(cet, utc(2026, 3, 29, 1, 0)), Some(7200));
         assert_eq!(rule_offset(cet, utc(2026, 10, 25, 0, 59)), Some(7200));
         assert_eq!(rule_offset(cet, utc(2026, 10, 25, 1, 0)), Some(3600));
         let ny = "EST5EDT,M3.2.0,M11.1.0";
-        // 2026: March 8 and November 1, at 02:00 local.
         assert_eq!(rule_offset(ny, utc(2026, 3, 8, 6, 59)), Some(-5 * 3600));
         assert_eq!(rule_offset(ny, utc(2026, 3, 8, 7, 0)), Some(-4 * 3600));
         assert_eq!(rule_offset(ny, utc(2026, 11, 1, 5, 59)), Some(-4 * 3600));
@@ -305,7 +272,6 @@ mod tests {
         assert_eq!(rule_offset(syd, utc(2026, 1, 10, 0, 0)), Some(11 * 3600));
         assert_eq!(rule_offset(syd, utc(2026, 7, 10, 0, 0)), Some(10 * 3600));
         assert_eq!(rule_offset(syd, utc(2026, 12, 31, 20, 0)), Some(11 * 3600));
-        // Always daylight time, written as a year-long rule.
         assert_eq!(rule_offset("EST5EDT,0/0,J365/25", utc(2026, 6, 1, 0, 0)), Some(-4 * 3600));
         assert_eq!(rule_offset("<-03>3<-02>,M3.5.0/-2,M10.5.0/-1", utc(2026, 7, 1, 0, 0)), Some(-2 * 3600), "times before midnight");
     }
@@ -317,7 +283,6 @@ mod tests {
         }
     }
 
-    /// A TZif file: the version, its transitions as `(when, type)`, its types' offsets and the footer's rule.
     fn tzif(version: u8, trans: &[(i64, u8)], types: &[i32], rule: &str) -> Vec<u8> {
         let block = |f: &mut Vec<u8>, wide: bool| {
             f.extend_from_slice(b"TZif");

@@ -24,7 +24,6 @@ pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// The local hour and minute, as the system's time zone says (the clock chip, `context.rs`).
 pub fn local_hm() -> (u32, u32) {
     let mut t = SYSTEMTIME { wYear: 0, wMonth: 0, wDayOfWeek: 0, wDay: 0, wHour: 0, wMinute: 0, wSecond: 0, wMilliseconds: 0 };
     // SAFETY: `t` is a valid SYSTEMTIME for the call to fill.
@@ -32,10 +31,6 @@ pub fn local_hm() -> (u32, u32) {
     ((t.wHour as u32).min(23), (t.wMinute as u32).min(59))
 }
 
-// ------------------------------------------------------------- processes --
-
-/// The directory process `pid` is in, read from its own block: the pid's PEB holds a pointer to its parameters, which
-/// hold the current directory. What a program that does not change it (PowerShell's `cd` does not) never moves.
 pub fn process_cwd(pid: u32) -> Option<PathBuf> {
     // SAFETY: reads another process's memory at the addresses its PEB gives, into buffers of the sizes asked for; every
     // read is checked. Offsets are those of a 64-bit process (`PEB.ProcessParameters` at 0x20,
@@ -73,7 +68,6 @@ pub fn process_cwd(pid: u32) -> Option<PathBuf> {
             }
             let units: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_ne_bytes([c[0], c[1]])).collect();
             let mut s = String::from_utf16_lossy(&units);
-            // "C:\Users\me\" -> "C:\Users\me", but "C:\" stays.
             if s.len() > 3 && s.ends_with('\\') {
                 s.pop();
             }
@@ -84,7 +78,6 @@ pub fn process_cwd(pid: u32) -> Option<PathBuf> {
     }
 }
 
-/// Whether process `pid` still runs.
 pub fn process_alive(pid: u32) -> bool {
     // SAFETY: opens a handle with the least access that can ask, and closes it.
     unsafe {
@@ -99,7 +92,6 @@ pub fn process_alive(pid: u32) -> bool {
     }
 }
 
-/// The CPU time this process has used so far (kernel and user), in milliseconds: the self-test's idle check.
 pub fn cpu_ms() -> u64 {
     // SAFETY: the pseudo-handle of this process and four FILETIMEs to fill.
     unsafe {
@@ -107,12 +99,11 @@ pub fn cpu_ms() -> u64 {
         if GetProcessTimes(GetCurrentProcess(), &mut created, &mut exited, &mut kernel, &mut user) == 0 {
             return 0;
         }
-        let t = |f: FILETIME| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) / 10_000; // 100 ns units
+        let t = |f: FILETIME| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) / 10_000;
         t(kernel) + t(user)
     }
 }
 
-/// The memory this process holds in RAM (its working set), in kilobytes: the Windows counterpart of the resident set.
 pub fn resident_kb() -> u64 {
     // SAFETY: a counters struct of the size it says, filled for this process.
     unsafe {
@@ -125,7 +116,6 @@ pub fn resident_kb() -> u64 {
     }
 }
 
-/// The user's locale as `es-ES`: what the language of the interface follows (no `LANG` on Windows).
 pub fn locale_name() -> Option<String> {
     use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
     let mut buf = [0u16; 85];
@@ -134,11 +124,9 @@ pub fn locale_name() -> Option<String> {
     (n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
 }
 
-/// A window program has no console of its own: `axon --version` and `axon config show`, typed in one, print to the
-/// console that started them (where the standard handles are not set yet).
 pub fn attach_console() {
     if std::env::args_os().nth(1).is_none() {
-        return; // no command: the window opens, there is nothing to print
+        return;
     }
     // SAFETY: attaches to the parent's console and points the standard handles that are not set at it.
     unsafe {

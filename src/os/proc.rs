@@ -1,7 +1,5 @@
 use std::path::PathBuf;
 
-/// The directory process `pid` is in: the kernel's `/proc/<pid>/cwd` on Linux, the process's own block on Windows (cmd
-/// and most programs; PowerShell's `cd` does not move it, so its hook says where it is, see `history::Hook::Dir`).
 pub fn cwd(pid: u32) -> Option<PathBuf> {
     #[cfg(target_os = "linux")]
     return std::fs::read_link(format!("/proc/{pid}/cwd")).ok();
@@ -9,7 +7,6 @@ pub fn cwd(pid: u32) -> Option<PathBuf> {
     return super::windows::process_cwd(pid);
 }
 
-/// Whether process `pid` still runs (a report file of one that does not is stale).
 pub fn alive(pid: u32) -> bool {
     #[cfg(target_os = "linux")]
     return std::path::Path::new(&format!("/proc/{pid}")).exists();
@@ -41,11 +38,9 @@ pub fn host_name() -> String {
     return std::env::var("COMPUTERNAME").unwrap_or_default();
 }
 
-/// The CPU time this process has used, in milliseconds.
 pub fn cpu_ms() -> u64 {
     #[cfg(windows)]
     return super::windows::cpu_ms();
-    // `utime` and `stime` of /proc/self/stat (fields 14 and 15, after the command in parentheses), in clock ticks of 10 ms.
     #[cfg(not(windows))]
     return std::fs::read_to_string("/proc/self/stat")
         .ok()
@@ -56,7 +51,6 @@ pub fn cpu_ms() -> u64 {
         .unwrap_or(0);
 }
 
-/// The memory this process holds in RAM, in kilobytes.
 pub fn resident_kb() -> u64 {
     #[cfg(windows)]
     return super::windows::resident_kb();

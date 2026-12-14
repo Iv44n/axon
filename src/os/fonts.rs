@@ -1,6 +1,5 @@
 use std::path::PathBuf;
 
-/// Fonts directories searched by family name.
 pub fn dirs() -> Vec<PathBuf> {
     #[cfg(target_os = "linux")]
     {
@@ -14,7 +13,6 @@ pub fn dirs() -> Vec<PathBuf> {
     }
     #[cfg(windows)]
     {
-        // The system's, and the ones installed for this user only.
         let mut dirs = vec![windows_dir()];
         if let Some(local) = std::env::var_os("LOCALAPPDATA") {
             dirs.push(PathBuf::from(local).join("Microsoft\\Windows\\Fonts"));
@@ -39,7 +37,6 @@ pub fn monospace() -> Vec<PathBuf> {
             candidates.push(f.into());
         }
     }
-    // Windows: Cascadia Mono where it is (Windows 11, Windows Terminal), else the Consolas every Windows has.
     #[cfg(windows)]
     for dir in dirs() {
         for f in ["JetBrainsMono-Regular.ttf", "CascadiaMono.ttf", "consola.ttf", "lucon.ttf", "cour.ttf"] {
@@ -49,7 +46,6 @@ pub fn monospace() -> Vec<PathBuf> {
     candidates
 }
 
-/// The fonts consulted for a character the primary one lacks, in order, and whether each is only for CJK.
 #[cfg(target_os = "linux")]
 pub fn fallbacks() -> Vec<(PathBuf, bool)> {
     [
@@ -63,8 +59,6 @@ pub fn fallbacks() -> Vec<(PathBuf, bool)> {
     .collect()
 }
 
-/// Windows ships Segoe UI Symbol (arrows, braille, dingbats, the box and block characters Consolas lacks) and a CJK font
-/// per language (YaHei: Chinese, Malgun Gothic: Korean, Yu Gothic and MS Gothic: Japanese).
 #[cfg(windows)]
 pub fn fallbacks() -> Vec<(PathBuf, bool)> {
     let dir = windows_dir();
@@ -74,7 +68,6 @@ pub fn fallbacks() -> Vec<(PathBuf, bool)> {
         .collect()
 }
 
-/// `%SystemRoot%\Fonts`.
 #[cfg(windows)]
 fn windows_dir() -> PathBuf {
     PathBuf::from(std::env::var_os("SystemRoot").or_else(|| std::env::var_os("windir")).unwrap_or_else(|| "C:\\Windows".into())).join("Fonts")
