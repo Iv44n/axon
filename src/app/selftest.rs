@@ -132,7 +132,7 @@ impl App {
         let phase = run.phase;
         match phase {
             Phase::Start => {
-                let _ = writeln!(run.log, "window: {}x{} (grid {}x{}), shell: {}", self.w, self.h, self.cols, self.rows, session::shell_path());
+                let _ = writeln!(run.log, "window: {}x{} (grid {}x{}), shell: {}", self.w, self.h, self.cols, self.rows, crate::os::shell::path());
                 self.selftest_type(COMMAND);
                 (run.phase, run.phase_at) = (Phase::WaitOutput, now);
             }

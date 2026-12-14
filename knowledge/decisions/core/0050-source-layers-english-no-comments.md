@@ -16,14 +16,19 @@ renderer until stage E), `cli` and `main`. `debug` holds the design board, the o
   `Glyphs` and `Backend`, is in `base`). A feature may use another feature's pure model, never its panel or overlay.
   Only `app` calls `debug`, for the debugging aids.
 - Only `term` names `alacritty_terminal`, only `render` names `fontdue`, only `x11` names `winit` and `wgpu`.
-- `#[cfg]` on the system lives in `os`, `platform` and `main.rs`.
+- A `#[cfg]` that asks the system (folders, permissions, the shell, the locale, time, the scope) lives in `os`; the
+  window and the keyboard in `platform`; the choice of app in `main.rs`. Elsewhere a `#[cfg]` only marks code that
+  exists on one system, in the files `debug/layers.rs` names: `app` keeps the xkb state on Linux (`app.rs`,
+  `events.rs`, `keys.rs`) until the keyboard moves into `platform`; the self-test drags the Win32 window; `axon
+  upgrade` runs each system's installer; `term` follows alacritty's PTY, which differs by system.
 - A folder is `name.rs` + `name/`; a layer's root file holds only its `mod` lines and the `pub use` of what the layer
   offers. A module with children of its own (`platform`, `app`, `cli`) keeps its code beside them.
 - Everything in the code is English. The code carries no comments (`//`, `///`, `//!`): names say what, tests say how
   it behaves, ADRs say why. The one exception is the `// SAFETY:` line over an `unsafe` block.
 - The Win32 queries (a process's folder, the locale, local time, the self-test's CPU and memory) move from `win.rs` to
   `os/windows.rs` with the same permission for `unsafe`; ADR 0049 names the new paths.
-- `debug/layers.rs` fails when a layer imports a higher one; `debug/no_comments.rs` fails when a comment comes back.
+- `debug/layers.rs` fails when a layer imports a higher one, a scaffolding crate is named outside its layer or a
+  `#[cfg]` names a system outside those files; `debug/no_comments.rs` fails when a comment comes back.
 
 **Why:** on 2026-12-14 the code was 39,954 lines in 57 flat files. `wlapp.rs` had 3,381 lines of code and imported 37
 of the other 47 modules; 9 imports pointed the wrong way (`config` ran `upgrade`, `i18n` asked `win.rs` for the

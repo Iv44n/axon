@@ -4,6 +4,8 @@ pub fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).filter(|h| !h.is_empty()).map(PathBuf::from)
 }
 
+pub const CONFIG_FALLBACK: &str = if cfg!(windows) { "APPDATA" } else { "HOME" };
+
 pub fn config_home() -> Option<PathBuf> {
     match std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
         Some(d) => Some(PathBuf::from(d)),

@@ -59,7 +59,7 @@ impl App {
         self.waiting = None;
         let win = &self.wins[self.cur];
         let branch = if chips_on { win.pane().ctx.get(Chip::Branch) } else { "" };
-        let shell = session::shell_path();
+        let shell = crate::os::shell::path();
         let shell = shell.rsplit(['/', '\\']).next().filter(|s| !s.is_empty()).unwrap_or("shell");
         let shell = shell.strip_suffix(".exe").unwrap_or(shell);
         let (cols, rows) = win.pane().size;

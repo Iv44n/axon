@@ -386,7 +386,7 @@ impl Pane {
     fn spawn(wake: &Arc<Wake>, n: u64, (cols, rows, cw, ch): (usize, usize, u32, u32), cursor: config::CursorKind, chips: bool, dir: Option<PathBuf>, scope: bool) -> Pane {
         let proxy = Proxy { wake: wake.clone(), pending: Arc::new(AtomicBool::new(false)), queue: Arc::default(), hooks: Arc::default() };
         let (report, flag) = (shell::report_path(std::process::id(), n), shell::flag_path(std::process::id(), n));
-        let shell_path = session::shell_path();
+        let shell_path = crate::os::shell::path();
         let inherited = std::env::var("PROMPT_COMMAND").ok();
         let env = shell::env_vars(&shell_path, report.as_deref(), flag.as_deref(), inherited.as_deref()).into_iter().collect();
         let (term, pty, shell) = session::spawn(proxy.clone(), (cols, rows, cw, ch), n, env, cursor, dir, scope);

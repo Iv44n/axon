@@ -31,6 +31,10 @@ const SCAFFOLDING: [(&str, &[&str]); 4] = [
     ("wgpu", &["x11"]),
 ];
 
+const SYSTEM_AT: [&str; 3] = ["os", "platform", "main"];
+
+const SYSTEM_EXCEPTIONS: [&str; 7] = ["app.rs", "app/events.rs", "app/keys.rs", "app/selftest.rs", "cli/upgrade.rs", "term.rs", "term/session.rs"];
+
 fn rank(layer: &str) -> Option<u8> {
     RANK.iter().find(|(l, _)| *l == layer).map(|&(_, r)| r)
 }
@@ -42,6 +46,17 @@ fn layer_of(rel: &str) -> &str {
 
 fn without_tests(code: &str) -> &str {
     code.find("#[cfg(test)]\nmod tests").map_or(code, |i| &code[..i])
+}
+
+fn names_a_system(code: &str) -> bool {
+    code.match_indices("cfg").any(|(i, _)| {
+        let rest = &code[i + 3..];
+        let rest = rest.strip_prefix('!').unwrap_or(rest);
+        rest.starts_with('(') && {
+            let args = &rest[..rest.find(')').unwrap_or(rest.len())];
+            ["windows", "unix", "target_os"].iter().any(|k| args.contains(k))
+        }
+    })
 }
 
 fn ident(s: &str) -> &str {
@@ -162,4 +177,28 @@ fn each_scaffolding_crate_is_named_in_one_layer() {
         }
     }
     assert!(found.is_empty(), "scaffolding outside its layer (ADR 0050):\n{}", found.join("\n"));
+}
+
+#[test]
+fn a_cfg_names_a_system_only_at_the_edges() {
+    assert!(names_a_system("#[cfg(not(windows))]\nfn f() {}") && names_a_system("if cfg!(unix) {}"));
+    assert!(!names_a_system("#[cfg(test)]\nmod tests;") && !names_a_system("fn cfg_of() {}"));
+}
+
+#[test]
+fn the_system_is_named_only_at_the_edges() {
+    let mut found = Vec::new();
+    for s in sources() {
+        let rel = relative(&s.path);
+        if rel.ends_with("/tests.rs") || s.text.starts_with("#![cfg(test)]") || !rel.ends_with(".rs") || SYSTEM_AT.contains(&layer_of(&rel)) {
+            continue;
+        }
+        let named = names_a_system(without_tests(&lex(&s.text).code));
+        match (named, SYSTEM_EXCEPTIONS.contains(&rel.as_str())) {
+            (true, false) => found.push(format!("{rel} names a system: ask os or platform instead")),
+            (false, true) => found.push(format!("{rel} no longer names a system: take it off SYSTEM_EXCEPTIONS")),
+            _ => {}
+        }
+    }
+    assert!(found.is_empty(), "#[cfg] on the system outside os, platform and main.rs (ADR 0050):\n{}", found.join("\n"));
 }

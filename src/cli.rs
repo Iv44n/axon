@@ -44,7 +44,7 @@ fn shell_init(shell: Option<&str>) -> i32 {
 
 fn config_command(sub: Option<&str>) -> i32 {
     let Some(path) = config::path() else {
-        eprintln!("axon: cannot tell where the settings go: neither XDG_CONFIG_HOME nor {} is set", if cfg!(windows) { "APPDATA" } else { "HOME" });
+        eprintln!("axon: cannot tell where the settings go: neither XDG_CONFIG_HOME nor {} is set", crate::os::paths::CONFIG_FALLBACK);
         return 1;
     };
     match sub {
@@ -72,7 +72,7 @@ fn config_command(sub: Option<&str>) -> i32 {
             }
             if sub == Some("edit") {
                 let editor = ["VISUAL", "EDITOR"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()));
-                let editor = editor.or_else(|| cfg!(windows).then(|| "notepad".to_string()));
+                let editor = editor.or_else(|| crate::os::fs::EDITOR.map(String::from));
                 let Some(editor) = editor else {
                     eprintln!("axon: set VISUAL or EDITOR to open the file, or edit it yourself");
                     return 1;

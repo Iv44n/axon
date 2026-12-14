@@ -98,14 +98,7 @@ pub fn run(args: &[String]) -> i32 {
 }
 
 fn private_dir(base: &Path) -> std::io::Result<PathBuf> {
-    #[cfg(unix)]
-    let b = {
-        let mut b = std::fs::DirBuilder::new();
-        std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
-        b
-    };
-    #[cfg(not(unix))]
-    let b = std::fs::DirBuilder::new();
+    let b = crate::os::fs::private_dirs();
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
     for n in 0..100u32 {
         let dir = base.join(format!("axon-upgrade-{}-{:08x}", std::process::id(), nanos.wrapping_add(n.wrapping_mul(0x9e37_79b9))));

@@ -670,20 +670,13 @@ fn write_atomic(path: &Path, bytes: &[u8], ssh_dir: bool) -> io::Result<()> {
         && !dir.exists()
     {
         std::fs::create_dir_all(dir)?;
-        #[cfg(unix)]
         if ssh_dir {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+            crate::os::fs::private(dir, true)?;
         }
     }
-    let _ = ssh_dir;
     let tmp = path.with_extension("axon-tmp");
     std::fs::write(&tmp, bytes)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
-    }
+    crate::os::fs::private(&tmp, false)?;
     std::fs::rename(&tmp, path).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })
