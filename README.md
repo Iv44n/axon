@@ -462,68 +462,83 @@ ADR 0039; not this machine, and a VM's numbers move from run to run)
 ## Architecture
 
 ```
-src/
-├─ main.rs      picks the backend; the `winit` + `wgpu` fallback app
-├─ base/cell.rs      Cell format, flags, tile contract shared by the renderers
-├─ render/font.rs      fonts, glyph table, special tiles (shared by the renderers)
-├─ x11/gpu.rs       wgpu, atlas, pipelines
-├─ render/soft.rs      CPU renderer into an ARGB framebuffer
-├─ render/chrome.rs    window frame: glass look, rounded corners, title bar, buttons, shadow, hit testing
-├─ base/palette.rs   the colour tokens (amber accent, six hues) and ANSI resolution
-├─ workspace/window_list.rs      the list of windows (panel or tabs): layout, groups, status icons, drag marks, painting
-├─ workspace/dnd.rs       drag and drop in that list: what a drop means and the new order (pure)
-├─ base/panes.rs     the split layouts (columns, rows, grid) and the sizes of their columns and rows, focus order, the 20 x 5 minimum (pure); a group's windows are the panes
-├─ render/paint.rs     antialiased shapes composited into the framebuffer (settings panel, prompt chips)
-├─ chips/bar.rs       the prompt chips: layout, icons, painting over the reserved prompt line (grid's own font); a command's status
-├─ render/cmap.rs      a font's character map narrowed to what the interface draws (the UI font parses ~900 glyphs, not ~2 900)
-├─ base/i18n.rs      the interface's strings in English and Spanish (`tr`), the language setting
-├─ chips/history.rs   each prompt's chips as they were, and how long its command ran (the hook's title escapes)
-├─ base/agent.rs     the AI agents that run in a terminal (`claude`, `codex`, `agy`) by the command that starts them; pure
-├─ term/caret.rs     a click on the typed line: how many arrows move the shell's cursor to that cell; pure
-├─ workspace/restore.rs   the session kept between runs: the file's format, where it lives, who owns it; pure
-├─ chips/context.rs   what the chips say: directory, git, Python, Kubernetes, time (read on a thread)
-├─ tz.rs        the local time's offset: own reader of the zone files (TZif, POSIX rules), as the C library reads them (Linux)
-├─ settings.rs  the settings panel docked beside the grid (Font, Input and Windows pages)
-├─ ui/overlay.rs   the overlay kit: the `Overlay` trait, the stack that takes keys and pointer, the modal frame, text
-├─ ui/field.rs     a line of text being edited (caret, selection, paste) and its painting
-├─ ui/list.rs      filtered, scrolling list model and its painting (the palette's)
-├─ commands/catalog.rs  what the command palette lists (actions, windows, groups) and what each entry means; pure
-├─ commands/picker.rs    the command palette's overlay: input row, list, footer (`Ctrl+K`)
-├─ workspace/groups.rs    groups of windows: the dialog's form check, names, colours, what a close puts back, templates (pure)
-├─ workspace/group_dialog.rs  the group dialog (`Alt+G`), an overlay
-├─ workspace/ctxmenu.rs   the context menus of a window, a group and the empty list
-├─ ui/menu.rs      the context menu
-├─ ui/toast.rs     the toast (with an *Undo* button)
-├─ render/icons.rs     the overlays' outline icons, and the agents' marks
-├─ debug/overlay_demo.rs  the kit's debug screens (`AXON_DEMO_OVERLAY`)
-├─ workspace/overview.rs  the overview of windows (`Alt+O`): cards, sections, filter, keyboard and pointer, an overlay
-├─ hosts/ssh.rs       SSH servers by alias: ssh's options, the form's checks, axon's OpenSSH file and the `Include` (pure but for `Book`)
-├─ hosts/panel.rs     the panel of SSH servers (`Alt+H`): list, edit, import, export; docked where the settings go
-├─ config.rs    the settings file: parser, writer, `axon config`, `axon shell-init`
-├─ cli/upgrade.rs   `axon upgrade`: finds its own prefix, asks for the latest release, runs the website's installer
-├─ term/view.rs      grid → cells for any renderer (damage, cursor, selection); `Fold`: the prompt docked at the bottom
-├─ term/session.rs   Term + PTY thread; the shell of each OS (`pwsh`, `powershell`, `cmd` on Windows)
-├─ platform.rs      the platform seam: `Event`, `Key`, `Mods`, cursor shapes, `Wake`; `Plat` is `wayland::Wl` or `win32::Win`
-├─ platform/wayland.rs        own Wayland client: wire protocol, window, shm buffers (their mapping: one of the three places allowed `unsafe`, ADR 0049) (Linux)
-├─ platform/win32.rs       own Win32 window: layered, per-pixel alpha, own move/resize, keys, clipboard (Windows, ADR 0039)
-├─ x11/app.rs  the `winit` + `wgpu` app, the X11 fallback (Linux)
-├─ app.rs     the app on plat + render/soft.rs, on both systems: windows (a group's are shown split), keyboard, pointer, clipboard, one wait loop
-│  ├─ selftest.rs          `AXON_SELFTEST`: the app tests itself in CI
-│  ├─ groups_ui.rs         windows, groups, menus, rename and undo: what owns the shells
-│  ├─ hosts_ui.rs          the panel of servers, the app's side: connect, save, import, export; what the hook says of an ssh
-│  ├─ keep.rs              the session between runs: the snapshot, when it is written, opening it again
-│  └─ windows_overview.rs  the app's side of the overview: cards from the windows, the terminals' text for the previews
-├─ platform/xkb.rs       keyboard layouts through libxkbcommon (dlopen; allowed `unsafe` until the own keymap parser)
-├─ term/input.rs     Keys → xterm sequences (pure)
-├─ term/mouse.rs     mouse reports for programs (xterm 1000/1002/1003, SGR, UTF-8, classic; pure)
-├─ debug/design.rs    (tests) design board frames, own PNG encoder, incremental-repaint check
-└─ x11/shader.wgsl  Cell and background shaders
-design/board.html   the design board (frames from scripts/design.sh)
-site/index.html     the website (GitHub Pages), built by scripts/site.sh
+src/                 one folder per layer; a layer imports only the ones above it in this list (ADR 0050)
+├─ os/               the system without a window: paths, a process's folder and life, locale, local time,
+│                    the time zone files (`tz.rs`, Linux), the systemd scope, the Win32 queries (`windows.rs`)
+├─ base/             pure types every layer shares
+│  ├─ geom.rs        rectangles, hit tests, easing, the resize edges, the shadow's margins
+│  ├─ cell.rs        Cell format, flags, the tile contract and `Backend`/`Fold`, shared by the renderers
+│  ├─ rgb.rs         a colour
+│  ├─ palette.rs     the colour tokens (amber accent, six hues), the ANSI table, the groups' colours
+│  ├─ panes.rs       the split layouts (columns, rows, grid), their track sizes, the 20 x 5 minimum
+│  ├─ i18n.rs        the interface's strings in English and Spanish (`tr`), the language setting
+│  └─ agent.rs       the AI agents that run in a terminal (`claude`, `codex`, `agy`) and their state
+├─ config.rs         the settings file: parser, writer, env overrides
+│  └─ aids.rs        the `AXON_*` debugging aids, read once
+├─ platform.rs       the platform seam: `Event`, `Key`, `Mods`, cursor shapes, `Wake`; `Plat` is `wayland::Wl` or `win32::Win`
+│  ├─ wayland.rs     own Wayland client: wire protocol, window, shm buffers (their mapping allows `unsafe`, ADR 0049) (Linux)
+│  ├─ win32.rs       own Win32 window: layered, per-pixel alpha, own move/resize, keys, clipboard (Windows, ADR 0039)
+│  └─ xkb.rs         keyboard layouts through libxkbcommon (dlopen; allowed `unsafe` until the own keymap parser)
+├─ term/             the terminal side, the one layer that names `alacritty_terminal`
+│  ├─ session.rs     Term + PTY thread; the shell of each OS (`pwsh`, `powershell`, `cmd` on Windows)
+│  ├─ shell.rs       the shell hooks (bash, zsh, fish, PowerShell) and the report they write
+│  ├─ view.rs        grid → cells for any renderer (damage, cursor, selection); the prompt docked at the bottom
+│  ├─ color.rs       the terminal's colours resolved to `Rgb`
+│  ├─ input.rs       keys → xterm sequences (pure)
+│  ├─ mouse.rs       mouse reports for programs (xterm 1000/1002/1003, SGR, UTF-8, classic; pure)
+│  └─ caret.rs       a click on the typed line: how many arrows move the shell's cursor there; pure
+├─ render/           the CPU renderer, the one layer that names `fontdue`
+│  ├─ soft.rs        the renderer into an ARGB framebuffer: panes, docks, interface text
+│  ├─ chrome.rs      window frame: glass look, rounded corners, title bar, buttons, shadow, hit testing
+│  ├─ font.rs        fonts, glyph table, special tiles, the UI font
+│  ├─ cmap.rs        a font's character map narrowed to what the interface draws (~900 glyphs, not ~2 900)
+│  ├─ paint.rs       antialiased shapes composited into the framebuffer
+│  └─ icons.rs       the outline icons, the prompt chips' icons and the agents' marks
+├─ ui/               the overlay kit
+│  ├─ overlay.rs     the `Overlay` trait, the stack that takes keys and pointer, the modal frame, text
+│  ├─ field.rs       a line of text being edited (caret, selection, paste) and its painting
+│  ├─ list.rs        filtered, scrolling list model and its painting
+│  ├─ menu.rs        the context menu
+│  └─ toast.rs       the toast (with an *Undo* button)
+├─ chips/            the prompt chips
+│  ├─ bar.rs         layout and painting over the reserved prompt line; a command's status
+│  ├─ context.rs     what the chips say: directory, git, Python, Kubernetes, time (read on a thread)
+│  └─ history.rs     each prompt's chips as they were, how long its command ran, what runs now
+├─ workspace/        windows and groups
+│  ├─ window_list.rs the list of windows (panel or tabs): layout, groups, status icons, drag marks, painting
+│  ├─ dnd.rs         drag and drop in that list: what a drop means and the new order (pure)
+│  ├─ groups.rs      groups: the dialog's form check, names, colours, what a close puts back, templates (pure)
+│  ├─ group_dialog.rs the group dialog (`Alt+G`), an overlay
+│  ├─ ctxmenu.rs     the context menus of a window, a group and the empty list
+│  ├─ overview.rs    the overview of windows (`Alt+O`): cards, sections, filter, keyboard and pointer
+│  └─ restore.rs     the session kept between runs: the file's format, where it lives, who owns it
+├─ commands/         the command palette (`Ctrl+K`)
+│  ├─ catalog.rs     what it lists (actions, windows, groups, servers) and what each entry means; pure
+│  └─ picker.rs      its overlay: input row, list, footer
+├─ settings.rs       the settings panel docked beside the grid (Font, Input and Windows pages)
+├─ hosts/            SSH servers by alias
+│  ├─ ssh.rs         ssh's options, the form's checks, axon's OpenSSH file and the `Include` (pure but for `Book`)
+│  └─ panel.rs       the panel (`Alt+H`): list, edit, import, export; docked where the settings go
+├─ app.rs            the app on `platform` + `render`, on both systems: windows, keyboard, pointer, clipboard, one wait loop
+│  ├─ groups_ui.rs   windows, groups, menus, rename and undo: what owns the shells
+│  ├─ hosts_ui.rs    the panel of servers, the app's side: connect, save, import, export; what the hook says of an ssh
+│  ├─ keep.rs        the session between runs: the snapshot, when it is written, opening it again
+│  ├─ selftest.rs    `AXON_SELFTEST`: the app tests itself in CI
+│  └─ windows_overview.rs the app's side of the overview: cards from the windows, the terminals' text for the previews
+├─ x11/              the `winit` + `wgpu` app, the X11 fallback (Linux; deleted at stage E)
+│  ├─ app.rs         window, session and mouse on `winit`
+│  ├─ gpu.rs         wgpu, atlas, pipelines
+│  └─ shader.wgsl    cell and background shaders
+├─ cli.rs            the command line: `axon config`, `axon shell-init`, `axon upgrade`
+│  └─ upgrade.rs     `axon upgrade`: finds its own prefix, asks for the latest release, runs the website's installer
+├─ debug/            (tests and debugging aids) the design board, its own PNG encoder, the overlay demos
+└─ main.rs           the command line or the app; picks the backend
+design/board.html    the design board (frames from scripts/design.sh)
+site/index.html      the website (GitHub Pages), built by scripts/site.sh
 ```
 
-No `unsafe` (ADR 0049): `Cargo.toml` denies it for the crate, and only `platform/xkb.rs`, `platform/win32.rs` and the mapping of the
-window's pixels in `platform/wayland.rs` allow it, by name. Anything else that needs it does not build.
+No `unsafe` (ADR 0049): `Cargo.toml` denies it for the crate, and only `platform/xkb.rs`, `platform/win32.rs`, `os/windows.rs`
+and the mapping of the window's pixels in `platform/wayland.rs` allow it, by name. Anything else that needs it does not build.
 
 Flow: `wl_keyboard → xkb → input → PTY → Term (alacritty) → coalesced Wakeup → View::build → soft → wl_shm buffer` (Linux); on Windows the keys come from `platform/win32.rs` (`ToUnicodeEx`), the PTY is ConPTY and the buffer goes out with `UpdateLayeredWindow`.
 

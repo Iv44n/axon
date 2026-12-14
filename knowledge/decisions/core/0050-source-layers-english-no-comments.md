@@ -8,15 +8,17 @@ related: [0006-modules-before-crates.md, 0009-data-oriented-no-caches.md, 0010-o
 
 **Decision:** `src/` is grouped by layer, bottom to top: `os` (the system without a window: paths, a process's folder,
 the locale, local time, the systemd scope, the Win32 queries), `base` (pure types every layer shares: `geom`, `cell`,
-`rgb`, `agent`, `i18n`), `config`, `platform` (`Event`, `Key`, `Mods`, `Plat`; `wayland`, `win32`, `x11`), then `term`
-and `render` side by side, `ui` (the overlay kit), the features `chips`, `workspace`, `commands`, `settings`, `hosts`,
-and on top `app`, `cli` and `main`. `debug` holds the design board, the overlay demos and the source checks.
+`rgb`, `palette`, `panes`, `agent`, `i18n`), `config`, `platform` (`Event`, `Key`, `Mods`, `Plat`; `wayland`, `win32`,
+`xkb`), then `term` and `render` side by side, `ui` (the overlay kit), the features `chips`, `workspace`, `commands`,
+`settings`, `hosts`, and on top `app` and `x11` (the `winit` + `wgpu` fallback, a second app with its own terminal and
+renderer until stage E), `cli` and `main`. `debug` holds the design board, the overlay demos and the source checks.
 - A layer imports only layers below it; `term` and `render` never import each other (their contract, `Cell`,
   `Glyphs` and `Backend`, is in `base`). A feature may use another feature's pure model, never its panel or overlay.
   Only `app` calls `debug`, for the debugging aids.
-- Only `term` names `alacritty_terminal`, only `render` names `fontdue`, only `platform/x11` names `winit` and `wgpu`.
+- Only `term` names `alacritty_terminal`, only `render` names `fontdue`, only `x11` names `winit` and `wgpu`.
 - `#[cfg]` on the system lives in `os`, `platform` and `main.rs`.
-- A folder is `name.rs` + `name/`; the root file holds only its `mod` lines and the `pub use` of what the layer offers.
+- A folder is `name.rs` + `name/`; a layer's root file holds only its `mod` lines and the `pub use` of what the layer
+  offers. A module with children of its own (`platform`, `app`, `cli`) keeps its code beside them.
 - Everything in the code is English. The code carries no comments (`//`, `///`, `//!`): names say what, tests say how
   it behaves, ADRs say why. The one exception is the `// SAFETY:` line over an `unsafe` block.
 - The Win32 queries (a process's folder, the locale, local time, the self-test's CPU and memory) move from `win.rs` to

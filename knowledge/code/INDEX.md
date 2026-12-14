@@ -9,3 +9,4 @@ says, is kept here, one leaf per group of layers. Every comment as it was: `git 
 - [Interface](interface.md) — the overlay kit, the command palette and the settings panel.
 - [Chips and workspace](chips-and-workspace.md) — prompt chips, groups, drag and drop, window list, overview, kept session.
 - [Servers, app, debugging](servers-app-debug.md) — SSH servers, the app's parts, the design board and demos.
+- [Where the old files went](paths.md) — the flat `src/` that older ADRs and logs name, file by file, and where each is now.

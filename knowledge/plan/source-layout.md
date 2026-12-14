@@ -37,6 +37,12 @@ app, deleted at stage E), not under `platform/`.
 `git mv` and `use` changes only, one folder per commit: `os`, `base`, `config`, `platform`, `term`, `render`, `ui`,
 `chips`, `workspace`, `commands`, `settings`, `hosts`, `debug`, `app` (renames `wlapp`). Paths in CLAUDE.md, the skills,
 `knowledge/`, `Cargo.toml` and ADR 0049 follow in the same commit.
+- [x] 13 commits, `base` to `cli` (2026-12-14). Names the doc left open: `commands.rs` is `commands/catalog.rs` and
+  `hosts.rs` is `hosts/panel.rs` (a folder's root holds only its `mod` lines), `fallback.rs` is `x11/app.rs`, `upgrade.rs`
+  is `cli/upgrade.rs`. Old ADRs and logs keep the old paths; [code/paths.md](../code/paths.md) maps them. The layer check
+  finds no import upward; the side imports are `history` → `hosts::ssh`, `catalog` → `workspace::groups`, `app` → `debug`.
+- Left for phase 5: `alacritty_terminal` is still named in `app` (`TermEvent`, `Term`, `Notify`, scrolling), `chips/bar`,
+  `debug` and `x11/app` (`term.rs` re-exports what they use); `winit` in `term/input.rs` (the fallback's `encode`, to `x11/`).
 
 ## Phase 4: split the large files
 `app` (from `wlapp.rs`), `settings`, `window_list` (from `side.rs`), `overview`, `hosts` panel, `overlay`, `soft`,
