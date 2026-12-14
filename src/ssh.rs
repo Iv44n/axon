@@ -1,33 +1,16 @@
-//! SSH servers by alias ([0048](../knowledge/decisions/workspace/0048-ssh-servers-by-alias.md)): the model behind the panel of
-//! servers (`hosts.rs`, `Alt+H`), after the reference's `parseSshArgs`, `suggestAlias`, `validateHost`, `genConfig` and
-//! `parseConfig`.
-//!
-//! The servers live in an OpenSSH file of axon's own, `ssh_config` beside `config.toml`, and `~/.ssh/config` includes it:
-//! axon puts one `Include` line at the top of that file the first time it saves a server, and never rewrites anything else
-//! in it. So `ssh web` works in every shell and every program, inside axon or not, and Tab completes the aliases wherever the
-//! shell's completion reads the `Include`s. When each server was last used, and how often, is state rather than settings:
-//! `ssh-used` in the state directory, beside the session.
-//!
-//! Pure but for `Book::load`, `Book::save`, `Book::save_used` and `Book::read_ssh_config`: the parsing of a command line, of a
-//! config file and of a form are functions of their text, tested here.
 use std::{
     io,
     path::{Path, PathBuf},
 };
 
-/// One server: what its `Host` block says, and how it was used.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Host {
     pub alias: String,
     pub hostname: String,
-    /// Empty: the user ssh picks (the local one).
     pub user: String,
-    /// 0: the default, 22.
     pub port: u16,
     pub identity: String,
-    /// What runs on arrival; the session then goes on in a login shell (`RemoteCommand <cmd>; exec $SHELL -l`).
     pub cmd: String,
-    /// When it was last used (seconds since the epoch, 0: never) and how many times.
     pub last: u64,
     pub uses: u32,
 }
@@ -37,7 +20,6 @@ impl Host {
         if self.port == 0 { 22 } else { self.port }
     }
 
-    /// `user@hostname`, and `:port` when it is not 22 (the reference's `target`); `local` stands in for no user.
     pub fn target(&self, local: &str) -> String {
         let user = if self.user.is_empty() { local } else { &self.user };
         let mut s = if user.is_empty() { self.hostname.clone() } else { format!("{user}@{}", self.hostname) };
@@ -49,30 +31,21 @@ impl Host {
     }
 }
 
-/// The user this machine's ssh connects as when none is said.
 pub fn local_user() -> String {
     ["USER", "LOGNAME", "USERNAME"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty())).unwrap_or_default()
 }
 
-// ------------------------------------------------------------ command lines --
-
-/// What the options of an ssh command line say, as far as a server is concerned.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Args<'a> {
     pub user: Option<&'a str>,
     pub port: Option<&'a str>,
     pub identity: Option<&'a str>,
-    /// The first word that is not an option or an option's value: the server.
     pub target: Option<&'a str>,
-    /// Words follow the server: a command to run there, not a session.
     pub command: bool,
 }
 
-/// The options of ssh that take a value (`ssh(1)`), glued (`-p2222`) or in the next word (`-p 2222`).
 const WITH_VALUE: &str = "BbcDEeFIiJLlmOoPpQRSWw";
 
-/// Reads ssh's arguments (the words after `ssh`): options may come before and after the server, as ssh takes them, and
-/// what follows the server that is not an option is a command to run there.
 pub fn args<'a>(words: &[&'a str]) -> Args<'a> {
     let mut a = Args::default();
     let mut i = 0;
@@ -87,7 +60,7 @@ pub fn args<'a>(words: &[&'a str]) -> Args<'a> {
         if options && w.len() > 1 && w.starts_with('-') {
             for (at, c) in w.char_indices().skip(1) {
                 if !WITH_VALUE.contains(c) {
-                    continue; // a flag (`-t`, `-A`, `-v`...), alone or in a cluster
+                    continue;
                 }
                 let glued = &w[at + c.len_utf8()..];
                 let value = if !glued.is_empty() {
@@ -116,7 +89,6 @@ pub fn args<'a>(words: &[&'a str]) -> Args<'a> {
     a
 }
 
-/// The words of a command line, each without the quotes around it (`'-p' "22"`): enough for the ssh lines people type.
 pub fn words(line: &str) -> Vec<&str> {
     line.split_whitespace()
         .map(|w| {
@@ -126,17 +98,14 @@ pub fn words(line: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Where an ssh command line goes: the user, server and port it names (an alias is a server), and its key.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Dest {
     pub user: String,
     pub host: String,
-    /// 0: none said.
     pub port: u16,
     pub identity: String,
 }
 
-/// `user@host`, `host`, or `ssh://[user@]host[:port]`.
 fn split_target(t: &str) -> (Option<&str>, &str, Option<&str>) {
     if let Some(rest) = t.strip_prefix("ssh://") {
         let rest = rest.trim_end_matches('/');
@@ -155,7 +124,6 @@ fn split_target(t: &str) -> (Option<&str>, &str, Option<&str>) {
     }
 }
 
-/// Where `a` goes, if it names a server.
 pub fn dest(a: &Args) -> Option<Dest> {
     let (user, host, port) = split_target(a.target?);
     if host.is_empty() {
@@ -165,14 +133,11 @@ pub fn dest(a: &Args) -> Option<Dest> {
     Some(Dest { user: user.or(a.user).unwrap_or("").to_string(), host: host.to_string(), port, identity: a.identity.unwrap_or("").to_string() })
 }
 
-/// Whether the first word of `line` that is not a `VAR=value` is ssh (a path to it, `ssh.exe`).
 fn is_ssh(word: &str) -> bool {
     let name = word.rsplit(['/', '\\']).next().unwrap_or(word);
     name == "ssh" || name.eq_ignore_ascii_case("ssh.exe")
 }
 
-/// Where a command line opens a session, when it is an ssh to a server with nothing to run there: `ssh web`,
-/// `ssh -p 2222 me@10.0.0.1`. None for another program, or for `ssh web uptime`, which runs and comes back.
 pub fn session(line: &str) -> Option<Dest> {
     let w = words(line);
     let first = w.iter().position(|x| !x.contains('='))?;
@@ -186,7 +151,6 @@ pub fn session(line: &str) -> Option<Dest> {
     dest(&a)
 }
 
-/// An address rather than an alias: has a user, is an IPv4 address or a dotted name (`looksAddr`).
 pub fn looks_address(t: &str) -> bool {
     if t.contains('@') {
         return true;
@@ -203,9 +167,6 @@ fn is_ipv4(t: &str) -> bool {
     parts.len() == 4 && parts.iter().all(|p| !p.is_empty() && p.len() <= 3 && p.bytes().all(|b| b.is_ascii_digit()))
 }
 
-// ------------------------------------------------------------------ forms --
-
-/// A server as the form edits it: text in every field (a port being typed is text).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Form {
     pub alias: String,
@@ -228,7 +189,6 @@ impl Form {
         }
     }
 
-    /// The server the form says, trimmed (`check` has found nothing wrong with it).
     pub fn host(&self) -> Host {
         Host {
             alias: self.alias.trim().to_string(),
@@ -243,8 +203,6 @@ impl Form {
     }
 }
 
-/// What a long ssh command pasted into the form says (`ssh -i ~/.ssh/key.pem me@192.168.1.100 -p 2222`): the address,
-/// user, port and key, the alias left as it was. None when it does not name an address.
 pub fn pasted(text: &str) -> Option<Form> {
     let mut w = words(text.trim());
     if w.first().is_some_and(|f| is_ssh(f)) {
@@ -265,8 +223,6 @@ pub fn pasted(text: &str) -> Option<Form> {
     })
 }
 
-/// A name for a server from its key's file name (`servidor-prod.pem`: `servidor-prod`), else from its address
-/// (`192.168.1.100`: `srv-100`, `api.example.com`: `api`), else `fallback`; with `-2`, `-3`... when taken (`suggestAlias`).
 pub fn suggest_alias(f: &Form, hosts: &[Host], fallback: &str) -> String {
     let file = f.identity.trim().rsplit(['/', '\\']).next().unwrap_or("");
     let lower = file.to_ascii_lowercase();
@@ -299,19 +255,15 @@ pub fn suggest_alias(f: &Form, hosts: &[Host], fallback: &str) -> String {
     name
 }
 
-/// What is wrong with a form (it cannot be saved) or worth saying (it can).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Problem {
     NoAlias,
-    /// Letters, digits, `.`, `_` and `-` only: no spaces, no patterns.
     BadAlias,
     TakenAlias(String),
     NoAddress,
     BadAddress,
     BadPort,
-    /// Longer than 16 characters: a short one is quicker to type.
     LongAlias,
-    /// The same user, address and port are already saved under this alias.
     SameAs(String),
 }
 
@@ -330,8 +282,6 @@ fn port_ok(p: &str) -> bool {
     !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u32>().is_ok_and(|n| (1..=65535).contains(&n))
 }
 
-/// The reference's `validateHost`: errors keep the form from being saved, warnings only guide. `editing` is the server
-/// being edited (its own alias is not taken).
 pub fn check(f: &Form, hosts: &[Host], editing: Option<usize>, local: &str) -> Check {
     let mut c = Check::default();
     let (alias, hostname, port) = (f.alias.trim(), f.hostname.trim(), f.port.trim());
@@ -363,9 +313,6 @@ pub fn check(f: &Form, hosts: &[Host], editing: Option<usize>, local: &str) -> C
     c
 }
 
-// ---------------------------------------------------------------- finding --
-
-/// Lowercase without accents: what a search compares (`norm`).
 pub fn fold(s: &str) -> String {
     s.chars()
         .flat_map(char::to_lowercase)
@@ -382,20 +329,16 @@ pub fn fold(s: &str) -> String {
         .collect()
 }
 
-/// The first letters of an alias's parts (`prod-web`: `pw`).
 fn initials(alias: &str) -> String {
     alias.split(['-', '_', '.']).filter_map(|p| p.chars().next()).flat_map(char::to_lowercase).collect()
 }
 
-/// The servers in the order the panel lists them: the last used first, the never used by name (`hostsByRecent`).
 pub fn by_recent(hosts: &[Host]) -> Vec<usize> {
     let mut v: Vec<usize> = (0..hosts.len()).collect();
     v.sort_by(|&a, &b| hosts[b].last.cmp(&hosts[a].last).then_with(|| hosts[a].alias.to_lowercase().cmp(&hosts[b].alias.to_lowercase())));
     v
 }
 
-/// What the panel's search keeps of `order`: the aliases with `q` in them or with `q` as their initials; when none, the
-/// servers whose address or user has it.
 pub fn filter(hosts: &[Host], order: &[usize], q: &str) -> Vec<usize> {
     let q = fold(q.trim());
     if q.is_empty() {
@@ -408,8 +351,6 @@ pub fn filter(hosts: &[Host], order: &[usize], q: &str) -> Vec<usize> {
     order.iter().copied().filter(|&i| fold(&format!("{} {}", hosts[i].hostname, hosts[i].user)).contains(&q)).collect()
 }
 
-/// The saved server a session goes to: the one with that alias (ssh compares them without case), else the one with that
-/// address, port and (when said) user.
 pub fn find(hosts: &[Host], d: &Dest) -> Option<usize> {
     if let Some(i) = hosts.iter().position(|h| h.alias.eq_ignore_ascii_case(&d.host)) {
         return Some(i);
@@ -418,12 +359,8 @@ pub fn find(hosts: &[Host], d: &Dest) -> Option<usize> {
     hosts.iter().position(|h| h.hostname.eq_ignore_ascii_case(&d.host) && h.port() == port && (d.user.is_empty() || h.user == d.user))
 }
 
-// ------------------------------------------------------------ config files --
-
-/// The tail `RemoteCommand` carries so that the session goes on after the command (`cmd`).
 const STAY: &str = "; exec $SHELL -l";
 
-/// A value as a config line writes it: quoted when it has spaces.
 fn quote(v: &str) -> String {
     if v.chars().any(char::is_whitespace) { format!("\"{v}\"") } else { v.to_string() }
 }
@@ -433,7 +370,6 @@ fn unquote(v: &str) -> &str {
     if v.len() >= 2 && v.starts_with('"') && v.ends_with('"') { &v[1..v.len() - 1] } else { v }
 }
 
-/// axon's file: one `Host` block per server, in the order they were added (`genConfig`).
 pub fn write_config(hosts: &[Host]) -> String {
     let mut s = String::from(
         "# axon's SSH servers (Alt+H). ~/.ssh/config\n\
@@ -453,52 +389,41 @@ pub fn write_config(hosts: &[Host]) -> String {
             s.push_str(&format!("    IdentityFile {}\n    IdentitiesOnly yes\n", quote(&h.identity)));
         }
         if !h.cmd.is_empty() {
-            // `%` starts one of ssh's tokens in a `RemoteCommand`: a literal one is written twice.
             s.push_str(&format!("    RequestTTY yes\n    RemoteCommand {}{STAY}\n", h.cmd.replace('%', "%%")));
         }
     }
     s
 }
 
-/// How bad a line of a config file is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
     Error,
     Warn,
 }
 
-/// What is wrong on a line of a config file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IssueKind {
-    /// A keyword with no value.
     NoValue(String),
-    /// A second `Host` block with this alias: ssh uses the first.
     Repeated(String),
-    /// A keyword before any `Host` (other than the ones that belong there).
     Outside(String),
     BadPort(String),
-    /// A keyword ssh does not know: misspelt?
     Unknown(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Issue {
-    /// From 1.
     pub line: usize,
     pub level: Level,
     pub kind: IssueKind,
 }
 
-/// A server found in a config file, and the line its `Host` is on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
     pub host: Host,
     pub line: usize,
-    /// A line of its block is wrong (a port that is not one): it is not imported.
     pub bad: bool,
 }
 
-/// The keywords of `ssh_config(5)`, in lowercase: one not here is reported as unknown.
 const KEYWORDS: &[&str] = &[
     "addkeystoagent", "addressfamily", "batchmode", "bindaddress", "bindinterface", "canonicaldomains",
     "canonicalizefallbacklocal", "canonicalizehostname", "canonicalizemaxdots", "canonicalizepermittedcnames",
@@ -522,13 +447,9 @@ const KEYWORDS: &[&str] = &[
     "xauthlocation",
 ];
 
-/// The servers a config file defines and what is wrong in it, with line numbers (`parseConfig`). A `Host` line with
-/// several names defines each; a pattern (`*`, `?`, `!`) and a `Match` block define none. A server with no `HostName`
-/// goes to its alias, as ssh does.
 pub fn read_config(text: &str) -> (Vec<Found>, Vec<Issue>) {
     let mut found: Vec<Found> = Vec::new();
     let mut issues = Vec::new();
-    // The servers the block being read defines (indices into `found`), or none (a pattern, a `Match`, before any `Host`).
     let mut block: Option<std::ops::Range<usize>> = None;
     let mut in_block = false;
     let mut ignore: Vec<String> = Vec::new();
@@ -577,7 +498,6 @@ pub fn read_config(text: &str) -> (Vec<Found>, Vec<Issue>) {
             continue;
         }
         if !in_block {
-            // What comes before the first block applies to every server; `Include` and `IgnoreUnknown` belong there.
             if !matches!(k.as_str(), "include" | "ignoreunknown") {
                 issues.push(Issue { line: ln, level: Level::Warn, kind: IssueKind::Outside(key.to_string()) });
             }
@@ -586,7 +506,6 @@ pub fn read_config(text: &str) -> (Vec<Found>, Vec<Issue>) {
         let Some(range) = block.clone() else { continue };
         let v = unquote(value);
         for f in &mut found[range] {
-            // ssh keeps the first value it reads for each keyword.
             let h = &mut f.host;
             match k.as_str() {
                 "hostname" if h.hostname.is_empty() => h.hostname = v.to_string(),
@@ -615,7 +534,6 @@ pub fn read_config(text: &str) -> (Vec<Found>, Vec<Issue>) {
     (found, issues)
 }
 
-/// The line that includes `file` in `~/.ssh/config`: with `~` when it is under `home`, quoted when it has spaces.
 pub fn include_line(file: &Path, home: Option<&Path>) -> String {
     let path = match home.and_then(|h| file.strip_prefix(h).ok()) {
         Some(rel) => format!("~/{}", rel.to_string_lossy().replace('\\', "/")),
@@ -624,8 +542,6 @@ pub fn include_line(file: &Path, home: Option<&Path>) -> String {
     format!("Include {}", quote(&path))
 }
 
-/// Whether `text` (a `~/.ssh/config`) includes the file `line` names before its first block, where it applies to every
-/// server (an `Include` inside a `Host` block applies to that block only).
 pub fn includes(text: &str, line: &str) -> bool {
     let want = line.split_once(' ').map_or("", |(_, p)| unquote(p));
     for raw in text.lines() {
@@ -640,7 +556,6 @@ pub fn includes(text: &str, line: &str) -> bool {
     false
 }
 
-/// `text` with `line` at its top, where it applies to every server.
 pub fn with_include(text: &str, line: &str) -> String {
     let mut s = format!("# The SSH servers of axon's panel (Alt+H).\n{line}\n");
     if !text.is_empty() {
@@ -650,7 +565,6 @@ pub fn with_include(text: &str, line: &str) -> String {
     s
 }
 
-/// The state file of when each server was used: `alias<TAB>last<TAB>uses` lines.
 pub fn write_used(hosts: &[Host]) -> String {
     hosts.iter().filter(|h| h.last > 0 || h.uses > 0).map(|h| format!("{}\t{}\t{}\n", h.alias, h.last, h.uses)).collect()
 }
@@ -666,42 +580,32 @@ pub fn read_used(text: &str, hosts: &mut [Host]) {
     }
 }
 
-// ------------------------------------------------------------------- files --
-
-/// The servers and where they are kept.
 #[derive(Clone, Debug, Default)]
 pub struct Book {
     pub hosts: Vec<Host>,
-    /// axon's file, `~/.ssh/config`, and the state file of uses; none in a book that is only in memory.
     file: Option<PathBuf>,
     ssh_config: Option<PathBuf>,
     used: Option<PathBuf>,
 }
 
-/// What a save did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Saved {
     Written,
-    /// ... and `~/.ssh/config` includes it now (it did not before).
     Included,
 }
 
-/// Seconds since the epoch.
 pub fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// Two uses closer than this are one (the panel connects, and the shell's hook says so a moment later).
 const SAME_USE_SECS: u64 = 10;
 
 impl Book {
-    /// The servers in memory only (the design board, the tests): saving writes nothing.
     #[cfg(test)]
     pub fn memory(hosts: Vec<Host>) -> Book {
         Book { hosts, ..Book::default() }
     }
 
-    /// Reads axon's file and the uses. A file that is not there is an empty book.
     pub fn load() -> Book {
         let file = crate::config::path().and_then(|p| Some(p.parent()?.join("ssh_config")));
         let ssh_config = crate::os::paths::home().map(|h| h.join(".ssh").join("config"));
@@ -713,12 +617,10 @@ impl Book {
         Book { hosts, file, ssh_config, used }
     }
 
-    /// axon's file, for the export view.
     pub fn file(&self) -> Option<&Path> {
         self.file.as_deref()
     }
 
-    /// `~/.ssh/config` as it is now, for the import view (empty when it is not there).
     pub fn read_ssh_config(&self) -> io::Result<String> {
         match &self.ssh_config {
             Some(p) => match std::fs::read_to_string(p) {
@@ -729,7 +631,6 @@ impl Book {
         }
     }
 
-    /// Writes axon's file, and the `Include` into `~/.ssh/config` when it is not there yet.
     pub fn save(&self) -> io::Result<Saved> {
         let Some(file) = &self.file else { return Ok(Saved::Written) };
         write_atomic(file, write_config(&self.hosts).as_bytes(), false)?;
@@ -743,13 +644,11 @@ impl Book {
         if includes(&text, &line) {
             return Ok(Saved::Written);
         }
-        // A link (a dotfiles manager's) stays one: the file it points to is written.
         let target = std::fs::canonicalize(cfg).unwrap_or_else(|_| cfg.clone());
         write_atomic(&target, with_include(&text, &line).as_bytes(), true)?;
         Ok(Saved::Included)
     }
 
-    /// A server was used now: first in the list, one more use. Written at once (a small file, a rare moment).
     pub fn touch(&mut self, i: usize, now: u64) {
         let Some(h) = self.hosts.get_mut(i) else { return };
         if now.saturating_sub(h.last) >= SAME_USE_SECS {
@@ -766,8 +665,6 @@ impl Book {
     }
 }
 
-/// Writes `path` through a temporary file beside it, so a reader never sees half of it; private to the user (ssh refuses
-/// a config others can write). `ssh_dir`: the directory is `~/.ssh`, created private.
 fn write_atomic(path: &Path, bytes: &[u8], ssh_dir: bool) -> io::Result<()> {
     if let Some(dir) = path.parent()
         && !dir.exists()
@@ -864,7 +761,6 @@ mod tests {
         assert_eq!(suggest_alias(&f, &[], "server"), "srv-7");
         assert_eq!(pasted("ssh web"), None, "an alias, not an address");
         assert_eq!(pasted("hello"), None);
-        // From the address; taken names get a number.
         let f = Form { hostname: "api.example.com".into(), identity: "~/.ssh/id_rsa.pub".into(), ..Form::default() };
         assert_eq!(suggest_alias(&f, &[], "server"), "rsa", "id_ is dropped");
         let f = Form { hostname: "api.example.com".into(), ..Form::default() };
@@ -886,9 +782,7 @@ mod tests {
         assert_eq!(e(&form("ok", "1.2.3.4", "70000")), vec![Problem::BadPort]);
         assert_eq!(e(&form("ok", "1.2.3.4", "0")), vec![Problem::BadPort]);
         assert!(e(&form("ok", "1.2.3.4", "2222")).is_empty());
-        // Its own alias is not taken while it is edited.
         assert!(check(&Form::of(&hosts[0]), &hosts, Some(0), "ivan").errors.is_empty());
-        // Advice: a long alias, a connection saved under another name.
         let c = check(&form("a-very-long-alias-name", "1.2.3.4", ""), &hosts, None, "ivan");
         assert_eq!((c.errors.len(), c.warnings.clone()), (0, vec![Problem::LongAlias]));
         let f = Form { alias: "web2".into(), hostname: "10.10.0.11".into(), user: "deploy".into(), ..Form::default() };
@@ -978,7 +872,6 @@ Host empty
         assert_eq!(issues[2].kind, IssueKind::Unknown("Prot".into()));
         assert_eq!(issues[3].kind, IssueKind::Repeated("web".into()));
         assert_eq!(issues[4].kind, IssueKind::NoValue("User".into()));
-        // `IgnoreUnknown` keeps a keyword of another ssh quiet.
         let (_, issues) = read_config("IgnoreUnknown UseKeychain,Foo\nHost a\n    Foo yes\n");
         assert!(issues.is_empty(), "{issues:?}");
     }
@@ -994,7 +887,6 @@ Host empty
         assert!(text.starts_with("# The SSH servers of axon's panel (Alt+H).\nInclude ~/.config/axon/ssh_config\n\nHost a\n"), "{text}");
         assert!(includes(&text, &line));
         assert_eq!(with_include("", &line), "# The SSH servers of axon's panel (Alt+H).\nInclude ~/.config/axon/ssh_config\n");
-        // Inside a block it applies to that block only: not included.
         assert!(!includes("Host a\n    Include ~/.config/axon/ssh_config\n", &line));
         assert!(includes("include   ~/.config/axon/ssh_config ~/other\nHost a\n", &line), "keywords are read without case");
     }

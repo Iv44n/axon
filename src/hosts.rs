@@ -1,25 +1,3 @@
-//! The panel of SSH servers ([0048](../knowledge/decisions/workspace/0048-ssh-servers-by-alias.md)), after the reference's
-//! `#hosts` (`.prefs.hosts`): docked beside the grid where the settings go (the two share the place, one at a time), not
-//! modal. Four views:
-//!
-//! - **List**: a search box and a line of keys that stay where they are while the servers scroll between them; each server
-//!   with its status dot (green with a glow while a window has a session to it), its alias and `user@address:port`, and how
-//!   long ago it was used, or "connected"; the selected one and the one under the pointer show two buttons instead: open
-//!   in a new window, edit. A click or Enter connects (`Effect::Connect`; the app decides where), `Ctrl+Enter` always in a
-//!   new window. The footer has *More* (a menu: import, export, copy the file) and *+ Server*. The first `Esc` clears the
-//!   search, the second closes the panel.
-//! - **Edit** (*New server* or the server's alias): a field to paste a long ssh command into, which fills the others and
-//!   proposes a name (new servers only), alias, address, user and port, key, what to run on arrival, the command it amounts
-//!   to, and what is wrong (errors once the form was touched, advice always). *Delete* at the left in red, *Duplicate*,
-//!   *Cancel*, *Save* (off while something is wrong). Enter in any field saves; `Esc` goes back.
-//! - **Import**: what `~/.ssh/config` has (axon reads it; the reference has the user paste it), what it defines and its
-//!   mistakes by line, and *Import n* for the servers axon has not got.
-//! - **Export**: axon's own file, which `~/.ssh/config` includes, and *Copy*.
-//!
-//! Like the settings, the panel is a pure function of its state, the servers (`&[Host]`, the app's `ssh::Book`) and its
-//! box, painted into its cleared box when something in it changed; the geometry is computed when asked. It never writes
-//! a file: what it asks for comes back to the app as an `Effect`. Coordinates are panel-local unless a function says
-//! window pixels.
 use std::{borrow::Cow, cell::RefCell, time::Instant};
 
 use crate::{
@@ -37,53 +15,34 @@ use crate::{
     ssh::{self, Check, Found, Host, Issue, IssueKind, Level, Problem},
 };
 
-// ----------------------------------------------------------------- layout --
-
-/// The header: 10 px above its 28 px buttons (`.hosts .dlg-head`).
 const HEAD_H: i32 = 38;
 const SQ: i32 = 28;
-/// `.hosts .dlg-body`: 8 px above and below, 10 at the sides.
 const PAD: i32 = 10;
 const BODY_TOP: i32 = 8;
 const BODY_BOTTOM: i32 = 8;
-/// The list: the search box (`.h-search`, 2 px margin, 12 below), then the rows from `LIST_Y`.
 const SEARCH_Y: i32 = HEAD_H + BODY_TOP + 2;
 const SEARCH_H: i32 = field::H_SEARCH;
 const LIST_Y: i32 = SEARCH_Y + SEARCH_H + 12;
-/// A server's row: 7 px above and below a 13 px name and an 11.5 px address (`.h-row`).
 pub const ROW_H: i32 = 49;
-/// The line of keys under the list (`.h-tip`, 8 px above it).
 const TIP_H: i32 = 18;
-/// The two buttons a row shows at its right (`.h-acts .b-tool`: 26 x 24, 1 px apart, 6 px from the edge).
 const TOOL_W: i32 = 26;
 const TOOL_H: i32 = 24;
-/// A field: 8 px of padding, a 12 px label, 7 px, the 36 px box (`.field`, `.f-input`).
 const FIELD_PAD: i32 = 8;
 const LABEL_H: i32 = 17;
 const LABEL_GAP: i32 = 7;
 const FIELD_H: i32 = FIELD_PAD + LABEL_H + LABEL_GAP + H_BOX + FIELD_PAD;
-/// The port's column (`.h-two`: the rest, 8 px, 96 px).
 const PORT_W: i32 = 96;
-/// A hint line (`.h-hint`, 11.5 px at 1.5) and a message line (`.h-msg`, 12 px at 1.5).
 const HINT_LINE: i32 = 17;
 const MSG_LINE: i32 = 18;
-/// The command and the files are in the grid's family at 12 px (`.h-code`, `.h-area`), 1.55 apart.
 const MONO_PX: f32 = 12.0;
 const MONO_LINE: i32 = 19;
-/// The tallest file the import and export views show (lines).
 const AREA_MAX: usize = 400;
-/// The footer's buttons (`.btn`: 34 px, 16 px each side of the label, 8 apart) and its padding (`.prefs-foot`).
 const BTN_H: i32 = 34;
 const BTN_PAD: i32 = 16;
 const BTN_GAP: i32 = 8;
-/// The red of a danger button and of an error (`#ff8d8d`).
 const RED: [f32; 3] = [1.0, 0.553, 0.553];
-/// A wheel notch, in pixels.
 pub const WHEEL_PX: i32 = 48;
-/// A window this narrow or narrower puts the footer's buttons two by two (the reference's `@container term (max-width: 480px)`).
 pub const NARROW: u32 = 480;
-
-// ------------------------------------------------------------------- state --
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
@@ -93,7 +52,6 @@ pub enum View {
     Export,
 }
 
-/// A field of the form, in the order Tab goes through them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fld {
     Paste,
@@ -107,7 +65,6 @@ pub enum Fld {
 
 const FIELDS: [Fld; 7] = [Fld::Paste, Fld::Alias, Fld::Address, Fld::User, Fld::Port, Fld::Key, Fld::Cmd];
 
-/// A button of the footer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Btn {
     More,
@@ -121,14 +78,12 @@ pub enum Btn {
     Copy,
 }
 
-/// One of the two buttons a row shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
     Window,
     Edit,
 }
 
-/// What is at a point of the panel.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Hit {
     #[default]
@@ -137,14 +92,12 @@ pub enum Hit {
     Close,
     Back,
     Search,
-    /// The row at this place in the list (not the book's index).
     Row(usize),
     Tool(usize, Tool),
     Field(Fld),
     Btn(Btn),
 }
 
-/// Where the keyboard is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Focus {
     Search,
@@ -152,30 +105,21 @@ pub enum Focus {
     Btn(Btn),
 }
 
-/// What the app has to do after an input.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
     None,
     Redraw,
     Close,
-    /// Connect to the server with this index in the book: where it makes sense, or in a new window.
     Connect { host: usize, window: bool },
-    /// Save this server, in place of the one at `at` or as a new one.
     Save { at: Option<usize>, host: Host },
     Delete(usize),
-    /// Add these servers (the import's new ones).
     Import(Vec<Host>),
-    /// Open the *More* menu with its corner at this window pixel.
     Menu(i32, i32),
-    /// Put axon's file on the clipboard and say so.
     CopyConfig,
-    /// Put this on the clipboard (a field's selection).
     Clip(String),
-    /// Hand the clipboard's text to `paste`.
     Paste,
 }
 
-/// What the line under the paste field says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Note {
     Hint,
@@ -186,30 +130,22 @@ enum Note {
 pub struct Hosts {
     pub view: View,
     pub focus: Focus,
-    /// The keyboard is on the panel. Clicking the terminal takes it away.
     pub focused: bool,
-    /// The keyboard moved the focus (Tab): a button with it shows its ring (`:focus-visible`); a click hides it again.
     ring: bool,
     query: Field,
-    /// The servers the list shows (indices into the book: the last used first, filtered), the selected one, and whether
-    /// a window has a session to each server of the book.
     shown: Vec<usize>,
     sel: usize,
     live: Vec<bool>,
-    /// The form: one field per `Fld`, the server being edited (none: a new one), whether it was touched (errors show).
     form: [Field; 7],
     editing: Option<usize>,
     touched: bool,
     note: Note,
-    /// The import view: the text read, what it defines and its mistakes, or why it could not be read.
     import_text: String,
     found: Vec<Found>,
     issues: Vec<Issue>,
     import_err: Option<String>,
-    /// The export view: axon's file and where it is.
     export_text: String,
     export_path: String,
-    /// How far the list (in the list view) or the body (in the others) is scrolled.
     scroll: i32,
     pub hover: Hit,
     fade: Fade,
@@ -217,13 +153,11 @@ pub struct Hosts {
     hairline_left: bool,
     narrow: bool,
     text: Text,
-    /// The grid's family at 12 px, for the command and the files; loaded only while the panel is open.
     mono: Fonts,
     scratch: RefCell<Vec<u8>>,
     local: String,
 }
 
-/// How long ago a server was used, as its row says it: "now", "3 min ago", "5 h ago", "yesterday", "4 d ago".
 pub fn ago(last: u64, now: u64) -> String {
     if last == 0 {
         return String::new();
@@ -243,12 +177,10 @@ pub fn ago(last: u64, now: u64) -> String {
     if d == 1 { tr(Str::HostsYesterday).to_string() } else { tr(Str::HostsDaysAgo).replace("{}", &d.to_string()) }
 }
 
-/// "1 server", "3 servers" and their kin: the singular string for one, the plural with the number for the rest.
 fn count(n: usize, one: Str, many: Str) -> String {
     if n == 1 { tr(one).to_string() } else { tr(many).replace("{}", &n.to_string()) }
 }
 
-/// What a problem of the form says.
 fn problem_text(p: &Problem) -> String {
     match p {
         Problem::NoAlias => tr(Str::HostsNoAlias).into(),
@@ -262,7 +194,6 @@ fn problem_text(p: &Problem) -> String {
     }
 }
 
-/// What a mistake of a config file says.
 fn issue_text(i: &Issue) -> String {
     let (s, v) = match &i.kind {
         IssueKind::NoValue(k) => (Str::HostsIssueNoValue, k),
@@ -274,7 +205,6 @@ fn issue_text(i: &Issue) -> String {
     tr(s).replace("{}", v)
 }
 
-/// The colours a message can have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tone {
     Fg,
@@ -294,14 +224,10 @@ fn tone(t: Tone) -> [f32; 3] {
     }
 }
 
-/// A piece of a view's body, in content coordinates (before scrolling; 0 is the top of the body's padding box).
 enum Block {
     Field { f: Fld, x: i32, y: i32, w: i32 },
-    /// Lines of text at `x`, `y` (the first line's top), `px` high, `line` apart; the first `bold` bytes of the first line are medium.
     Lines { x: i32, y: i32, px: f32, line: i32, tone: Tone, lines: Vec<String>, bold: usize },
-    /// The command the form amounts to (`.h-code`): `$` and its first line, then the rest dim.
     Code { x: i32, y: i32, w: i32, h: i32, lines: Vec<String>, first: usize },
-    /// A file (`.h-area`).
     Area { x: i32, y: i32, w: i32, h: i32, export: bool },
 }
 
@@ -315,7 +241,6 @@ impl Block {
     }
 }
 
-/// A button of the footer as it is laid out.
 struct Button {
     b: Btn,
     label: Cow<'static, str>,
@@ -326,7 +251,6 @@ struct Button {
 }
 
 impl Hosts {
-    /// The list view over `hosts`, the search box with the keyboard.
     pub fn new(hosts: &[Host], live: Vec<bool>) -> Hosts {
         let mut h = Hosts {
             view: View::List,
@@ -362,39 +286,33 @@ impl Hosts {
         h
     }
 
-    /// The user an empty user field stands for (the tests and the board fix it).
     #[cfg(test)]
     pub fn with_local(mut self, user: &str) -> Hosts {
         self.local = user.to_string();
         self
     }
 
-    /// The pointer over `h` (the design board's scenes).
     #[cfg(test)]
     pub fn over(&mut self, h: Hit) {
         self.hover = h;
     }
 
-    /// The search says `q` (the design board's scenes).
     #[cfg(test)]
     pub fn search(&mut self, q: &str, hosts: &[Host]) {
         self.query.set(q);
         self.sync(hosts, None);
     }
 
-    /// The body scrolled to its end (the design board's scenes).
     #[cfg(test)]
     pub fn scroll_to_end(&mut self, hosts: &[Host]) {
         self.scroll = self.max_scroll(hosts);
     }
 
-    /// The keyboard is on `f` (the design board's scenes).
     #[cfg(test)]
     pub fn focus_on(&mut self, f: Focus) {
         self.focus = f;
     }
 
-    /// Fades in from nothing, as the panel does when it opens.
     pub fn start_faded(&mut self) {
         self.fade = Fade::rising(0.16);
     }
@@ -407,8 +325,6 @@ impl Hosts {
         self.fade.animating()
     }
 
-    /// Puts the panel's box (window pixels), says whether it is at the window's left edge (the hairline goes on the grid's
-    /// side) and whether the window is narrow (the footer's buttons go two by two).
     pub fn place(&mut self, rect: Rect, left: bool, narrow: bool, hosts: &[Host]) {
         self.rect = rect;
         self.hairline_left = !left;
@@ -416,8 +332,6 @@ impl Hosts {
         self.scroll = self.scroll.clamp(0, self.max_scroll(hosts));
     }
 
-    /// The servers changed, or the sessions did (`live`, when given): the list is made again, the selection kept on the
-    /// same server when it is still listed.
     pub fn sync(&mut self, hosts: &[Host], live: Option<Vec<bool>>) {
         if let Some(l) = live {
             self.live = l;
@@ -433,12 +347,10 @@ impl Hosts {
         self.scroll = self.scroll.clamp(0, self.max_scroll(hosts));
     }
 
-    /// Whether a session to the server is open in some window.
     pub fn is_live(&self, host: usize) -> bool {
         self.live.get(host).copied().unwrap_or(false)
     }
 
-    /// Back to the list, the search as it was.
     pub fn list(&mut self, hosts: &[Host]) {
         self.view = View::List;
         self.focus = Focus::Search;
@@ -446,8 +358,6 @@ impl Hosts {
         self.sync(hosts, None);
     }
 
-    /// The form: for server `at`, or for a new one (`form` fills it: a duplicate, an ssh the shell ran); `touched` shows its
-    /// errors from the start.
     pub fn edit(&mut self, hosts: &[Host], at: Option<usize>, form: Option<ssh::Form>, touched: bool) {
         let f = form.unwrap_or_else(|| at.and_then(|i| hosts.get(i)).map(ssh::Form::of).unwrap_or_default());
         let user_ph = if self.local.is_empty() { tr(Str::HostsUser).to_lowercase() } else { self.local.clone() };
@@ -471,7 +381,6 @@ impl Hosts {
         }
     }
 
-    /// The import view on `text` (`~/.ssh/config`), or on why it could not be read.
     pub fn import(&mut self, text: Result<String, String>) {
         self.view = View::Import;
         self.scroll = 0;
@@ -490,7 +399,6 @@ impl Hosts {
         }
     }
 
-    /// The export view on axon's file, `text`, kept at `path`.
     pub fn export(&mut self, text: String, path: String) {
         self.view = View::Export;
         self.scroll = 0;
@@ -499,12 +407,10 @@ impl Hosts {
         self.export_path = path;
     }
 
-    /// The servers the import would add: well formed, and with an alias axon has not got.
     fn fresh<'a>(&'a self, hosts: &'a [Host]) -> impl Iterator<Item = &'a Found> + 'a {
         self.found.iter().filter(move |f| !f.bad && !hosts.iter().any(|h| h.alias.eq_ignore_ascii_case(&f.host.alias)))
     }
 
-    /// The form as text.
     fn form(&self) -> ssh::Form {
         let t = |f: Fld| self.form[f as usize].text().to_string();
         ssh::Form { alias: t(Fld::Alias), hostname: t(Fld::Address), user: t(Fld::User), port: t(Fld::Port), identity: t(Fld::Key), cmd: t(Fld::Cmd) }
@@ -514,7 +420,6 @@ impl Hosts {
         ssh::check(&self.form(), hosts, self.editing, &self.local)
     }
 
-    /// What was pasted into the first field fills the others (the reference's `applyPasted`).
     fn apply_paste(&mut self, hosts: &[Host]) {
         let t = self.form[Fld::Paste as usize].text().trim().to_string();
         if t.is_empty() {
@@ -544,13 +449,10 @@ impl Hosts {
         self.touched = true;
     }
 
-    // ------------------------------------------------------------- geometry --
-
     fn x0(&self) -> i32 {
         if self.hairline_left { 1 } else { 0 }
     }
 
-    /// The content's width (the box without its hairline).
     fn cw(&self) -> i32 {
         self.rect.2 - 1
     }
@@ -563,7 +465,6 @@ impl Hosts {
         (self.x0() + 10, 10, SQ, SQ)
     }
 
-    /// The footer's buttons as they are laid out, and where the footer starts (its hairline).
     fn buttons(&self, hosts: &[Host]) -> (Vec<Button>, i32) {
         let mk = |b, label: Cow<'static, str>, primary, danger, off| Button { b, label, primary, danger, off, rect: (0, 0, 0, 0) };
         let mut v: Vec<Button> = match self.view {
@@ -588,8 +489,6 @@ impl Hosts {
         let (side, top, bottom) = if self.narrow { (12, 10, 12) } else { (18, 10, 14) };
         let avail = self.cw() - 2 * side;
         let widths: Vec<i32> = v.iter().map(|b| self.text.width(&b.label, PX) + 2 * BTN_PAD).collect();
-        // Rows: two by two on a narrow window, each half the width (a lone one the whole); else as many as fit, flush right,
-        // the danger button pushed to the left of its row (`.btn.push`).
         let mut rows: Vec<std::ops::Range<usize>> = Vec::new();
         if self.narrow {
             let mut i = 0;
@@ -633,7 +532,6 @@ impl Hosts {
                 v[i].rect = (x, y, widths[i], BTN_H);
                 x += widths[i] + BTN_GAP;
             }
-            // With the danger button pushed away, the others close up at the right.
             if v[range.start].danger && range.len() > 1 {
                 let rest: i32 = (range.start + 1..range.end).map(|i| widths[i]).sum::<i32>() + (range.len() as i32 - 2) * BTN_GAP;
                 let mut x = left + avail - rest;
@@ -654,13 +552,11 @@ impl Hosts {
         (self.x0() + PAD + 2, SEARCH_Y, self.cw() - 2 * PAD - 4, SEARCH_H)
     }
 
-    /// The bottom of the list's viewport: above the line of keys when there is one.
     fn list_bottom(&self, hosts: &[Host]) -> i32 {
         let ft = self.foot_top(hosts) - BODY_BOTTOM;
         if self.shown.is_empty() { ft } else { ft - TIP_H - 8 }
     }
 
-    /// Row `i` of the list, scrolled.
     fn row_rect(&self, i: usize) -> Rect {
         (self.x0() + PAD, LIST_Y + i as i32 * ROW_H - self.scroll, self.cw() - 2 * PAD, ROW_H)
     }
@@ -675,12 +571,10 @@ impl Hosts {
         }
     }
 
-    /// Whether row `i` shows its buttons: it is selected or under the pointer.
     fn acts(&self, i: usize) -> bool {
         i == self.sel || matches!(self.hover, Hit::Row(r) | Hit::Tool(r, _) if r == i)
     }
 
-    /// `s` cut into lines at most `max` pixels wide, at spaces (a word wider than that is cut where it must be).
     fn wrap(&self, s: &str, px: f32, max: i32) -> Vec<String> {
         let mut out = Vec::new();
         let mut line = String::new();
@@ -693,7 +587,6 @@ impl Hosts {
             if !line.is_empty() {
                 out.push(std::mem::take(&mut line));
             }
-            // A word too long for a line on its own is cut by characters.
             let mut piece = String::new();
             for c in word.chars() {
                 piece.push(c);
@@ -711,7 +604,6 @@ impl Hosts {
         out
     }
 
-    /// `s` cut every `cols` characters (`word-break: break-all`).
     fn chop(s: &str, cols: usize) -> Vec<String> {
         let cols = cols.max(1);
         let chars: Vec<char> = s.chars().collect();
@@ -725,7 +617,6 @@ impl Hosts {
         (self.mono.cell_w as i32).max(1)
     }
 
-    /// The body of the edit, import and export views, in content coordinates, and its height.
     fn blocks(&self, hosts: &[Host]) -> (Vec<Block>, i32) {
         let x = self.x0() + PAD;
         let w = self.cw() - 2 * PAD;
@@ -743,7 +634,6 @@ impl Hosts {
                 let fw = w - 2 * PAD;
                 if self.editing.is_none() {
                     v.push(Block::Field { f: Fld::Paste, x: x + PAD, y, w: fw });
-                    // The hint is the field's: 7 px under the box, 2 px of its own margin, 10 below and the field's 8.
                     let (s, t) = match &self.note {
                         Note::Hint => (tr(Str::HostsPasteHint).to_string(), Tone::Faint),
                         Note::Read(r) => (tr(Str::HostsPasteRead).replace("{}", r), Tone::Faint),
@@ -764,7 +654,6 @@ impl Hosts {
                     v.push(Block::Field { f, x: x + PAD, y, w: fw });
                     y += FIELD_H;
                 }
-                // The command it amounts to.
                 let form = self.form();
                 let alias = form.alias.trim();
                 let h = ssh::Form { hostname: if form.hostname.trim().is_empty() { "\u{2026}".into() } else { form.hostname.clone() }, ..form.clone() }.host();
@@ -831,7 +720,6 @@ impl Hosts {
         (v, y)
     }
 
-    /// The box of field `f` in panel pixels (scrolled), when the view has it.
     fn field_rect(&self, f: Fld, hosts: &[Host]) -> Option<Rect> {
         let (blocks, _) = self.blocks(hosts);
         let top = HEAD_H + BODY_TOP - self.scroll;
@@ -850,7 +738,6 @@ impl Hosts {
         (BODY_TOP + self.blocks(hosts).1 + BODY_BOTTOM - view).max(0)
     }
 
-    /// Brings the selected row into the list's view.
     fn reveal_sel(&mut self, hosts: &[Host]) {
         let (top, h) = (self.sel as i32 * ROW_H, ROW_H);
         let view = self.list_bottom(hosts) - LIST_Y;
@@ -862,7 +749,6 @@ impl Hosts {
         self.scroll = self.scroll.clamp(0, self.max_scroll(hosts));
     }
 
-    /// Brings the field with the keyboard into the body's view.
     fn reveal_focus(&mut self, hosts: &[Host]) {
         let Focus::Field(f) = self.focus else { return };
         let Some((_, y, _, h)) = self.field_rect(f, hosts) else { return };
@@ -876,9 +762,6 @@ impl Hosts {
         self.scroll = self.scroll.clamp(0, self.max_scroll(hosts));
     }
 
-    // ------------------------------------------------------------- hit test --
-
-    /// What is at window pixel `(x, y)`.
     pub fn hit(&self, x: f32, y: f32, hosts: &[Host]) -> Hit {
         let (lx, ly) = (x as i32 - self.rect.0, y as i32 - self.rect.1);
         if lx < 0 || ly < 0 || lx >= self.rect.2 || ly >= self.rect.3 {
@@ -924,9 +807,6 @@ impl Hosts {
         }
     }
 
-    // ---------------------------------------------------------------- input --
-
-    /// The focusable things of the view, in Tab's order.
     fn stops(&self, hosts: &[Host]) -> Vec<Focus> {
         let mut v = Vec::new();
         match self.view {
@@ -953,7 +833,6 @@ impl Hosts {
         Effect::Redraw
     }
 
-    /// A key. `Esc` clears the search, then closes; in the other views it goes back to the list.
     pub fn key(&mut self, k: &Key, hosts: &[Host]) -> Effect {
         let m = k.mods;
         if k.sym == sym::ESCAPE {
@@ -978,7 +857,6 @@ impl Hosts {
             if enter || k.sym == sym::SPACE {
                 return self.press_btn(b, hosts);
             }
-            // Typing in the list goes back to the search.
             if self.view == View::List && !k.text.is_empty() && !m.ctrl && !m.alt {
                 self.focus = Focus::Search;
             } else {
@@ -1037,7 +915,6 @@ impl Hosts {
         }
     }
 
-    /// The clipboard's text, asked for by `Effect::Paste`, goes where the caret is.
     pub fn paste(&mut self, text: &str, hosts: &[Host]) -> Effect {
         match (self.view, self.focus) {
             (View::List, Focus::Search) => {
@@ -1060,10 +937,8 @@ impl Hosts {
         Effect::Redraw
     }
 
-    /// Save, if nothing is wrong; else the errors show.
     fn save(&mut self, hosts: &[Host]) -> Effect {
         if !self.check(hosts).errors.is_empty() {
-            // What is wrong is said under the command: brought into view.
             self.touched = true;
             self.scroll = self.max_scroll(hosts);
             return Effect::Redraw;
@@ -1105,7 +980,6 @@ impl Hosts {
         }
     }
 
-    /// The pointer moved to window pixel `(x, y)`; a field being dragged in extends its selection.
     pub fn pointer(&mut self, x: f32, y: f32, hosts: &[Host]) -> Effect {
         let mut changed = false;
         if let Some((f, r)) = self.dragging(hosts) {
@@ -1121,7 +995,6 @@ impl Hosts {
         if changed { Effect::Redraw } else { Effect::None }
     }
 
-    /// The field whose text is being selected with the pointer (none: the search), and its box.
     fn dragging(&self, hosts: &[Host]) -> Option<(Option<Fld>, Rect)> {
         if self.query.dragging() {
             return Some((None, self.search_rect()));
@@ -1129,7 +1002,6 @@ impl Hosts {
         FIELDS.into_iter().find(|&f| self.form[f as usize].dragging()).and_then(|f| Some((Some(f), self.field_rect(f, hosts)?)))
     }
 
-    /// The primary button went down at window pixel `(x, y)`, the `clicks`-th time in a row there.
     pub fn press(&mut self, x: f32, y: f32, clicks: u8, hosts: &[Host]) -> Effect {
         let hit = self.hit(x, y, hosts);
         self.hover = hit;
@@ -1194,7 +1066,6 @@ impl Hosts {
         }
     }
 
-    /// The wheel: the list scrolls in the list view, the body in the others.
     pub fn scroll_by(&mut self, px: i32, hosts: &[Host]) -> Effect {
         let s = (self.scroll + px).clamp(0, self.max_scroll(hosts));
         if s == self.scroll {
@@ -1204,7 +1075,6 @@ impl Hosts {
         Effect::Redraw
     }
 
-    /// Whether the pointer is over text (an I-beam) or over something that takes a click (a hand).
     pub fn over_text(&self) -> bool {
         matches!(self.hover, Hit::Search | Hit::Field(_))
     }
@@ -1213,9 +1083,6 @@ impl Hosts {
         matches!(self.hover, Hit::Close | Hit::Back | Hit::Row(_) | Hit::Tool(..) | Hit::Btn(_))
     }
 
-    // ----------------------------------------------------------------- paint --
-
-    /// Paints the panel into its box (cleared by the caller); `(ox, oy)` is where the window starts in the buffer.
     pub fn draw(&self, fb: &mut [u32], w: usize, h: usize, (ox, oy): (usize, usize), hosts: &[Host]) {
         let (_, _, bw, bh) = self.rect;
         if fb.len() < w * h || bw <= 0 || bh <= 0 {
@@ -1226,7 +1093,6 @@ impl Hosts {
         let x0 = self.x0();
         let (buttons, foot_top) = self.buttons(hosts);
 
-        // Header.
         {
             let mut p = Paint { fb: &mut *fb, w, h, ox: px0, oy: py0, fade };
             let hx = if self.hairline_left { 0 } else { bw - 1 };
@@ -1252,7 +1118,6 @@ impl Hosts {
             self.square(&mut p, self.close_rect(), Icon::Cross, self.hover == Hit::Close);
         }
 
-        // Body, clipped between the header and the footer.
         let (r0, r1) = ((py0 + HEAD_H).max(0) as usize, ((py0 + foot_top).max(0) as usize).min(h));
         if r0 < r1 {
             match self.view {
@@ -1280,7 +1145,6 @@ impl Hosts {
             }
         }
 
-        // Footer.
         let mut p = Paint { fb: &mut *fb, w, h, ox: px0, oy: py0, fade };
         p.shape(x0, foot_top, x0 + self.cw(), foot_top + 1, WHITE, 0.07, &|_, _| 1.0);
         for b in &buttons {
@@ -1288,7 +1152,6 @@ impl Hosts {
         }
     }
 
-    /// A 28 px icon button of the header: dim, lit on a rounded highlight under the pointer.
     fn square(&self, p: &mut Paint, (x, y, w, h): Rect, icon: Icon, lit: bool) {
         if lit {
             p.rrect(x, y, w, h, 8.0, WHITE, 0.07);
@@ -1326,7 +1189,6 @@ impl Hosts {
         }
     }
 
-    /// `↑ ↓ choose · ↵ connect · Ctrl ↵ new window`, centred on `cy`.
     fn draw_tip(&self, p: &mut Paint, cy: i32) {
         let ink = Ink::new(PX_SMALL, faint());
         let mut x = self.x0() + PAD + 8;
@@ -1347,7 +1209,6 @@ impl Hosts {
         text(p, &mut x, &format!(" {}", tr(Str::HostsNewWindow)));
     }
 
-    /// No servers, or none that matches the search (`.h-empty`).
     fn draw_empty(&self, p: &mut Paint, hosts: &[Host]) {
         let x = self.x0() + PAD + 8;
         let max = self.cw() - 2 * PAD - 16;
@@ -1382,7 +1243,6 @@ impl Hosts {
             let (dx, dy) = (x as f32 + 10.0 + 3.5, cy as f32);
             let live = self.is_live(hi);
             if live {
-                // A green light with a glow (`box-shadow: 0 0 8px`).
                 p.disc(dx, dy, 8.0, green, 0.10);
                 p.disc(dx, dy, 6.0, green, 0.18);
                 p.disc(dx, dy, 3.5, green, 1.0);
@@ -1415,7 +1275,6 @@ impl Hosts {
         }
     }
 
-    /// The body of the edit, import and export views, scrolled; `(top, bottom)` is the viewport in panel pixels.
     fn draw_blocks(&self, p: &mut Paint, hosts: &[Host], (top, bottom): (i32, i32)) {
         let (blocks, _) = self.blocks(hosts);
         let dy = HEAD_H + BODY_TOP - self.scroll;
@@ -1462,7 +1321,6 @@ impl Hosts {
                         let lx = x + 1 + 12;
                         if i == 0 && l.starts_with('$') {
                             self.mono_text(p, lx, cy, "$", accent(), true, (*x, x + w));
-                            // `.h-code .ps { margin-right: .8ch }`: the `$` and its space, a little closer.
                             self.mono_text(p, lx + self.mono_w() * 18 / 10, cy, l[1..].trim_start(), fg(), false, (*x, x + w));
                         } else {
                             self.mono_text(p, lx, cy, l, if i < *first { fg() } else { dim() }, false, (*x, x + w));
@@ -1487,7 +1345,6 @@ impl Hosts {
         }
     }
 
-    /// `s` in the grid's family at 12 px, its left edge at `x`, centred on `cy`, only between `clip.0` and `clip.1`.
     #[allow(clippy::too_many_arguments)]
     fn mono_text(&self, p: &mut Paint, x: i32, cy: i32, s: &str, c: [f32; 3], bold: bool, clip: (i32, i32)) {
         let m = self.mono.grid();
@@ -1561,7 +1418,6 @@ mod tests {
         }
     }
 
-    /// The window pixel at the middle of a panel rectangle.
     fn mid(p: &Hosts, (x, y, w, h): Rect) -> (f32, f32) {
         ((p.rect.0 + x + w / 2) as f32, (p.rect.1 + y + h / 2) as f32)
     }
@@ -1597,7 +1453,6 @@ mod tests {
         assert_eq!(p.shown, [3, 1, 2, 0], "produccion, used, then the others by name");
         type_all(&mut p, "st", &hosts);
         assert_eq!(p.shown, [2]);
-        // The first Escape clears the search, the second closes.
         assert_eq!(p.key(&key(sym::ESCAPE), &hosts), Effect::Redraw);
         assert_eq!(p.shown.len(), 4);
         assert_eq!(p.key(&key(sym::ESCAPE), &hosts), Effect::Close);
@@ -1653,7 +1508,6 @@ mod tests {
         assert_eq!(p.note, Note::Read("root@203.0.113.9:2200 \u{b7} ~/.ssh/keys/api.pem".into()));
         let Effect::Save { at: None, host } = p.key(&key(sym::RETURN), &hosts) else { panic!("saves") };
         assert_eq!((host.alias.as_str(), host.hostname.as_str(), host.user.as_str(), host.port), ("api", "203.0.113.9", "root", 2200));
-        // Something that is not an ssh command says so.
         p.edit(&hosts, None, None, false);
         type_all(&mut p, "hello", &hosts);
         assert_eq!(p.note, Note::Bad);
@@ -1671,7 +1525,6 @@ mod tests {
         assert_eq!(p.key(&key(sym::RETURN), &hosts), Effect::Redraw, "taken and no address: not saved");
         let (blocks, _) = p.blocks(&hosts);
         assert_eq!(blocks.iter().filter(|b| matches!(b, Block::Lines { tone: Tone::Err, .. })).count(), 2);
-        // Editing a server: its own alias is fine; Delete and Duplicate are there, Delete at the left.
         p.edit(&hosts, Some(0), None, false);
         let (b, _) = p.buttons(&hosts);
         let names: Vec<Btn> = b.iter().map(|b| b.b).collect();
