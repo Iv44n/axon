@@ -2,8 +2,8 @@ use std::time::{Duration, Instant};
 
 use super::{H, W, Scene, render, scenes};
 use crate::{
-    chrome, commands, geom,
-    i18n::{self, Lang, Str, tr},
+    chrome, commands, base::geom,
+    base::i18n::{self, Lang, Str, tr},
     input::sym,
     overlay::{Geo, Overlay, Stack},
     overlay_demo::{self, Dialog, Shape, picker, window_menu},

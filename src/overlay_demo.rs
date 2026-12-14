@@ -2,12 +2,12 @@ use std::time::Instant;
 
 use crate::{
     field::{self, Edit, Field, H_BOX, H_ROW, H_SEARCH, Look},
-    i18n::{Str, tr},
+    base::i18n::{Str, tr},
     icons::Icon,
     input::sym,
     list::{Entry, List, Mark},
     menu::{self, Menu},
-    geom::{Rect, inside},
+    base::geom::{Rect, inside},
     overlay::{BTN_H, Click, Clicks, Cx, Cursor, Geo, Ink, Modal, Out, Overlay, PX_HINT, PX_TITLE, Stack, button, button_width, dim, fg},
     paint::{Paint, WHITE},
     picker::Picker,

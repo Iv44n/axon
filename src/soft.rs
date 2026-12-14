@@ -1,13 +1,13 @@
-use crate::cell::{
+use crate::base::cell::{
     Cell, Glyphs, MAX_TILES, T_BAR, T_BEAM, T_BOX, T_FIRST_GLYPH, T_STRIKE, T_UNDER, pack,
 };
 use crate::chrome::{self, STATUS_H, TITLE_FROM_RIGHT, TITLE_H, TITLE_X0, Ui};
-use crate::rgb::Rgb;
-use crate::{config::Chip, i18n::{Str, tr}, palette, paint::{Paint, WHITE, seg}, panes::{self, Rect}};
+use crate::base::rgb::Rgb;
+use crate::{config::Chip, base::i18n::{Str, tr}, base::palette, paint::{Paint, WHITE, seg}, base::panes::{self, Rect}};
 use crate::config::FontCfg;
 use crate::font::{Fonts, GlyphTable, UiFont, special_tiles};
-use crate::cell::{Backend, Fold};
-use crate::geom;
+use crate::base::cell::{Backend, Fold};
+use crate::base::geom;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Slot {
@@ -796,7 +796,7 @@ impl Soft {
         let (cw, tw) = (m.cell_w as usize, m.cell_h as usize);
         let cy = top + 1 + (STATUS_H - 1) / 2;
         let rgb = |c: Rgb| [c.r as f32 / 255.0, c.g as f32 / 255.0, c.b as f32 / 255.0];
-        let pack = |c: Rgb| crate::cell::pack(c.r, c.g, c.b, 255);
+        let pack = |c: Rgb| crate::base::cell::pack(c.r, c.g, c.b, 255);
         let (dim, fg) = (pack(palette::DIM), pack(palette::FG));
         let mut scratch = std::mem::take(&mut self.scratch);
         let status = std::mem::take(&mut self.status);
@@ -864,7 +864,7 @@ impl Soft {
 
 impl Glyphs for Soft {
     fn glyph(&mut self, c: char, bold: bool, wide: bool) -> u32 {
-        use crate::cell::T_BLANK;
+        use crate::base::cell::T_BLANK;
         if c == ' ' || c == '\0' {
             return T_BLANK;
         }

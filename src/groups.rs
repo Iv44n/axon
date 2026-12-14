@@ -1,4 +1,4 @@
-use crate::panes;
+use crate::base::panes;
 use std::path::Path;
 
 pub const NAME_MAX: usize = 24;

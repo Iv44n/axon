@@ -1,11 +1,11 @@
 use alacritty_terminal::{Term, event::EventListener, grid::Dimensions};
 
 use crate::{
-    cell::{Cell, Glyphs, pack},
-    i18n::{Str, tr},
+    base::cell::{Cell, Glyphs, pack},
+    base::i18n::{Str, tr},
     icons,
-    palette,
-    rgb::Rgb,
+    base::palette,
+    base::rgb::Rgb,
     config::Chip,
     context::Context,
     history::{self, History, Run},

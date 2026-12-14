@@ -117,7 +117,7 @@ impl overlay::Grid for AppGrid<'_> {
 }
 
 impl App {
-    pub(super) fn overview_area(&self) -> crate::geom::Rect {
+    pub(super) fn overview_area(&self) -> crate::base::geom::Rect {
         let r = self.soft.workspace(self.w, self.h);
         (r.x, r.y, r.w, r.h)
     }

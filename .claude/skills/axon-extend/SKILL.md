@@ -31,7 +31,7 @@ Add it in `input.rs` (`encode_key`, a pure function of a resolved xkb key). Cove
 4. `assets/config.example`, the README chip table, and a scene in `src/design.rs` (`sample_context`).
 
 ## Color theme
-Edit only `palette.rs` (`FG`, `BG`, `DIM`, `ACCENT`, the hues, `CURSOR`, `SELECTION_BG`, the `ANSI` table; the chip colours in `bar::colors` read them) and the gradient/border in `fs_bg`. Follow `axon-design-language`. Check the contrast of `ANSI[0]`/`ANSI[8]` on `BG`.
+Edit only `base/palette.rs` (`FG`, `BG`, `DIM`, `ACCENT`, the hues, `CURSOR`, `SELECTION_BG`, the `ANSI` table; the chip colours in `bar::colors` read them) and the gradient/border in `fs_bg`. Follow `axon-design-language`. Check the contrast of `ANSI[0]`/`ANSI[8]` on `BG`.
 
 ## Mouse support for applications (vim, tmux)
 Done for the `wl` backend: `mouse.rs` is the pure encoder (`encode(mode, Event, Mods, col, row)`: modes 1000/1002/1003, SGR 1006, UTF-8 1005, classic), tested without a window. `wlapp.rs` calls it from `report_button`, `on_pointer_move` (only when the cell changes) and `on_scroll`, and starts no selection while a program has the mouse (Shift gives it back). To add an event, extend `mouse::Event` and its test.
@@ -50,4 +50,4 @@ Done for the `wl` backend: `mouse.rs` is the pure encoder (`encode(mode, Event, 
 - [ ] Skills/`CLAUDE.md` updated if a rule or module changed; `knowledge/` updated if a task, decision or measurement changed.
 
 ## A new text in the interface
-Add one line to `strings!` in `src/i18n.rs` with both languages and draw it with `tr(Str::Name)`; never a literal in `settings.rs`, `soft.rs` or `bar.rs`. Check the Spanish length against its box on the design board (`*-es` scenes). Config keys, CLI output and hooks are not translated (ADR 0022).
+Add one line to `strings!` in `src/base/i18n.rs` with both languages and draw it with `tr(Str::Name)`; never a literal in `settings.rs`, `soft.rs` or `bar.rs`. Check the Spanish length against its box on the design board (`*-es` scenes). Config keys, CLI output and hooks are not translated (ADR 0022).

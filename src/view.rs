@@ -8,8 +8,8 @@ use alacritty_terminal::{
     vte::ansi::{Color, CursorShape, NamedColor},
 };
 
-use crate::cell::{Backend, Cell, F_BAR, F_BEAM, F_BOX, F_STRIKE, F_UNDER, Fold, Glyphs, T_BLANK, pack};
-use crate::{color, palette};
+use crate::base::cell::{Backend, Cell, F_BAR, F_BEAM, F_BOX, F_STRIKE, F_UNDER, Fold, Glyphs, T_BLANK, pack};
+use crate::{color, base::palette};
 
 pub fn fold<L: EventListener>(term: &Term<L>, dock: bool) -> Fold {
     let grid = term.grid();

@@ -2,12 +2,12 @@ use std::time::{Duration, Instant};
 
 use super::{H, W, Scene, render, scenes};
 use crate::{
-    chrome, geom,
+    chrome, base::geom,
     config::TabsPos,
     ctxmenu::{self, GroupEntry},
     group_dialog::{self, Answer, GroupDialog, Init, WinRow, Zone},
     groups::{FormError, Template, fill},
-    i18n::{self, Lang, Str, tr},
+    base::i18n::{self, Lang, Str, tr},
     overlay::{Geo, Overlay, Stack},
     side::Part,
 };

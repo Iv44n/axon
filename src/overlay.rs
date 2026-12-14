@@ -4,10 +4,10 @@ use crate::{
     chrome::{self, TITLE_H},
     config::FontCfg,
     font::{Fonts, UiFont},
-    geom::{Rect, ease, inside},
+    base::geom::{Rect, ease, inside},
     icons::{self, Icon},
     paint::{BLACK, Paint, WHITE},
-    palette,
+    base::palette,
     toast::Toast,
     plat::Key,
 };

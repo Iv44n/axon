@@ -192,7 +192,7 @@
   <section><h2>Rules</h2>
     <ul class="rules">
       <li>Continuous: one glass, the title bar and the status bar are part of it, divided by 1 px hairlines and faint tints, and the edge is the same all the way round, so no line gathers in the corners.</li>
-      <li>One accent (amber) and six hues, all from <code>palette.rs</code>; a new colour needs a reason the user gave.</li>
+      <li>One accent (amber) and six hues, all from <code>base/palette.rs</code>; a new colour needs a reason the user gave.</li>
       <li>Every frame pixel is a function of position, window size and a few bits of UI state: no textures, masks or caches.</li>
       <li>Crisp edges: anything meant to be sharp sits on pixel centres (<code>n + 0.5</code>); text is plain source-over with a 0.70 coverage curve.</li>
       <li>Animations only under 200 ms and back to idle; idle stays at 0% CPU.</li>

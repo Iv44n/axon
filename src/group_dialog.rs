@@ -3,13 +3,13 @@ use std::{cell::RefCell, rc::Rc, time::Instant};
 use crate::{
     field::{self, Edit, Field, H_BOX, Look},
     groups::{self, FormError, Template, fill},
-    i18n::{Str, tr},
+    base::i18n::{Str, tr},
     input::sym,
     list::clipped,
-    geom::{Rect, inside},
+    base::geom::{Rect, inside},
     overlay::{BTN_H, CARD, Click, Clicks, Cx, Cursor, Geo, Ink, Modal, Out, Overlay, PX, PX_HINT, PX_SMALL, PX_TITLE, Text, accent, button, button_width, dim, fg},
     paint::{BLACK, Paint, WHITE, seg},
-    palette::group_color,
+    base::palette::group_color,
     plat::Key,
 };
 

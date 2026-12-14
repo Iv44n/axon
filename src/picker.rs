@@ -2,11 +2,11 @@ use std::time::Instant;
 
 use crate::{
     field::{self, Edit, Field, H_ROW, Look},
-    i18n::{Str, tr},
+    base::i18n::{Str, tr},
     icons::Icon,
     input::sym,
     list::{self, FOOT_H, Hint, List, Nav},
-    geom::{Rect, inside},
+    base::geom::{Rect, inside},
     overlay::{Cap, Click, Clicks, Cx, Cursor, Geo, Modal, Out, Overlay},
     paint::Paint,
     plat::Key,

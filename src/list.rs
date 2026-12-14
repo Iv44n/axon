@@ -1,10 +1,10 @@
 use crate::{
     icons::{self, Icon},
     input::sym,
-    geom::Rect,
+    base::geom::Rect,
     overlay::{Cap, Ink, KBD_GAP, PX, PX_HEAD, PX_SMALL, Text, accent, dim, faint, fg, kbd, kbd_row},
     paint::{Paint, WHITE},
-    palette::group_color,
+    base::palette::group_color,
     plat::Key,
 };
 

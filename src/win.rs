@@ -27,7 +27,7 @@ use windows_sys::{
 };
 
 use crate::{
-    geom::{self, EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP},
+    base::geom::{self, EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP},
     os::windows::wide,
     plat::{Event, Key, Mods, cursor},
 };

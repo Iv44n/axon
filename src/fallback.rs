@@ -1,4 +1,4 @@
-use crate::{cell, config, gpu, history, input, palette, session, view};
+use crate::{base::cell, config, gpu, history, input, base::palette, session, view};
 
 use std::{
     sync::{

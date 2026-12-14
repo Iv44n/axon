@@ -1,7 +1,7 @@
 use crate::{
     icons::{self, Icon},
     input::sym,
-    geom::Rect,
+    base::geom::Rect,
     overlay::{Ink, PX, PX_INPUT, Text, accent, dim, faint, fg, ring},
     paint::{Paint, WHITE},
     plat::Key,

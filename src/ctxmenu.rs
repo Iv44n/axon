@@ -1,5 +1,5 @@
 use crate::{
-    i18n::{Str, tr},
+    base::i18n::{Str, tr},
     menu::{self, Menu},
 };
 

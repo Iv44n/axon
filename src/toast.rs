@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use crate::{
-    geom::{Rect, ease, inside},
+    base::geom::{Rect, ease, inside},
     overlay::{Click, Cx, Ink, PX_MENU, POP, SHADOW_POP, accent, card, fg},
     paint::Paint,
 };

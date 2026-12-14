@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use crate::{
     groups::COLORS,
-    panes::{Axis, Kind, MAX_TRACKS, Tracks},
+    base::panes::{Axis, Kind, MAX_TRACKS, Tracks},
 };
 
 const HEADER: &str = "axon-session 1";

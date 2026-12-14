@@ -159,7 +159,7 @@ pub struct Config {
     pub opacity: Option<f32>,
     pub blur: bool,
     pub status_bar: bool,
-    pub lang: crate::i18n::Setting,
+    pub lang: crate::base::i18n::Setting,
 }
 
 pub fn path() -> Option<PathBuf> {
@@ -449,7 +449,7 @@ fn apply(cfg: &mut Config, key: &str, v: &str) -> Result<(), String> {
         "window.status_bar" => cfg.status_bar = boolean(v)?,
         "ui.language" => {
             let name = string(v)?;
-            cfg.lang = crate::i18n::Setting::from_name(&name).ok_or_else(|| format!("language is \"auto\", \"en\" or \"es\", not {name:?}"))?
+            cfg.lang = crate::base::i18n::Setting::from_name(&name).ok_or_else(|| format!("language is \"auto\", \"en\" or \"es\", not {name:?}"))?
         }
         "input.cursor" => {
             cfg.input.cursor = match string(v)?.as_str() {
@@ -530,10 +530,10 @@ mod tests {
 
     #[test]
     fn the_language_is_read_and_a_wrong_one_is_refused() {
-        assert_eq!(parsed("[ui]\nlanguage = \"es\"\n").0.lang, crate::i18n::Setting::Es);
-        assert_eq!(parsed("").0.lang, crate::i18n::Setting::Auto);
+        assert_eq!(parsed("[ui]\nlanguage = \"es\"\n").0.lang, crate::base::i18n::Setting::Es);
+        assert_eq!(parsed("").0.lang, crate::base::i18n::Setting::Auto);
         let (c, w) = parsed("[ui]\nlanguage = \"fr\"\n");
-        assert_eq!(c.lang, crate::i18n::Setting::Auto);
+        assert_eq!(c.lang, crate::base::i18n::Setting::Auto);
         assert_eq!(w.len(), 1);
     }
 
@@ -759,7 +759,7 @@ mod tests {
                 windows: WindowsCfg { tabs: TabsPos::Right, side: false, side_w: 260, scope: false, restore: false },
                 blur: true,
                 status_bar: false,
-                lang: crate::i18n::Setting::Es,
+                lang: crate::base::i18n::Setting::Es,
             }
         );
     }

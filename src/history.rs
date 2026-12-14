@@ -1,6 +1,6 @@
 use std::{collections::VecDeque, time::Instant};
 
-use crate::{agent::Agent, context::Context, ssh::Dest};
+use crate::{base::agent::Agent, context::Context, ssh::Dest};
 
 const KEEP: usize = 256;
 

@@ -11,12 +11,12 @@ identity of 0012 and the no-separators rule of 0015; ADR 0036 makes it the same 
 grid, no status bar by default, quiet chips, the reference's margins; ADR 0037 docks the prompt being typed at at the bottom, as the
 reference's composer): the title bar shares the glass of the grid, divided from it
 by a 1 px hairline. Decision records: `knowledge/decisions/interface/0021`, `0036` and `0037` (this look), `0020` (text), `0015`, `0014`
-(shadow, design board). The frame lives in `src/chrome.rs` and `src/soft.rs`; the tokens in `src/palette.rs`. **Look before and after every
+(shadow, design board). The frame lives in `src/chrome.rs` and `src/soft.rs`; the tokens in `src/base/palette.rs`. **Look before and after every
 visual change** on the design board: `scripts/design.sh --baseline` (keeps the current frames), change the code,
 `scripts/design.sh`, open `design/board.html` (backdrops, 1x/2x/4x pixel zoom, baseline/split compare). Its frames come
 from the real renderer.
 
-## Palette (source of truth: `src/palette.rs`)
+## Palette (source of truth: `src/base/palette.rs`)
 - Glass body `#0b0b0c` at `AXON_OPACITY` (`chrome::OPACITY` = 0.88 on `wl`); the desktop shows through. No compositor blur
   on GNOME: below ~0.85 the text of a window behind is readable through ours.
 - Text `#d9d9de`; secondary (`DIM`) `#74747d`; cursor `#f4f4f5`; selection `#4a3d27`; default background cells transparent.
@@ -75,7 +75,7 @@ from the real renderer.
   the first row, 14 below the last (16 above the status bar when it is on); a split pane has the same inside its 1 px border.
 
 ## Rules
-1. One accent (amber) and six hues, all from `palette.rs`; a new colour needs a reason the user gave. Chrome stays dark and quiet.
+1. One accent (amber) and six hues, all from `base/palette.rs`; a new colour needs a reason the user gave. Chrome stays dark and quiet.
 2. Everything in the frame is a function of position and `Ui`: no textures, masks or caches (rule 5).
 3. A frame change repaints only what it touches: title bar for hover/focus/title, whole frame for maximize.
 4. Cursor: solid white block; hollow when unfocused; no blinking by default (idle cost).

@@ -4,13 +4,13 @@ use crate::{
     config::FontCfg,
     field::{self, Edit, Field, H_BOX, Look},
     font::Fonts,
-    geom::{Rect, point_in},
-    i18n::{Str, tr},
+    base::geom::{Rect, point_in},
+    base::i18n::{Str, tr},
     icons::{self, Icon},
     input::sym,
     overlay::{Cap, Fade, Ink, PX, PX_HINT, PX_SMALL, PX_TITLE, Text, accent, dim, faint, fg, kbd},
     paint::{Paint, WHITE},
-    palette,
+    base::palette,
     plat::Key,
     ssh::{self, Check, Found, Host, Issue, IssueKind, Level, Problem},
 };
@@ -1388,7 +1388,7 @@ impl WithText for Field {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{i18n, plat::Mods};
+    use crate::{base::i18n, plat::Mods};
 
     fn sample() -> Vec<Host> {
         ssh::sample()

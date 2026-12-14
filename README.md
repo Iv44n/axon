@@ -203,7 +203,7 @@ backend only. The terminal beside the settings panel is the preview.
 The window's text (settings panel, status bar hints) is available in **English and Spanish**. `[ui] language`
 is `auto` (the default: Spanish when `LC_ALL`, `LC_MESSAGES` or `LANG` starts with `es`, English otherwise), `en` or `es`;
 the Language row of the settings panel's Windows page changes it live. The config file, the command line and the shell hooks stay
-in English. Strings live in `src/i18n.rs` (ADR 0022).
+in English. Strings live in `src/base/i18n.rs` (ADR 0022).
 
 ### Configuration file
 
@@ -294,7 +294,7 @@ stripes, checker), zooms to device pixels (1×, 2×, 4×) and compares against a
 
 ```sh
 scripts/design.sh --baseline   # keep the current frames as the baseline
-# ... change chrome.rs, palette.rs, soft.rs ...
+# ... change chrome.rs, base/palette.rs, soft.rs ...
 scripts/design.sh              # render the new frames, then open design/board.html
 ```
 
@@ -464,21 +464,21 @@ ADR 0039; not this machine, and a VM's numbers move from run to run)
 ```
 src/
 ├─ main.rs      picks the backend; the `winit` + `wgpu` fallback app
-├─ cell.rs      Cell format, flags, tile contract shared by the renderers
+├─ base/cell.rs      Cell format, flags, tile contract shared by the renderers
 ├─ font.rs      fonts, glyph table, special tiles (shared by the renderers)
 ├─ gpu.rs       wgpu, atlas, pipelines
 ├─ soft.rs      CPU renderer into an ARGB framebuffer
 ├─ chrome.rs    window frame: glass look, rounded corners, title bar, buttons, shadow, hit testing
-├─ palette.rs   the colour tokens (amber accent, six hues) and ANSI resolution
+├─ base/palette.rs   the colour tokens (amber accent, six hues) and ANSI resolution
 ├─ side.rs      the list of windows (panel or tabs): layout, groups, status icons, drag marks, painting
 ├─ dnd.rs       drag and drop in that list: what a drop means and the new order (pure)
-├─ panes.rs     the split layouts (columns, rows, grid) and the sizes of their columns and rows, focus order, the 20 x 5 minimum (pure); a group's windows are the panes
+├─ base/panes.rs     the split layouts (columns, rows, grid) and the sizes of their columns and rows, focus order, the 20 x 5 minimum (pure); a group's windows are the panes
 ├─ paint.rs     antialiased shapes composited into the framebuffer (settings panel, prompt chips)
 ├─ bar.rs       the prompt chips: layout, icons, painting over the reserved prompt line (grid's own font); a command's status
 ├─ cmap.rs      a font's character map narrowed to what the interface draws (the UI font parses ~900 glyphs, not ~2 900)
-├─ i18n.rs      the interface's strings in English and Spanish (`tr`), the language setting
+├─ base/i18n.rs      the interface's strings in English and Spanish (`tr`), the language setting
 ├─ history.rs   each prompt's chips as they were, and how long its command ran (the hook's title escapes)
-├─ agent.rs     the AI agents that run in a terminal (`claude`, `codex`, `agy`) by the command that starts them; pure
+├─ base/agent.rs     the AI agents that run in a terminal (`claude`, `codex`, `agy`) by the command that starts them; pure
 ├─ caret.rs     a click on the typed line: how many arrows move the shell's cursor to that cell; pure
 ├─ restore.rs   the session kept between runs: the file's format, where it lives, who owns it; pure
 ├─ context.rs   what the chips say: directory, git, Python, Kubernetes, time (read on a thread)

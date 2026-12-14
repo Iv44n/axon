@@ -8,9 +8,9 @@ use crate::{
     commands,
     groups::Group,
     hosts::{Effect, Hosts},
-    i18n::{Str, tr},
+    base::i18n::{Str, tr},
     menu::Menu,
-    panes,
+    base::panes,
     ssh::{self, Book, Dest, Form},
     view,
 };

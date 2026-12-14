@@ -10,15 +10,15 @@ use alacritty_terminal::{
 };
 
 use crate::{
-    agent::{Agent, State},
+    base::agent::{Agent, State},
     bar,
     chrome::{self, Ui},
     config::{Chip, FontCfg, Smoothing, TabsPos, WindowsCfg},
-    geom,
+    base::geom,
     context::Context,
     history::History,
-    i18n::{self, Lang},
-    palette, panes, session,
+    base::i18n::{self, Lang},
+    base::palette, base::panes, session,
     hosts::{Btn, Fld, Focus, Hit as HostHit, Hosts, Tool},
     settings::{self, Settings},
     ssh,
@@ -427,7 +427,7 @@ fn scenes() -> Vec<Scene> {
 fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
     i18n::set(s.lang);
     let mut soft = Soft::new(&s.font, s.opacity);
-    soft.cursor_color = crate::cell::pack(palette::CURSOR.r, palette::CURSOR.g, palette::CURSOR.b, 255);
+    soft.cursor_color = crate::base::cell::pack(palette::CURSOR.r, palette::CURSOR.g, palette::CURSOR.b, 255);
     soft.set_title(s.title.split_once('|').map_or(s.title, |t| t.0), s.title.split_once('|').map_or("", |t| t.1));
     soft.set_ui(s.ui);
     let (cw, ch) = soft.cell();
@@ -958,7 +958,7 @@ fn frames() {
 }
 
 fn tokens(frames: &str) -> String {
-    let hex = |c: crate::rgb::Rgb| format!("\"#{:02x}{:02x}{:02x}\"", c.r, c.g, c.b);
+    let hex = |c: crate::base::rgb::Rgb| format!("\"#{:02x}{:02x}{:02x}\"", c.r, c.g, c.b);
     let ansi: Vec<String> = (0..16).map(|i| hex(palette::named(i))).collect();
     let soft = Soft::new(&FontCfg::sized(PX), OPACITY);
     let (cw, ch) = soft.cell();

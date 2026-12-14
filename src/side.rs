@@ -1,13 +1,13 @@
 use crate::{
-    agent::{Agent, State},
+    base::agent::{Agent, State},
     chrome::TITLE_H,
     icons::{self, Icon},
     dnd::{Grab, Target},
     paint::{Paint, WHITE, seg},
-    geom::{Rect, inside},
+    base::geom::{Rect, inside},
     groups::GroupItem,
     overlay::dec,
-    palette::{self, group_color},
+    base::palette::{self, group_color},
     soft::Soft,
 };
 
@@ -1548,11 +1548,11 @@ mod tests {
         assert_eq!(Status::of([Idle, Failed]), Failed);
         assert_eq!(Status::of([Failed, Running, Idle]), Running, "a command running says more than a failed one");
         assert_eq!(Status::of([Running]), Running);
-        let (waits, works) = (Agent(crate::agent::Agent::Claude, State::Waiting), Agent(crate::agent::Agent::Claude, State::Working));
+        let (waits, works) = (Agent(crate::base::agent::Agent::Claude, State::Waiting), Agent(crate::base::agent::Agent::Claude, State::Working));
         assert_eq!(Status::of([Failed, works, Idle]), works, "an agent says more than a failure");
         assert_eq!(Status::of([works, Running]), Running, "a command running says more than an agent at work");
         assert_eq!(Status::of([Running, waits, works]), waits, "an agent waiting for the user says the most");
-        let other = Agent(crate::agent::Agent::Codex, State::Unknown);
+        let other = Agent(crate::base::agent::Agent::Codex, State::Unknown);
         assert_eq!(Status::of([other, works]), other, "the first of equals");
     }
 

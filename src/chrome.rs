@@ -1,4 +1,4 @@
-use crate::geom::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, SHADOW_BLUR, SHADOW_DY, margins};
+use crate::base::geom::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, SHADOW_BLUR, SHADOW_DY, margins};
 
 pub const OPACITY: f32 = 0.88;
 pub const RADIUS: f32 = 14.0;

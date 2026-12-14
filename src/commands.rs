@@ -1,7 +1,7 @@
 use crate::{
     config::TabsPos,
     groups::GroupItem,
-    i18n::{Str, tr},
+    base::i18n::{Str, tr},
     icons::Icon,
     list::{Entry, List, Mark},
 };

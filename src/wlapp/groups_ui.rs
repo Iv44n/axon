@@ -513,7 +513,7 @@ impl App {
         Some(true)
     }
 
-    fn rename_box(&self) -> Option<crate::geom::Rect> {
+    fn rename_box(&self) -> Option<crate::base::geom::Rect> {
         let r = self.rename.as_ref()?;
         let wi = self.win_index(r.win)?;
         let (lay, _) = self.list_layout()?;
@@ -525,7 +525,7 @@ impl App {
             self.finish_rename(true);
             return false;
         };
-        if !crate::geom::inside(b, x, y) {
+        if !crate::base::geom::inside(b, x, y) {
             self.finish_rename(true);
             return false;
         }

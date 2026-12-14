@@ -21,13 +21,13 @@ use alacritty_terminal::{
 mod windows_overview;
 
 use crate::{
-    agent, bar, caret,
+    base::agent, bar, caret,
     side,
     history::{self, History, Hook},
-    i18n::{self, Str, tr},
-    cell::pack,
+    base::i18n::{self, Str, tr},
+    base::cell::pack,
     chrome::{self, Hit, Ui},
-    geom::{self, EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP},
+    base::geom::{self, EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP},
     commands::{self, Cmd},
     config::{self, Chip, Config, FontCfg},
     context::{self, Context, Probe},
@@ -36,7 +36,7 @@ use crate::{
     input, mouse,
     overlay::{self, Click, Geo, Overlay, Ran, Reply, Stack},
     paint::Paint,
-    overlay_demo, overview, palette, panes, picker::Picker, session,
+    overlay_demo, overview, base::palette, base::panes, picker::Picker, session,
     hosts::Hosts,
     settings::{self, Effect, Settings},
     shell, ssh,

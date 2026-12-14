@@ -1,4 +1,4 @@
-use crate::rgb::Rgb;
+use crate::base::rgb::Rgb;
 
 const fn hex(v: u32) -> Rgb {
     Rgb { r: (v >> 16) as u8, g: (v >> 8) as u8, b: v as u8 }

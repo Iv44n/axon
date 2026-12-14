@@ -1,9 +1,9 @@
 use crate::{
-    agent::{Agent, State},
+    base::agent::{Agent, State},
     chrome::rounded_rect,
     config::Chip,
-    geom::mix3,
-    palette,
+    base::geom::mix3,
+    base::palette,
     paint::{Paint, WHITE, seg},
 };
 

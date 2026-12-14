@@ -3,7 +3,7 @@ use alacritty_terminal::{
     vte::ansi::{self, Color},
 };
 
-use crate::{palette, rgb::Rgb};
+use crate::{base::palette, base::rgb::Rgb};
 
 pub fn resolve(c: Color, colors: &Colors) -> Rgb {
     match c {
