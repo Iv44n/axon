@@ -8,7 +8,7 @@ description: Step-by-step recipes for extending axon - new keyboard shortcut, co
 Before any change: read `axon-architecture` (dependency rules) and, if it touches rendering, `axon-renderer`.
 
 ## New app keyboard shortcut
-1. App shortcuts (not sent to the shell) are intercepted in `App::handle_key` in `wlapp.rs` (keysyms from `platform/xkb.rs`), **before** `input::encode_key`; the `winit` fallback has its own copy in `window_event → KeyboardInput` in `main.rs` until stage E. Use `Ctrl+Shift+…` to avoid clashing with terminal apps.
+1. App shortcuts (not sent to the shell) are intercepted in `App::handle_key` in `app.rs` (keysyms from `platform/xkb.rs`), **before** `input::encode_key`; the `winit` fallback has its own copy in `window_event → KeyboardInput` in `main.rs` until stage E. Use `Ctrl+Shift+…` to avoid clashing with terminal apps.
 2. Implement the action as an `App` method (`copy`, `paste`, `zoom`, …), not inline.
 3. If a redraw is needed: `self.dirty = true` (the loop draws on the next frame callback).
 4. Document the shortcut in `CLAUDE.md` or the README.
@@ -19,9 +19,9 @@ Add it in `term/input.rs` (`encode_key`, a pure function of a resolved xkb key).
 
 ## Config option
 1. `config.rs` is the file (`~/.config/axon/config.toml`, own parser, [0016](../../../knowledge/decisions/interface/0016-config-file-font-settings.md)). Add the field to `Config` / `FontCfg`, its range constant, a line in `apply`, a test in `config.rs`, and a commented line in `assets/config.example` and the README.
-2. Never read config on the hot path: it loads at startup and on `Ctrl+Shift+R` (`App::reload` in `wlapp.rs`); a setting that changes the glyph bitmaps goes through `Fonts` (`set_px` / `raster`), so tiles are rebuilt and the renderers stay unchanged.
+2. Never read config on the hot path: it loads at startup and on `Ctrl+Shift+R` (`App::reload` in `app.rs`); a setting that changes the glyph bitmaps goes through `Fonts` (`set_px` / `raster`), so tiles are rebuilt and the renderers stay unchanged.
 3. The environment variables win over the file (`env_overrides`).
-4. A setting the user should change also gets a row in the settings panel (`settings.rs`, [0026](../../../knowledge/decisions/workspace/0026-docked-settings-panel.md)): a `Row` variant in `FONT_ROWS`, `INPUT_ROWS` or `WINDOWS_ROWS`, its `kind()` (picker, slider, switch, radios, chips), `label`, and for a slider `range`, `limits`, `Draft::get` / `store` / `text`; radios also `options`, `choose`, `chosen`; switches `flip` and their arm in `draw_body`; and a line in `changes()` with its file key. The panel applies each change at once and the app writes it (`wlapp.rs`: `apply`, `flush_save`), so the setting needs its effect in `App::apply`. Its tests need the new row.
+4. A setting the user should change also gets a row in the settings panel (`settings.rs`, [0026](../../../knowledge/decisions/workspace/0026-docked-settings-panel.md)): a `Row` variant in `FONT_ROWS`, `INPUT_ROWS` or `WINDOWS_ROWS`, its `kind()` (picker, slider, switch, radios, chips), `label`, and for a slider `range`, `limits`, `Draft::get` / `store` / `text`; radios also `options`, `choose`, `chosen`; switches `flip` and their arm in `draw_body`; and a line in `changes()` with its file key. The panel applies each change at once and the app writes it (`app.rs`: `apply`, `flush_save`), so the setting needs its effect in `App::apply`. Its tests need the new row.
 5. `axon config` writes `assets/config.example` as is (a test parses it with every line uncommented): keep it in step, and add the key to `describe` (`config show`).
 
 ## New chip for the prompt chips
@@ -34,13 +34,13 @@ Add it in `term/input.rs` (`encode_key`, a pure function of a resolved xkb key).
 Edit only `base/palette.rs` (`FG`, `BG`, `DIM`, `ACCENT`, the hues, `CURSOR`, `SELECTION_BG`, the `ANSI` table; the chip colours in `bar::colors` read them) and the gradient/border in `fs_bg`. Follow `axon-design-language`. Check the contrast of `ANSI[0]`/`ANSI[8]` on `BG`.
 
 ## Mouse support for applications (vim, tmux)
-Done for the `wl` backend: `term/mouse.rs` is the pure encoder (`encode(mode, Event, Mods, col, row)`: modes 1000/1002/1003, SGR 1006, UTF-8 1005, classic), tested without a window. `wlapp.rs` calls it from `report_button`, `on_pointer_move` (only when the cell changes) and `on_scroll`, and starts no selection while a program has the mouse (Shift gives it back). To add an event, extend `mouse::Event` and its test.
+Done for the `wl` backend: `term/mouse.rs` is the pure encoder (`encode(mode, Event, Mods, col, row)`: modes 1000/1002/1003, SGR 1006, UTF-8 1005, classic), tested without a window. `app.rs` calls it from `report_button`, `on_pointer_move` (only when the cell changes) and `on_scroll`, and starts no selection while a program has the mouse (Shift gives it back). To add an event, extend `mouse::Event` and its test.
 
 ## New event from the terminal (bell, notification, etc.)
 `TermEvent` arrives through `Ev::Term` in `user_event`. Add an arm there; keep the action off the PTY thread.
 
 ## New platform
-- Windows is done ([0039](../../../knowledge/decisions/core/0039-windows-port.md)): `platform/win32.rs` is the window layer, `platform.rs` the seam. macOS: the same: a window layer that gives `wlapp.rs` the `Plat` methods, a `Wake`, the keys as `platform::Key` (X11 keysyms for the special ones), the shell in `term/session.rs`, the font folders in `render/font.rs`; `alacritty_terminal::tty` already abstracts the PTY. Check `cargo check --target <triple>` first; a platform you cannot run needs a CI job that runs `AXON_SELFTEST` (`.github/workflows/windows.yml`). The crate denies `unsafe` ([0049](../../../knowledge/decisions/core/0049-no-unsafe-code.md)): the new window layer's system calls get `#![allow(unsafe_code)]` in that one module, as `platform/win32.rs` has, with the case made in an ADR; nothing else does (the `Wake` and the local time live in the window module too).
+- Windows is done ([0039](../../../knowledge/decisions/core/0039-windows-port.md)): `platform/win32.rs` is the window layer, `platform.rs` the seam. macOS: the same: a window layer that gives `app.rs` the `Plat` methods, a `Wake`, the keys as `platform::Key` (X11 keysyms for the special ones), the shell in `term/session.rs`, the font folders in `render/font.rs`; `alacritty_terminal::tty` already abstracts the PTY. Check `cargo check --target <triple>` first; a platform you cannot run needs a CI job that runs `AXON_SELFTEST` (`.github/workflows/windows.yml`). The crate denies `unsafe` ([0049](../../../knowledge/decisions/core/0049-no-unsafe-code.md)): the new window layer's system calls get `#![allow(unsafe_code)]` in that one module, as `platform/win32.rs` has, with the case made in an ADR; nothing else does (the `Wake` and the local time live in the window module too).
 - Change `PresentMode`/alpha only with evidence.
 
 ## Definition of done for any change

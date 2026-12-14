@@ -1,5 +1,5 @@
 # The Windows port (ADR 0039) cannot be run anywhere but on Windows, so this does it: builds, runs the app's own
-# self-test (AXON_SELFTEST: the real window and a real PowerShell through ConPTY; see src/wlapp/selftest.rs), keeps what
+# self-test (AXON_SELFTEST: the real window and a real PowerShell through ConPTY; see src/app/selftest.rs), keeps what
 # it saw (the report and a screenshot of the window) as artifacts, then runs the unit tests.
 name: Windows
 

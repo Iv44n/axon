@@ -507,7 +507,7 @@ src/
 ├─ platform/wayland.rs        own Wayland client: wire protocol, window, shm buffers (their mapping: one of the three places allowed `unsafe`, ADR 0049) (Linux)
 ├─ platform/win32.rs       own Win32 window: layered, per-pixel alpha, own move/resize, keys, clipboard (Windows, ADR 0039)
 ├─ x11/app.rs  the `winit` + `wgpu` app, the X11 fallback (Linux)
-├─ wlapp.rs     the app on plat + render/soft.rs, on both systems: windows (a group's are shown split), keyboard, pointer, clipboard, one wait loop
+├─ app.rs     the app on plat + render/soft.rs, on both systems: windows (a group's are shown split), keyboard, pointer, clipboard, one wait loop
 │  ├─ selftest.rs          `AXON_SELFTEST`: the app tests itself in CI
 │  ├─ groups_ui.rs         windows, groups, menus, rename and undo: what owns the shells
 │  ├─ hosts_ui.rs          the panel of servers, the app's side: connect, save, import, export; what the hook says of an ssh

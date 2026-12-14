@@ -1,4 +1,5 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+mod app;
 mod base;
 mod chips;
 mod cli;
@@ -13,7 +14,6 @@ mod settings;
 mod term;
 mod ui;
 mod upgrade;
-mod wlapp;
 mod workspace;
 #[cfg(target_os = "linux")]
 mod x11;
@@ -26,14 +26,14 @@ fn main() {
         std::process::exit(code);
     }
     #[cfg(windows)]
-    if !wlapp::run() {
+    if !app::run() {
         std::process::exit(1);
     }
     #[cfg(target_os = "linux")]
     {
         let backend = std::env::var("AXON_BACKEND")
             .unwrap_or_else(|_| if std::env::var_os("WAYLAND_DISPLAY").is_some() { "wl".into() } else { "winit".into() });
-        if backend == "wl" && wlapp::run() {
+        if backend == "wl" && app::run() {
             return;
         }
         x11::app::run();
