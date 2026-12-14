@@ -28,14 +28,14 @@ fn incremental_repaint_matches_a_full_one() {
         if fb.len() != w * h {
             fb = vec![0xdead_beef; w * h];
         }
-        Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(&mut term, out.as_bytes());
+        Processor::<crate::term::StdSyncHandler>::new().advance(&mut term, out.as_bytes());
         soft.set_title(title, "");
         soft.set_ui(ui);
         view.build(&mut term, ui.focused, &mut Target { soft: &mut soft, fb: &mut fb, w, h });
 
         let mut fresh = Soft::new(&FontCfg::sized(PX), OPACITY);
         let mut fresh_term = new(&fresh);
-        Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(&mut fresh_term, input.as_bytes());
+        Processor::<crate::term::StdSyncHandler>::new().advance(&mut fresh_term, input.as_bytes());
         fresh.set_title(title, "");
         fresh.set_ui(ui);
         let mut full = vec![0u32; w * h];
@@ -96,7 +96,7 @@ fn the_docked_panel_survives_the_grid_repainting_beside_it() {
     let (mut view, mut fb, mut seen) = (View::new(), vec![0xdead_beefu32; w * h], String::new());
     for (n, (out, page, changed)) in steps.into_iter().enumerate() {
         seen.push_str(out);
-        Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(&mut term, out.as_bytes());
+        Processor::<crate::term::StdSyncHandler>::new().advance(&mut term, out.as_bytes());
         soft.set_ui(Ui { prefs: true, ..Ui::IDLE });
         view.build(&mut term, true, &mut Target { soft: &mut soft, fb: &mut fb, w, h });
         if soft.last_full || changed {
@@ -105,7 +105,7 @@ fn the_docked_panel_survives_the_grid_repainting_beside_it() {
         }
 
         let (mut fresh, mut fterm) = make();
-        Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(&mut fterm, seen.as_bytes());
+        Processor::<crate::term::StdSyncHandler>::new().advance(&mut fterm, seen.as_bytes());
         fresh.set_ui(Ui { prefs: true, ..Ui::IDLE });
         let mut full = vec![0u32; w * h];
         View::new().build(&mut fterm, true, &mut Target { soft: &mut fresh, fb: &mut full, w, h });
@@ -142,7 +142,7 @@ fn a_toast_fading_over_the_window_repaints_only_its_box_like_a_full_frame() {
     for (n, (ms, out)) in steps.into_iter().enumerate() {
         let now = t0 + Duration::from_millis(ms);
         seen.push_str(out);
-        Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(&mut term, out.as_bytes());
+        Processor::<crate::term::StdSyncHandler>::new().advance(&mut term, out.as_bytes());
         stack.tick(now);
         let now_extent = stack.extent(g);
         match std::mem::replace(&mut extent, now_extent).to_restore(now_extent) {
@@ -161,7 +161,7 @@ fn a_toast_fading_over_the_window_repaints_only_its_box_like_a_full_frame() {
         stack.draw(&mut fb, (w, h), (ml, mt), g, now);
 
         let (mut fresh, mut fterm) = make();
-        Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(&mut fterm, seen.as_bytes());
+        Processor::<crate::term::StdSyncHandler>::new().advance(&mut fterm, seen.as_bytes());
         let mut full = vec![0u32; w * h];
         View::new().build(&mut fterm, true, &mut Target { soft: &mut fresh, fb: &mut full, w, h });
         stack.draw(&mut full, (w, h), (ml, mt), g, now);
@@ -202,7 +202,7 @@ fn chips_repaint_incrementally_like_a_full_frame() {
     let t0 = std::time::Instant::now();
     for (i, (out, on, came, change)) in steps.iter().enumerate() {
         seen.push_str(out);
-        Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(&mut term, out.as_bytes());
+        Processor::<crate::term::StdSyncHandler>::new().advance(&mut term, out.as_bytes());
         if let Some((n, status)) = *came {
             if n > 1 {
                 history.start(t0);
@@ -216,7 +216,7 @@ fn chips_repaint_incrementally_like_a_full_frame() {
         chips_state.paint(&history, &chips, &view, &mut soft, &mut fb, (w, h));
 
         let (mut fsoft, mut fterm) = make();
-        Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(&mut fterm, seen.as_bytes());
+        Processor::<crate::term::StdSyncHandler>::new().advance(&mut fterm, seen.as_bytes());
         let mut full = vec![0u32; w * h];
         let (mut fchips, mut fview) = (bar::Chips::default(), View::new());
         fchips.frame(*on, true, &history, &mut fterm, &mut fview, &mut fsoft, &mut full, (w, h), true, None);
@@ -270,7 +270,7 @@ fn panes_repaint_incrementally_like_a_full_frame() {
         let ws = soft.workspace(W, H);
         let g = soft.grid(panes::rect(kind, n, i, ws, &panes::Tracks::EVEN), n > 1);
         let mut t = Term::new(Config::default(), &session::Size { cols: g.cols, rows: g.rows }, VoidListener);
-        Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(&mut t, text.as_bytes());
+        Processor::<crate::term::StdSyncHandler>::new().advance(&mut t, text.as_bytes());
         t
     };
     let kind = panes::Kind::Grid;
@@ -293,7 +293,7 @@ fn panes_repaint_incrementally_like_a_full_frame() {
     for (n, (focus, cross, out)) in plan.into_iter().enumerate() {
         let to = (focus + 2) % 3;
         texts[to].push_str(out);
-        Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(&mut panes[to].term, out.as_bytes());
+        Processor::<crate::term::StdSyncHandler>::new().advance(&mut panes[to].term, out.as_bytes());
         frame(&mut soft, &mut panes, &mut fb, kind, focus, cross, last_cross);
         last_cross = cross;
 

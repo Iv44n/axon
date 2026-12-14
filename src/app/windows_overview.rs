@@ -1,8 +1,4 @@
-use alacritty_terminal::{
-    grid::Dimensions,
-    index::{Column, Line},
-    term::cell::Flags,
-};
+use crate::term::{Dimensions, Column, Line, Flags};
 
 use super::groups_ui::Spawn;
 use super::*;
@@ -16,7 +12,7 @@ pub(super) fn pane_tail(p: &Pane, rows: usize, out: &mut String) -> bool {
     true
 }
 
-fn term_tail<L: alacritty_terminal::event::EventListener>(t: &Term<L>, rows: usize, out: &mut String) {
+fn term_tail<L: crate::term::EventListener>(t: &Term<L>, rows: usize, out: &mut String) {
     let g = t.grid();
     let (lines, cols) = (t.screen_lines() as i32, t.columns());
     if lines == 0 || cols == 0 || rows == 0 {
@@ -196,13 +192,13 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use alacritty_terminal::{event::VoidListener, term::Config, vte::ansi::Processor};
+    use crate::term::{VoidListener, Config, Processor};
 
     use super::*;
 
     fn term(cols: usize, rows: usize, output: &str) -> Term<VoidListener> {
         let mut t = Term::new(Config::default(), &session::Size { cols, rows }, VoidListener);
-        Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(&mut t, output.as_bytes());
+        Processor::<crate::term::StdSyncHandler>::new().advance(&mut t, output.as_bytes());
         t
     }
 

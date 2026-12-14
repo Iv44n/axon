@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use alacritty_terminal::event::Notify;
+use crate::term::Notify;
 
 use super::{App, groups_ui::Spawn};
 use crate::{
@@ -214,7 +214,7 @@ impl App {
         let pane = self.wins[self.cur].pane();
         let mut t = pane.term.lock();
         if t.grid().display_offset() > 0 {
-            t.scroll_display(alacritty_terminal::grid::Scroll::Bottom);
+            t.scroll_display(crate::term::Scroll::Bottom);
         }
         t.selection = None;
         drop(t);

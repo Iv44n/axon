@@ -8,16 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use alacritty_terminal::{
-    Term,
-    event::{Event as TermEvent, EventListener, Notify, WindowSize},
-    event_loop::Notifier,
-    grid::Scroll,
-    index::{Column, Line, Point, Side},
-    selection::{Selection, SelectionType},
-    sync::FairMutex,
-    term::TermMode,
-};
+use crate::term::{Term, Event as TermEvent, EventListener, Notify, WindowSize, Notifier, Scroll, Column, Line, Point, Side, Selection, SelectionType, FairMutex, TermMode};
 
 use crate::{
     base::agent, chips::bar, term::caret,
@@ -216,7 +207,7 @@ impl Drop for Pane {
         for f in [&self.report, &self.flag].into_iter().flatten() {
             let _ = std::fs::remove_file(f);
         }
-        let _ = self.pty.0.send(alacritty_terminal::event_loop::Msg::Shutdown);
+        let _ = self.pty.0.send(crate::term::Msg::Shutdown);
     }
 }
 

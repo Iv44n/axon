@@ -1,13 +1,6 @@
 #![cfg(test)]
 
-use alacritty_terminal::{
-    Term,
-    event::VoidListener,
-    index::{Column, Line, Point, Side},
-    selection::{Selection, SelectionType},
-    term::Config,
-    vte::ansi::Processor,
-};
+use crate::term::{Term, VoidListener, Column, Line, Point, Side, Selection, SelectionType, Config, Processor};
 
 use crate::{
     base::agent::{Agent, State},
@@ -456,7 +449,7 @@ fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
         soft.set_status("zsh", "main", grids[ps.focus].cols, grids[ps.focus].rows);
         for (i, g) in grids.iter().enumerate() {
             let mut term = Term::new(Config::default(), &session::Size { cols: g.cols, rows: g.rows }, VoidListener);
-            Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(&mut term, pane_text(i).as_bytes());
+            Processor::<crate::term::StdSyncHandler>::new().advance(&mut term, pane_text(i).as_bytes());
             soft.select(i);
             soft.set_dim(if i == ps.focus { 255 } else { UNFOCUSED });
             let hover = s.hover.filter(|_| i == ps.focus).and_then(|l| crate::term::view::fold(&term, true).row(l as i32));

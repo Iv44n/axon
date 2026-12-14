@@ -1,4 +1,4 @@
-use crate::{base::cell, config, x11::gpu, chips::history, term::input, base::palette, term::session, term::view};
+use crate::{base::cell, config, x11::gpu, chips::history, x11::input, base::palette, term::session, term::view};
 
 use std::{
     sync::{
@@ -8,16 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use alacritty_terminal::{
-    Term,
-    event::{Event as TermEvent, EventListener, Notify, WindowSize},
-    event_loop::Notifier,
-    grid::Scroll,
-    index::{Column, Point, Side},
-    selection::{Selection, SelectionType},
-    sync::FairMutex,
-    term::{TermMode, viewport_to_point},
-};
+use crate::term::{Term, Event as TermEvent, EventListener, Notify, WindowSize, Notifier, Scroll, Column, Point, Side, Selection, SelectionType, FairMutex, TermMode, viewport_to_point};
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalPosition},

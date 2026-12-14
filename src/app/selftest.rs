@@ -4,10 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use alacritty_terminal::{
-    grid::Dimensions,
-    index::{Column, Line, Point},
-};
+use crate::term::{Dimensions, Column, Line, Point};
 
 use super::*;
 

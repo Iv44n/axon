@@ -1,4 +1,4 @@
-use alacritty_terminal::{Term, event::EventListener, grid::Dimensions};
+use crate::term::{Term, EventListener, Dimensions};
 
 use crate::{
     base::cell::{Cell, Glyphs, pack},
@@ -328,7 +328,7 @@ impl Chips {
 }
 
 fn used_cols<L: EventListener>(term: &Term<L>, line: i32) -> usize {
-    use alacritty_terminal::index::{Column, Line};
+    use crate::term::{Column, Line};
     let grid = term.grid();
     let line = Line(line);
     let cols = term.columns();
