@@ -1,7 +1,3 @@
-//! The overlay kit's frames for the design board: each primitive in each state it has (a field empty, typed,
-//! with a selection; a list unfiltered, filtered with its matches lit, scrolled, with nothing found; a menu;
-//! a toast; a dialog), in English and Spanish, painted over the real window by the same `Stack` the app uses.
-//! `design::frames` writes them next to the window's own scenes.
 use std::time::{Duration, Instant};
 
 use super::{H, W, Scene, render, scenes};
@@ -15,7 +11,6 @@ use crate::{
     plat::{Key, Mods},
 };
 
-/// What a scene shows: an overlay built when it is drawn (the language is set by then), or a toast.
 enum Show {
     Overlay(fn() -> Box<dyn Overlay>),
     Toast,
@@ -28,7 +23,6 @@ struct Def {
     show: Show,
 }
 
-/// One rendered scene: the whole frame, premultiplied `Argb8888`.
 pub struct Frame {
     pub name: &'static str,
     pub label: &'static str,
@@ -41,15 +35,12 @@ fn shift(sym: u32) -> Key {
     Key { sym, mods: Mods { shift: true, ..Mods::default() }, ..Key::default() }
 }
 
-/// The three looks of a field with a text typed in each: a group's name, a filter, the palette's input.
 fn typed(d: &mut Dialog) {
     d.field_mut(0).set("arcton");
     d.field_mut(1).set("arcton");
     d.field_mut(2).set("split columns");
 }
 
-/// The command palette over a window of three in a group and one apart, `query` typed and row `sel` selected. The
-/// overview is listed as it will be with the overview screen (ADR 0027: the app lists it once it has one).
 fn palette(query: &str, sel: usize) -> Box<dyn Overlay> {
     let (wins, groups) = commands::sample();
     let state = commands::State { wins: &wins, hosts: &[], groups: &groups, cur: 0, panes: 1, split: (1, 1), overview: true };
@@ -114,11 +105,9 @@ fn defs() -> Vec<Def> {
     ]
 }
 
-/// Paints one scene over the window frame.
 fn build(def: &Def) -> Frame {
     let base = Scene { lang: def.lang, ..scenes().remove(0) };
     let (mut fb, w, h) = render(&base);
-    // The window's own render puts the language back; the overlay is built and drawn in this one.
     i18n::set(def.lang);
     let (ml, mt, _) = geom::margins(false);
     let g = Geo { w: W as i32, h: H as i32, square: false };
@@ -127,7 +116,6 @@ fn build(def: &Def) -> Frame {
         Show::Overlay(f) => stack.open(overlay_demo::TAG, f()),
         Show::Toast => stack.toast(tr(Str::OvToastClosed), Some(tr(Str::OvUndo)), overlay_demo::CMD_UNDO, t0),
     }
-    // Two seconds in: every fade is over and a toast is at its full strength.
     stack.draw(&mut fb, (w, h), (ml, mt), g, t0 + Duration::from_secs(2));
     i18n::set(Lang::En);
     Frame { name: def.name, label: def.label, fb, w, h }
@@ -137,9 +125,6 @@ pub fn frames() -> Vec<Frame> {
     defs().iter().map(build).collect()
 }
 
-/// Every scene paints something over the window and nothing over the title bar, and every name is its own.
-/// The Spanish ones are drawn only by `design::frames`: the language is one process-wide byte and a test
-/// that switched it would change what the tests running beside it draw.
 #[test]
 fn every_overlay_scene_paints_over_the_window_and_leaves_the_title_bar_alone() {
     let (ml, mt, _) = geom::margins(false);
@@ -154,7 +139,6 @@ fn every_overlay_scene_paints_over_the_window_and_leaves_the_title_bar_alone() {
         assert_eq!((f.w, f.h), (plain.1, plain.2));
         let changed = f.fb.iter().zip(&plain.0).filter(|(a, b)| a != b).count();
         assert!(changed > 3000, "{}: only {changed} pixels differ from the bare window", def.name);
-        // The title bar is outside every overlay (the toast and the menus are well below it).
         let bar = |fb: &[u32]| (mt + 2..mt + chrome::TITLE_H - 2).flat_map(|y| fb[y * f.w + ml + 130..y * f.w + ml + 700].to_vec()).collect::<Vec<u32>>();
         assert_eq!(bar(&f.fb), bar(&plain.0), "{}: the title bar changed", def.name);
     }

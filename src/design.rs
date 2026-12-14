@@ -1,13 +1,3 @@
-//! Frames for the design board (`design/board.html`, `scripts/design.sh`).
-//!
-//! Renders the real window, through `view.rs`, `soft.rs` and `chrome.rs`, in a fixed set of scenes
-//! and writes each one as a PNG with alpha, so the board can put it over any backdrop and show
-//! exactly what the compositor would. Also writes `frames.js`: the scene list and the design
-//! tokens (sizes, palette) read from the code, so the board never restates a number by hand.
-//!
-//! `frames` is test-only and `#[ignore]`d: it writes files into the tree. The PNG encoder is a small
-//! own one (per-row filter, then deflate with fixed Huffman codes and run matches), enough for UI
-//! pictures. The same scenes drive `incremental_repaint_matches_a_full_one`, which runs always.
 #![cfg(test)]
 
 use alacritty_terminal::{
@@ -41,7 +31,6 @@ mod group_scenes;
 mod overlay_scenes;
 mod overview_scenes;
 
-/// Window size of every scene, in logical pixels (the frame adds the shadow margin around it).
 const W: u32 = 900;
 const H: u32 = 620;
 const PX: f32 = 15.0;
@@ -74,10 +63,6 @@ black red green yellow blue magenta cyan white\r\n\
 \x20selected text shows the selection colour\r\n\
 \x1b[1;32muser@axon\x1b[0m:\x1b[1;34m~\x1b[0m$ ";
 
-/// What the shell's hook makes of the demo session: every prompt becomes a reserved line above, numbered in the
-/// colour of its concealed cell, and a bare `$` with the concealed space after it (`shell::BASH_HOOK`); the
-/// last one has `typed` after it.
-/// The prompt's `$` as the shell's hook prints it: bold, in the accent colour (`context.rs`).
 const DOLLAR: &str = "\x1b[1;38;2;255;180;84m$\x1b[0m";
 
 fn with_hook(typed: &str) -> String {
@@ -92,20 +77,16 @@ fn with_hook(typed: &str) -> String {
     out + typed
 }
 
-/// What pane `i` of a split window shows: the demo session in the first, shorter ones in the others, every
-/// prompt marked the way the shell's hook marks it (so the chips go over them).
 fn pane_text(i: usize) -> String {
     let p = |n: u32| format!("\x1b[8;38;2;0;0;{n}m \x1b[0m\r\n{DOLLAR}\x1b[8m \x1b[0m");
     match i % 4 {
         0 => with_hook(""),
-        // Prompts 1 and 3 ran fine, 2 failed (`demo_history`), 4 is the one being typed at.
         1 => format!("{}ls\r\n\x1b[1;34msrc\x1b[0m  \x1b[1;34mknowledge\x1b[0m  Cargo.toml\r\n{}git status\r\nOn branch main\r\nnothing to commit, working tree clean\r\n{}", p(1), p(3), p(4)),
         2 => format!("{}cargo test\r\n\x1b[1;32m   Compiling\x1b[0m axon v0.1.0\r\ntest result: \x1b[32mok\x1b[0m. 211 passed\r\n{}\x1b[31mfailed\x1b[0m\r\n{}", p(1), p(2), p(4)),
         _ => format!("{}htop\r\n  PID USER   %CPU %MEM\r\n 4212 alice   3.1  0.9 axon\r\n{}", p(1), p(4)),
     }
 }
 
-/// The status icon of pane `i`'s row in the board's panel: a command running in the second, a failed one in the fourth.
 fn pane_status(i: usize) -> Status {
     match i {
         1 => Status::Running,
@@ -114,10 +95,6 @@ fn pane_status(i: usize) -> Status {
     }
 }
 
-/// A group split into panes (ADR 0034: a split is the windows of a group): how many windows, how they are arranged,
-/// which is on screen and the cross shown at a pane's corner (the pane, and whether the pointer is on it). `resize`
-/// moves boundaries before the frame is drawn, as drags would (ADR 0045: the boundary, and where along its axis its gap
-/// goes, as a share of the workspace); `edge` is the boundary the pointer is on, and whether it drags it.
 #[derive(Clone, Copy)]
 struct PaneScene {
     n: usize,
@@ -129,7 +106,6 @@ struct PaneScene {
 }
 
 impl PaneScene {
-    /// The sizes the scene's drags give, in the workspace `ws`, with the app's minimum.
     fn tracks(&self, ws: panes::Rect, soft: &Soft) -> panes::Tracks {
         let mut t = panes::Tracks::EVEN;
         let (min_w, min_h) = soft.min_pane(panes::MIN_COLS, panes::MIN_ROWS);
@@ -141,7 +117,6 @@ impl PaneScene {
     }
 }
 
-/// The records of the demo session's prompts: the first command ran in 12 ms, the second failed after 1.5 s.
 fn demo_history(ctx: &Context) -> History {
     let (mut h, t) = (History::default(), std::time::Instant::now());
     h.prompt(1, 0, t, ctx);
@@ -154,22 +129,15 @@ fn demo_history(ctx: &Context) -> History {
     h
 }
 
-/// The settings panel in a scene: the page shown, the row the keyboard is on, what is under the pointer, what
-/// has been typed into a number's box, and so on. The panel's data (fonts installed, values) is fixed so the
-/// board looks the same on every machine.
 struct Prefs {
     page: settings::Page,
     sel: usize,
     hover: settings::Hit,
     typing: &'static str,
-    /// A chip held mid-drag, and where the pointer is in the body's content.
     hold: Option<(Chip, (i32, i32))>,
-    /// The blur switch: on, and whether the compositor offers blur.
     blur: (bool, bool),
     windows: WindowsCfg,
-    /// Pixels the body is scrolled by the wheel.
     scroll: i32,
-    /// The keyboard is on the panel (its selected row is lit), or on its tab bar (a ring round the active tab).
     focus: bool,
     tabs: bool,
 }
@@ -178,8 +146,6 @@ fn prefs(page: settings::Page, sel: usize, hover: settings::Hit) -> Option<Prefs
     Some(Prefs { page, sel, hover, typing: "", hold: None, blur: (false, true), windows: WindowsCfg::default(), scroll: 0, focus: true, tabs: false })
 }
 
-/// Where the pointer is in a drag scene: over a window's row or tab, or a group's header or chip, at a fraction of
-/// its box (across the panel, along the tabs), or past the last of the list.
 #[derive(Clone, Copy)]
 enum Over {
     Win(usize, f32),
@@ -187,17 +153,12 @@ enum Over {
     Blank,
 }
 
-/// A window or group being dragged in the list, and where the pointer is: the drop's mark is what the real
-/// `Layout::target` and `mark` say of that spot.
 #[derive(Clone, Copy)]
 struct DragScene {
     grab: crate::dnd::Grab,
     over: Over,
 }
 
-/// What the scenes of the list of windows add to the board's made-up session (arcton: three windows, servidor
-/// and pruebas among them; "~" in none; docs: one): the tabs list the groups, the first group is folded, what
-/// each window says about its commands, how far the spinners have turned, and a drag in progress.
 #[derive(Clone, Copy)]
 struct ListScene {
     grouped_tabs: bool,
@@ -205,19 +166,14 @@ struct ListScene {
     status: [Status; 5],
     phase: f32,
     drag: Option<DragScene>,
-    /// After painting the list at `phase`, turn the spinners to this phase the way the app does between full paints.
     respin: Option<f32>,
-    /// The tabs at the top scrolled to start at this entry.
     first: usize,
 }
 
 const NO_LIST: ListScene = ListScene { grouped_tabs: false, fold0: false, status: [Status::Idle; 5], phase: 0.125, drag: None, respin: None, first: 0 };
 
-/// The reference's session: servidor runs a command, pruebas failed one.
 const BUSY: [Status; 5] = [Status::Idle, Status::Running, Status::Failed, Status::Idle, Status::Idle];
 
-/// The agents: arcton runs Claude at work (its mark faint), servidor Claude waiting for the user (a dot on its mark),
-/// pruebas Codex, the home Antigravity (their titles say nothing), notas a command that is busy (its ring turns, theirs do not).
 const AGENTS: [Status; 5] = [
     Status::Agent(Agent::Claude, State::Working),
     Status::Agent(Agent::Claude, State::Waiting),
@@ -233,48 +189,31 @@ struct Scene {
     ui: Ui,
     opacity: f32,
     font: FontCfg,
-    /// The settings panel docked beside the grid.
     prefs: Option<Prefs>,
     title: &'static str,
     input: &'static str,
-    /// The language of the interface texts.
     lang: Lang,
-    /// Select `len` cells of this grid line, starting at column 1.
     select: Option<(i32, usize)>,
-    /// The prompt chips: what they say, and which are listed. The last prompt of `input` is marked
-    /// the way the shell's hook marks it (`prompt`).
     bar: Option<(Context, Vec<Chip>)>,
-    /// The list of windows: where it is, and what the pointer is over. The windows are made up.
     side: Option<(crate::config::TabsPos, Option<crate::side::Part>)>,
-    /// The second group of the panel is folded.
     folded: bool,
-    /// The first window is split into panes (`side` lists them, or shows their number in its tab).
     panes: Option<PaneScene>,
-    /// A window's name being edited in its row: the window, the text, and whether it is all selected (else the caret
-    /// is at its end).
     edit: Option<(usize, &'static str, bool)>,
     list: ListScene,
-    /// The terminal line the pointer is over, in the grid: the status of the command whose block that is shows.
     hover: Option<usize>,
-    /// The panel of SSH servers docked beside the grid (where the settings go), over the sample servers, and what the
-    /// scene does to it (`hosts_scene`).
     hosts: Option<HostsScene>,
 }
 
-/// The panel of servers in a scene: over which servers, and what is done to it.
 #[derive(Clone, Copy)]
 struct HostsScene {
     book: fn() -> Vec<ssh::Host>,
     setup: fn(&mut Hosts, &[ssh::Host]),
 }
 
-/// The panel over the sample servers.
 fn hs(setup: fn(&mut Hosts, &[ssh::Host])) -> Option<HostsScene> {
     Some(HostsScene { book: sample_hosts, setup })
 }
 
-/// The servers of the panel's scenes (the reference's four): `web` has a session open, `produccion` was used three hours
-/// ago, `db` yesterday, `staging` never. The times are from now, so every machine shows the same words.
 fn sample_hosts() -> Vec<ssh::Host> {
     let mut h = ssh::sample();
     let now = ssh::now();
@@ -284,10 +223,8 @@ fn sample_hosts() -> Vec<ssh::Host> {
     h
 }
 
-/// The reference's session with a window in an ssh session to `web` (the one in no group): a cyan dot, the alias as its name.
 const REMOTE: [Status; 5] = [Status::Idle, Status::Running, Status::Idle, Status::Remote, Status::Idle];
 
-/// What the bar says in the board's scenes: made-up values, the same on every machine.
 fn sample_context() -> Context {
     let mut c = Context::default();
     for (chip, t) in [
@@ -306,7 +243,6 @@ fn sample_context() -> Context {
     c
 }
 
-/// The window title: the name (bold) and the place (dim), split at `|`.
 const TITLE: &str = "arcton|~/lab/apps/arcton";
 
 fn scenes() -> Vec<Scene> {
@@ -342,9 +278,7 @@ fn scenes() -> Vec<Scene> {
     let bar_cursor: &'static str = Box::leak(format!("{SHELL}\x1b[6 q").into_boxed_str());
     let underline_cursor: &'static str = Box::leak(format!("{SHELL}\x1b[4 q").into_boxed_str());
     let font = |weight, letter_spacing, line_height| FontCfg { weight, letter_spacing, line_height, ..FontCfg::sized(PX) };
-    // The settings panel is open: the gear in the title bar is lit.
     let open = Ui { prefs: true, ..Ui::IDLE };
-    // The panel of servers is open: its button is lit, and the windows' panel is shown.
     let hosts_ui = Ui { hosts: true, side: 2, ..Ui::IDLE };
     use settings::{Hit, Page, Row};
     vec![
@@ -490,7 +424,6 @@ fn scenes() -> Vec<Scene> {
     ]
 }
 
-/// Renders a scene; returns the frame (premultiplied `Argb8888`) and its size.
 fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
     i18n::set(s.lang);
     let mut soft = Soft::new(&s.font, s.opacity);
@@ -501,7 +434,6 @@ fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
     let side_w = if matches!(s.side, Some((TabsPos::Left | TabsPos::Right, _))) { 220 } else { 0 };
     let tabs = s.side.map_or(TabsPos::Left, |(pos, _)| pos);
     let prefs_w = if s.prefs.is_some() || s.hosts.is_some() { crate::soft::Dock::panel_width(W) } else { 0 };
-    // The settings are at the edge opposite the windows' panel (`wlapp::docks`).
     soft.set_docks(Dock { w: side_w, left: tabs != TabsPos::Right }, Dock { w: prefs_w, left: tabs == TabsPos::Right });
     if s.side.is_some() {
         soft.set_tabs_top(tabs == TabsPos::Top);
@@ -512,7 +444,6 @@ fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
     let mut fb = vec![0u32; w * h];
     let (ctx, chips) = s.bar.clone().unwrap_or_default();
     if let Some(ps) = s.panes {
-        // A window split into panes: each has a terminal of the size of its own box, and is drawn in turn.
         let ws = soft.workspace(W, H);
         let t = ps.tracks(ws, &soft);
         let slots: Vec<Slot> = (0..ps.n).map(|i| Slot { rect: panes::rect(ps.kind, ps.n, i, ws, &t), focus: i == ps.focus, framed: ps.n > 1 }).collect();
@@ -551,8 +482,6 @@ fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
         c.paint(&history, &chips, &view, &mut soft, &mut fb, (w, h));
     }
     if let Some((pos, hover)) = s.side {
-        // The windows the panel lists. With a split, the group "arcton" is the split: a window for each pane (ADR 0034), then
-        // the one in no group and the other group's; else the reference's session.
         const NAMES: [&str; 12] = ["arcton", "servidor", "pruebas", "logs", "build", "docs", "api", "web", "db", "cache", "queue", "cron"];
         let (rows, win_group, cur): (Vec<(&str, bool, bool, Status)>, Vec<Option<usize>>, usize) = match s.panes {
             Some(ps) => {
@@ -564,7 +493,6 @@ fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
             }
             None => {
                 let titles = [("arcton", true, false), ("servidor", false, false), ("pruebas", false, true), ("~", false, false), ("notas", false, false)];
-                // A window in an ssh session is named after its server (`web`), as the app labels it.
                 let rows = titles.into_iter().zip(s.list.status).map(|((t, sel, un), st)| (if st == Status::Remote { "web" } else { t }, sel, un, st)).collect();
                 (rows, vec![Some(0), Some(0), Some(0), None, Some(1)], 0)
             }
@@ -572,13 +500,10 @@ fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
         let members = win_group.iter().filter(|g| **g == Some(0)).count();
         let mut items = crate::side::Items::default();
         for (i, &(title, selected, unread, st)) in rows.iter().enumerate() {
-            // A window being renamed has no title under its field.
             let title = if s.edit.is_some_and(|(wi, ..)| wi == i) { "" } else { title };
             items.push_win(title, selected, unread, 0, st);
         }
-        // The reference's session: a group of three windows, one in none, and a folded group of one.
         let group = |name: &str, color, collapsed, count, busy| crate::groups::GroupItem { id: 0, name: name.to_string(), color, collapsed, count, busy, label_w: 0 };
-        // A folded group is busy while a window in it runs a command: the windows 0 to 2 are in the first, 4 in the second.
         let running = |ws: &[usize]| ws.iter().any(|&w| s.list.status[w] == Status::Running);
         let mut groups = [group("arcton", 1, s.list.fold0, members, s.list.fold0 && running(&[0, 1, 2])), group("docs", 3, s.folded, 1, s.folded && running(&[4]))];
         crate::side::measure(&mut groups, &soft);
@@ -587,7 +512,6 @@ fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
         let edit = s.edit.map(|(wi, text, all)| (wi, text, text.chars().count(), all.then(|| (0, text.chars().count()))));
         let top = matches!((pos, soft.side_rect()), (TabsPos::Top, _) | (_, None));
         let entries = if top && !s.list.grouped_tabs {
-            // The older scenes: one tab for each window, none grouped.
             (0..items.len()).map(|win| crate::side::Entry::Row { win, grouped: false }).collect()
         } else if top {
             crate::side::top_entries(&win_group, &folds, cur)
@@ -596,7 +520,6 @@ fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
         };
         let (x0, x1) = (chrome::TABS_X0 as i32, W as i32 - chrome::TABS_FROM_RIGHT as i32);
         let panel = soft.side_rect().map(|rect| (rect, ((rect.0 - ox) as i32, (rect.1 - oy) as i32, (rect.2 - rect.0) as i32, (rect.3 - rect.1) as i32)));
-        // The drag, if any: the pointer at its place in the list, and what the real layout makes of it.
         let layout = match panel {
             Some((_, b)) if !top => crate::side::Layout::Side { x0: b.0, y0: b.1, w: b.2, entries: &entries },
             _ => crate::side::Layout::Top { x0, x1, entries: &entries, groups: &groups, first: s.list.first },
@@ -640,7 +563,6 @@ fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
         }
     }
     if let (Some(pf), Some(rect), Some(b)) = (&s.prefs, soft.prefs_rect(), soft.prefs_box((W, H))) {
-        // Fixed fonts, not whatever is installed: the board must look the same on every machine.
         let families = vec![("DejaVu Sans Mono".to_string(), "/x/a.ttf".into()), ("JetBrains Mono".to_string(), "/x/b.ttf".into())];
         let input = match &s.bar {
             Some((_, chips)) => crate::config::InputCfg { inline: true, chips: chips.clone(), clock24: false, ..Default::default() },
@@ -675,8 +597,6 @@ fn render(s: &Scene) -> (Vec<u32>, usize, usize) {
     (fb, w, h)
 }
 
-/// The renderer repaints only what changed (rows, the title bar) and leaves the shadow margin
-/// alone between full repaints; after every step that must equal painting from scratch.
 #[test]
 fn incremental_repaint_matches_a_full_one() {
     let steps: [(Ui, &str, &str); 7] = [
@@ -703,7 +623,7 @@ fn incremental_repaint_matches_a_full_one() {
         let (ml, mt, mb) = geom::margins(ui.maximized);
         let (w, h) = (W as usize + 2 * ml, H as usize + mt + mb);
         if fb.len() != w * h {
-            fb = vec![0xdead_beef; w * h]; // a new buffer holds garbage until painted
+            fb = vec![0xdead_beef; w * h];
         }
         Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(&mut term, out.as_bytes());
         soft.set_title(title, "");
@@ -722,8 +642,6 @@ fn incremental_repaint_matches_a_full_one() {
     }
 }
 
-/// The spinners turn between full paints by painting only the rings (`side::paint_spin`): whatever the list shows,
-/// that is the frame painting everything at the new phase would give.
 #[test]
 fn turning_the_spinners_matches_painting_the_list_again() {
     let names: Vec<&str> = scenes().iter().filter(|s| s.list.status.contains(&Status::Running) || s.panes.is_some_and(|p| p.n > 1)).map(|s| s.name).collect();
@@ -743,12 +661,9 @@ fn turning_the_spinners_matches_painting_the_list_again() {
     }
 }
 
-/// The settings panel is painted in its own box when the frame is whole or when it changed, over a grid
-/// that is repainted row by row: whatever the order, the frame is the one painted from scratch.
 #[test]
 fn the_docked_panel_survives_the_grid_repainting_beside_it() {
     use crate::settings::Page;
-    // (what the terminal prints, the page the panel shows, whether the panel changed in this step)
     let steps: [(&str, Page, bool); 6] = [
         (SHELL, Page::Font, true),
         ("\r\nmore output\r\n$ ", Page::Font, false),
@@ -798,9 +713,6 @@ fn the_docked_panel_survives_the_grid_repainting_beside_it() {
     }
 }
 
-/// A toast fades in, stays and fades out over the window, with the terminal printing under it. Under it the frame
-/// gives back only the toast's box (`Soft::restore` and the rows it touches), and still the picture is the one painted
-/// from scratch with the toast at that moment: the translucent pixels of the frame before are not piled up.
 #[test]
 fn a_toast_fading_over_the_window_repaints_only_its_box_like_a_full_frame() {
     use std::time::{Duration, Instant};
@@ -820,7 +732,6 @@ fn a_toast_fading_over_the_window_repaints_only_its_box_like_a_full_frame() {
     let t0 = Instant::now();
     let mut stack = Stack::default();
     stack.toast("Closed \u{ab}arcton\u{bb}", Some("Undo"), 1, t0);
-    // When (ms after the toast was shown) and what the terminal printed since the frame before.
     let steps: [(u64, &str); 8] = [(0, SHELL), (60, ""), (130, "\r\n$ ls\r\n"), (400, ""), (3000, "x"), (6300, ""), (6420, "\r\nmore output\r\n"), (6600, "")];
     let (mut soft, mut term) = make();
     let (mut view, mut fb, mut seen, mut extent) = (View::new(), vec![0xdead_beefu32; w * h], String::new(), Extent::Nothing);
@@ -830,7 +741,6 @@ fn a_toast_fading_over_the_window_repaints_only_its_box_like_a_full_frame() {
         seen.push_str(out);
         Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(&mut term, out.as_bytes());
         stack.tick(now);
-        // What the app does before painting a frame (`wlapp::give_back_to_overlays`).
         let now_extent = stack.extent(g);
         match std::mem::replace(&mut extent, now_extent).to_restore(now_extent) {
             None => {}
@@ -858,17 +768,12 @@ fn a_toast_fading_over_the_window_repaints_only_its_box_like_a_full_frame() {
     assert!(partial >= 6, "the fade was painted part by part, not a window each time ({partial} of {} frames)", steps.len());
 }
 
-/// The prompt chips are drawn over rows the terminal did not change, so painting row by row must still
-/// give exactly what painting everything gives: when a prompt moves or scrolls away, when text is typed after
-/// it, when a command's result arrives, when the newest prompt's chips change and when they are switched
-/// off and on. Old prompts keep their chips and their status.
 #[test]
 fn chips_repaint_incrementally_like_a_full_frame() {
     let prompt = |n: u32| format!("\x1b[8;38;2;0;0;{n}m \x1b[0m\r\nme$ \x1b[8m \x1b[0m");
     let mut other = sample_context();
     other.text[Chip::Dir as usize] = "~/elsewhere".into();
     let chips = [Chip::Time, Chip::Dir, Chip::Branch, Chip::Changes];
-    // (what the terminal prints, chips on, a prompt that came with the status of the command before it, the newest chips change)
     type Step = (String, bool, Option<(u32, i32)>, bool);
     let steps: Vec<Step> = vec![
         (format!("first\r\n{}", prompt(1)), true, Some((1, 0)), false),
@@ -918,9 +823,6 @@ fn chips_repaint_incrementally_like_a_full_frame() {
     }
 }
 
-/// Split panes are repainted row by row like one grid: output in one pane, the focus moving (which repaints the
-/// frame: borders, ring and dimming change), a pane closing and the cross at a pane's corner coming and going
-/// must still give exactly what painting everything from scratch gives.
 #[test]
 fn panes_repaint_incrementally_like_a_full_frame() {
     struct Pane {
@@ -935,8 +837,6 @@ fn panes_repaint_incrementally_like_a_full_frame() {
     };
     let (ml, mt, mb) = geom::margins(false);
     let (w, h) = (W as usize + 2 * ml, H as usize + mt + mb);
-    // One frame of the panes `n` in `kind` with the focus on `focus` and the cross on pane `cross`, from the
-    // texts each pane has been given: `keep` panes carry their state over, the others are built from scratch.
     let frame = |soft: &mut Soft, panes: &mut Vec<Pane>, fb: &mut Vec<u32>, kind: panes::Kind, focus: usize, cross: Option<usize>, last_cross: Option<usize>| {
         let n = panes.len();
         let ws = soft.workspace(W, H);
@@ -970,8 +870,6 @@ fn panes_repaint_incrementally_like_a_full_frame() {
         Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(&mut t, text.as_bytes());
         t
     };
-    // Three panes in a grid; each step is (the focus, the pane showing its cross, output for the pane two after
-    // the focused one: never the focused pane, so a pane without the focus is shown changing too).
     let kind = panes::Kind::Grid;
     let scroll = "\r\n".repeat(30) + "scrolled\r\n";
     let plan: [(usize, Option<usize>, &str); 7] = [
@@ -990,7 +888,6 @@ fn panes_repaint_incrementally_like_a_full_frame() {
     let mut fb = vec![0xdead_beefu32; w * h];
     let mut last_cross = None;
     for (n, (focus, cross, out)) in plan.into_iter().enumerate() {
-        // The output goes to the pane before the focus: another pane than the one with the focus must repaint too.
         let to = (focus + 2) % 3;
         texts[to].push_str(out);
         Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new().advance(&mut panes[to].term, out.as_bytes());
@@ -1006,8 +903,6 @@ fn panes_repaint_incrementally_like_a_full_frame() {
     }
 }
 
-/// Cells a program paints in the terminal's own background colour are glass, like default ones:
-/// a theme that sets it explicitly must not leave an opaque block on the window.
 #[test]
 fn background_coloured_cells_are_glass() {
     let paint = |input: &str| {
@@ -1018,7 +913,6 @@ fn background_coloured_cells_are_glass() {
     let explicit = format!("\x1b[48;2;{};{};{}m          \x1b[0m\r\n\x1b[41m          \x1b[0m", bg.r, bg.g, bg.b);
     let (glass, painted) = (paint("          \r\n          "), paint(&explicit));
     let diff = glass.iter().zip(&painted).filter(|(a, b)| a != b).count();
-    // Only the red row differs (10 cells), and no pixel of the background-coloured row.
     let (cw, ch) = Soft::new(&FontCfg::sized(PX), OPACITY).cell();
     assert_eq!(diff, (10 * cw * ch) as usize);
 }
@@ -1032,14 +926,12 @@ fn frames() {
     for s in scenes() {
         let (fb, w, h) = render(&s);
         std::fs::write(dir.join(format!("{}.png", s.name)), png(&fb, w, h)).unwrap();
-        // `ox`, `oy`: where the window starts in the frame (the shadow margin).
         let (ox, oy, _) = geom::margins(s.ui.maximized);
         list += &format!(
             "    {{ name: {:?}, label: {:?}, group: {:?}, w: {w}, h: {h}, ox: {ox}, oy: {oy}, opacity: {} }},\n",
             s.name, s.label, s.group, s.opacity
         );
     }
-    // The overlay kit's scenes (`design/overlay_scenes.rs`), over the same window.
     let (ox, oy, _) = geom::margins(false);
     for f in overlay_scenes::frames() {
         std::fs::write(dir.join(format!("{}.png", f.name)), png(&f.fb, f.w, f.h)).unwrap();
@@ -1048,7 +940,6 @@ fn frames() {
             f.name, f.label, f.w, f.h
         );
     }
-    // The overview of windows (`design/overview_scenes.rs`).
     for f in overview_scenes::frames() {
         std::fs::write(dir.join(format!("{}.png", f.name)), png(&f.fb, f.w, f.h)).unwrap();
         list += &format!(
@@ -1056,7 +947,6 @@ fn frames() {
             f.name, f.label, f.w, f.h
         );
     }
-    // The group dialog, the context menus, the rename field and the toasts of the window list (`design/group_scenes.rs`).
     for f in group_scenes::frames() {
         std::fs::write(dir.join(format!("{}.png", f.name)), png(&f.fb, f.w, f.h)).unwrap();
         list += &format!(
@@ -1067,7 +957,6 @@ fn frames() {
     std::fs::write(dir.join("frames.js"), tokens(&list)).unwrap();
 }
 
-/// `frames.js`: the scenes and the tokens the board shows, straight from the constants.
 fn tokens(frames: &str) -> String {
     let hex = |c: crate::rgb::Rgb| format!("\"#{:02x}{:02x}{:02x}\"", c.r, c.g, c.b);
     let ansi: Vec<String> = (0..16).map(|i| hex(palette::named(i))).collect();
@@ -1097,9 +986,6 @@ window.AXON_DESIGN = {{\n  stamp: {stamp:?},\n  window: {{ w: {W}, h: {H} }},\n 
     )
 }
 
-// ------------------------------------------------------------------- png --
-
-/// PNG of a premultiplied `Argb8888` frame (PNG wants straight alpha).
 fn png(fb: &[u32], w: usize, h: usize) -> Vec<u8> {
     let stride = w * 4;
     let mut rgba = Vec::with_capacity(stride * h);
@@ -1108,7 +994,6 @@ fn png(fb: &[u32], w: usize, h: usize) -> Vec<u8> {
         let un = |c: u32| if a == 0 { 0 } else { ((c * 255 + a / 2) / a).min(255) as u8 };
         rgba.extend_from_slice(&[un((px >> 16) & 255), un((px >> 8) & 255), un(px & 255), a as u8]);
     }
-    // Per row, the filter (none, sub, up) with the smallest sum of magnitudes.
     let mut raw = Vec::with_capacity((stride + 1) * h);
     let mut row = vec![0u8; stride];
     for y in 0..h {
@@ -1133,7 +1018,7 @@ fn png(fb: &[u32], w: usize, h: usize) -> Vec<u8> {
     let mut ihdr = Vec::new();
     ihdr.extend((w as u32).to_be_bytes());
     ihdr.extend((h as u32).to_be_bytes());
-    ihdr.extend([8, 6, 0, 0, 0]); // 8 bits, RGBA, deflate, adaptive filters, no interlace
+    ihdr.extend([8, 6, 0, 0, 0]);
     chunk(&mut out, b"IHDR", &ihdr);
     chunk(&mut out, b"IDAT", &z);
     chunk(&mut out, b"IEND", &[]);
@@ -1181,7 +1066,6 @@ fn adler32(data: &[u8]) -> u32 {
     b << 16 | a
 }
 
-/// Bits written least significant first, as deflate packs them.
 struct Bits {
     out: Vec<u8>,
     acc: u32,
@@ -1199,13 +1083,11 @@ impl Bits {
         }
     }
 
-    /// A Huffman code: most significant bit first.
     fn code(&mut self, code: u32, len: u32) {
         let rev = (0..len).fold(0, |r, i| r | ((code >> i) & 1) << (len - 1 - i));
         self.put(rev, len);
     }
 
-    /// A literal/length symbol in the fixed code (RFC 1951 3.2.6).
     fn sym(&mut self, v: u32) {
         match v {
             0..=143 => self.code(0x30 + v, 8),
@@ -1219,12 +1101,10 @@ impl Bits {
 const LEN_BASE: [u16; 29] = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
 const LEN_EXTRA: [u8; 29] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
 
-/// One fixed-Huffman block. The only matches are runs of the previous byte (distance 1): after
-/// the row filters, flat UI areas are long runs of zeros, which is where nearly all the bytes are.
 fn deflate(data: &[u8]) -> Vec<u8> {
     let mut b = Bits { out: Vec::with_capacity(data.len() / 8), acc: 0, n: 0 };
-    b.put(1, 1); // final block
-    b.put(1, 2); // fixed Huffman codes
+    b.put(1, 1);
+    b.put(1, 2);
     let mut i = 0;
     while i < data.len() {
         let mut run = 0;
@@ -1237,14 +1117,14 @@ fn deflate(data: &[u8]) -> Vec<u8> {
             let k = LEN_BASE.iter().rposition(|&l| l as usize <= run).unwrap();
             b.sym(257 + k as u32);
             b.put((run - LEN_BASE[k] as usize) as u32, LEN_EXTRA[k] as u32);
-            b.code(0, 5); // distance code 0: distance 1
+            b.code(0, 5);
             i += run;
         } else {
             b.sym(data[i] as u32);
             i += 1;
         }
     }
-    b.sym(256); // end of block
+    b.sym(256);
     if b.n > 0 {
         b.out.push(b.acc as u8);
     }
@@ -1253,8 +1133,6 @@ fn deflate(data: &[u8]) -> Vec<u8> {
 
 #[test]
 fn png_header_and_checksums() {
-    // The deflate stream itself is checked against a real decoder when the frames are made
-    // (scripts/design.sh); here the framing and the two checksums against their reference values.
     let fb = [0xff00_0000u32, 0xff00_0000, 0xff00_0000, 0x8080_8080, 0, 0xffff_ffff];
     let p = png(&fb, 3, 2);
     assert_eq!(&p[..8], b"\x89PNG\r\n\x1a\n");
@@ -1263,7 +1141,6 @@ fn png_header_and_checksums() {
     assert_eq!(crc32(b"123456789"), 0xcbf4_3926);
 }
 
-/// The status bar costs rows, draws text and a hairline in the bottom strip, and leaves the rest alone.
 #[test]
 fn the_status_bar_takes_rows_and_draws_its_text_in_the_bottom_strip() {
     let (on, off) = (
@@ -1291,6 +1168,5 @@ fn the_status_bar_takes_rows_and_draws_its_text_in_the_bottom_strip() {
     let strip = (h - mb - chrome::STATUS_H)..(h - mb);
     let diff = |rows: std::ops::Range<usize>| rows.flat_map(|y| (0..w).map(move |x| y * w + x)).filter(|&i| with[i] != without[i]).count();
     assert!(diff(strip.clone()) > 800, "the strip has text and keycaps: {} pixels differ", diff(strip.clone()));
-    // The two windows have different grids, so the area above the bar is not compared; the title bar is the same.
     assert_eq!(diff(20..chrome::TITLE_H - 4), 0, "the title bar does not depend on the status bar");
 }

@@ -1,7 +1,3 @@
-//! The overview of windows on the design board: the same window the other scenes use, its panel of windows
-//! beside the workspace, and the overview painted over the workspace by the same `Stack` the app uses, with the
-//! terminals' text made up (`Fake` is the board's `overlay::Grid`). English and Spanish, the panel hidden, the
-//! settings docked, a filter typed, the pointer over a card, the keyboard on another, the end of the list.
 use std::time::{Duration, Instant};
 
 use super::{H, OPACITY, PX, Scene, W, render, scenes};
@@ -18,14 +14,10 @@ use crate::{
     soft::Soft,
 };
 
-/// What the board's window shows around the overview.
 #[derive(Clone, Copy)]
 enum Around {
-    /// The panel of windows at the left, as in the `side` scene.
     Panel,
-    /// The panel hidden: the overview has the whole width.
     Plain,
-    /// The panel of windows and the settings docked: a narrow workspace.
     Docked,
 }
 
@@ -40,7 +32,6 @@ impl Around {
         Scene { lang, ..base }
     }
 
-    /// The workspace in the window: what `Soft::workspace` says for these panels, and the status bar under it.
     fn area(self) -> Rect {
         let status = 28;
         let top = chrome::TITLE_H as i32;
@@ -52,7 +43,6 @@ impl Around {
     }
 }
 
-/// The windows of the board's panel (arcton, servidor, pruebas, notas, ~) with what each says in its card.
 fn windows() -> (Vec<Card>, Vec<Group>) {
     let card = |id, title: &str, group, status, unread, panes, meta: &str| Card {
         id,
@@ -75,7 +65,6 @@ fn windows() -> (Vec<Card>, Vec<Group>) {
     (cards, vec![Group { name: "arcton".into(), color: 1 }, Group { name: "docs".into(), color: 3 }])
 }
 
-/// Ten windows in two groups and none (the reference's capture without its panel).
 fn many() -> (Vec<Card>, Vec<Group>) {
     let (mut cards, mut groups) = windows();
     let more = [(6, "api", 2, Status::Running), (7, "tests", 2, Status::Idle), (8, "logs", 2, Status::Idle), (9, "scratch", 5, Status::Idle), (10, "git", 5, Status::Failed)];
@@ -84,12 +73,10 @@ fn many() -> (Vec<Card>, Vec<Group>) {
         cards.push(Card { id, group: g, title: title.into(), meta: "~/lab/apps/api \u{b7} dev".into(), status, panes: 1, ..Card::default() });
     }
     groups.push(Group { name: "api".into(), color: 2 });
-    // The panel keeps a group's windows together: the groups first, the windows in none last.
     cards.sort_by_key(|c| c.group.map_or(usize::MAX, usize::from));
     (cards, groups)
 }
 
-/// The last rows of each window's terminal, and whether a command runs in it.
 fn terminal(id: u32) -> (&'static str, bool) {
     match id {
         1 => ("$ git log --oneline\na3f9c21 (HEAD -> main) adds the overview of windows\n91be07d improves the terminal's ui\n5c2d8e4 first structure of axon\n$", false),
@@ -101,18 +88,15 @@ fn terminal(id: u32) -> (&'static str, bool) {
     }
 }
 
-/// The board's `overlay::Grid`: made-up text, painted with a `Soft`'s font (the app's reads its terminals).
 struct Fake {
     soft: Soft,
     scratch: Vec<u8>,
 }
 
 impl Fake {
-    /// A renderer for a `w` x `h` frame, the size the scene is drawn in.
     fn new(w: usize, h: usize, ui: Ui) -> Fake {
         let mut soft = Soft::new(&FontCfg::sized(PX), OPACITY);
         soft.set_ui(ui);
-        // Only the framebuffer's size is wanted from the call; its picture is thrown away.
         soft.begin_frame(&mut vec![0u32; w * h], w, h, 1, 1, &crate::cell::Fold::default());
         Fake { soft, scratch: Vec::new() }
     }
@@ -146,7 +130,6 @@ struct Def {
     build: fn(Rect) -> Overview,
 }
 
-/// The frame of a scene: the whole window, premultiplied `Argb8888`.
 pub struct Frame {
     pub name: &'static str,
     pub label: &'static str,
@@ -218,14 +201,12 @@ fn build(def: &Def) -> Frame {
     let base = def.around.scene(def.lang);
     let ui = base.ui;
     let (mut fb, w, h) = render(&base);
-    // The window's own render puts the language back; the overview is built and drawn in this one.
     i18n::set(def.lang);
     let (ml, mt, _) = geom::margins(false);
     let g = Geo { w: W as i32, h: H as i32, square: false };
     let (mut stack, t0) = (Stack::default(), Instant::now());
     stack.open(overview::TAG, Box::new((def.build)(def.around.area())));
     let mut grid = Fake::new(w, h, ui);
-    // Two seconds in: the fade is over.
     stack.draw_with(&mut fb, (w, h), (ml, mt), g, t0 + Duration::from_secs(2), &mut grid);
     i18n::set(Lang::En);
     Frame { name: def.name, label: def.label, fb, w, h }
@@ -235,9 +216,6 @@ pub fn frames() -> Vec<Frame> {
     defs().iter().map(build).collect()
 }
 
-/// Every scene paints over the workspace and leaves the panel of windows, the title bar and the status bar
-/// as the plain window has them. The Spanish ones are drawn only by `design::frames` (the language is one
-/// process-wide byte).
 #[test]
 fn every_overview_scene_paints_over_its_workspace_only() {
     let mut names = std::collections::HashSet::new();

@@ -1,9 +1,3 @@
-//! The design board's frames of the window list's screens ([0029](../../knowledge/decisions/workspace/0029-group-dialog-menus-rename-toasts.md)):
-//! the group dialog (new, with its error lines, with the windows ticked, the development template, edit mode, in
-//! Spanish), the context menus of a window, a group and the empty list, a window's name being edited in its
-//! row or tab, and the toasts of a close and of a group made. Each is painted over the real window and panel by
-//! the same `Stack` the app uses; the menus and dialogs are the real ones with made-up windows.
-//! `design::frames` writes them next to the others.
 use std::time::{Duration, Instant};
 
 use super::{H, W, Scene, render, scenes};
@@ -18,11 +12,9 @@ use crate::{
     side::Part,
 };
 
-/// What a scene shows over the window.
 enum Show {
     Overlay(fn() -> Box<dyn Overlay>),
     Toast(fn() -> (String, Option<&'static str>)),
-    /// Only what the scene itself draws (a field in a row).
     Plain,
 }
 
@@ -30,13 +22,11 @@ struct Def {
     name: &'static str,
     label: &'static str,
     lang: Lang,
-    /// The window scene of `design.rs` it is painted on, and what it changes in it.
     base: &'static str,
     tweak: fn(Scene) -> Scene,
     show: Show,
 }
 
-/// One rendered scene: the whole frame, premultiplied `Argb8888`.
 pub struct Frame {
     pub name: &'static str,
     pub label: &'static str,
@@ -45,7 +35,6 @@ pub struct Frame {
     pub h: usize,
 }
 
-/// The windows the dialog lists: the reference's session (a group of three, the home folder, the window on screen).
 fn windows() -> Vec<WinRow> {
     let row = |id, title: &str, place: &str, group: Option<(&str, u8)>| WinRow { id, title: title.into(), place: place.into(), group: group.map(|(n, c)| (n.to_string(), c)) };
     vec![
@@ -105,12 +94,10 @@ fn defs() -> Vec<Def> {
     ]
 }
 
-/// Paints one scene over the window frame.
 fn build(def: &Def) -> Frame {
     let base = scenes().into_iter().find(|s| s.name == def.base).expect("a scene of the board");
     let scene = Scene { lang: def.lang, ..(def.tweak)(base) };
     let (mut fb, w, h) = render(&scene);
-    // The window's own render puts the language back; the overlay is built and drawn in this one.
     i18n::set(def.lang);
     let (ml, mt, _) = geom::margins(false);
     let g = Geo { w: W as i32, h: H as i32, square: false };
@@ -123,7 +110,6 @@ fn build(def: &Def) -> Frame {
         }
         Show::Plain => {}
     }
-    // Two seconds in: every fade is over and a toast is at its full strength.
     stack.draw(&mut fb, (w, h), (ml, mt), g, t0 + Duration::from_secs(2));
     i18n::set(Lang::En);
     Frame { name: def.name, label: def.label, fb, w, h }
@@ -133,9 +119,6 @@ pub fn frames() -> Vec<Frame> {
     defs().iter().map(build).collect()
 }
 
-/// Every scene paints something its window scene does not, every name is its own, and the dialogs and menus leave the
-/// title bar alone. The Spanish ones are drawn only by `design::frames`: the language is one process-wide byte and a
-/// test that switched it would change what the tests running beside it draw.
 #[test]
 fn every_group_scene_paints_something_over_its_window_scene() {
     let (ml, mt, _) = geom::margins(false);

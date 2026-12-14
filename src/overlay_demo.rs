@@ -1,10 +1,3 @@
-//! The kit's own screens: a dialog with a field (`AXON_DEMO_OVERLAY=modal`), the three looks of a field
-//! (`field`), a palette-shaped picker (`list`), a context menu (`menu`) and a toast (`toast`). They exist to
-//! see and try each primitive in the real window and on the design board, and they are the usage example
-//! for new screens: the palette is the `Picker` with real entries (`commands::build`, ADR 0027), the group dialog
-//! is a `Dialog` with more rows (`group_dialog.rs`, ADR 0029), a window's menu is a `Menu` with its commands
-//! (`ctxmenu.rs`).
-
 use std::time::Instant;
 
 use crate::{
@@ -21,15 +14,12 @@ use crate::{
     plat::Key,
 };
 
-/// The tag the demo overlays are opened under, and the commands they run.
 pub const TAG: u32 = 0x4f56_4552;
 pub const CMD_CREATE: u32 = 100;
 pub const CMD_UNDO: u32 = 101;
 
-/// The names `AXON_DEMO_OVERLAY` takes.
 pub const KINDS: [&str; 5] = ["field", "list", "menu", "toast", "modal"];
 
-/// Opens the demo named `kind` on the stack. False if there is no such demo.
 pub fn open(kind: &str, st: &mut Stack, g: Geo, now: Instant) -> bool {
     match kind {
         "field" => st.open(TAG, Box::new(Dialog::new(Shape::Fields))),
@@ -42,8 +32,6 @@ pub fn open(kind: &str, st: &mut Stack, g: Geo, now: Instant) -> bool {
     true
 }
 
-/// The reference's menu of a window: items with shortcuts, a heading, the groups with their colours and a
-/// check, and two destructive ones, the last disabled.
 pub fn window_menu(x: i32, y: i32) -> Menu {
     Menu::at(x, y)
         .item(tr(Str::OvMenuRename), "F2", 1, 0)
@@ -59,25 +47,18 @@ pub fn window_menu(x: i32, y: i32) -> Menu {
         .item(tr(Str::OvMenuCloseOthers), "", 21, menu::DANGER | menu::DISABLED)
 }
 
-// ------------------------------------------------------------------ dialog --
-
-/// What a `Dialog` shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {
-    /// A card with the three looks of a field, one under the other.
     Fields,
-    /// The reference's group dialog: a title and a hint, one field, a footer with two buttons.
     Group,
 }
 
-/// A modal card with fields and, in the group dialog, buttons: Tab moves between fields, Enter creates.
 pub struct Dialog {
     modal: Modal,
     shape: Shape,
     fields: Vec<Field>,
     focus: usize,
     clicks: Clicks,
-    /// The button under the pointer and the one pressed (0 cancel, 1 create).
     over: Option<usize>,
     armed: Option<usize>,
 }
@@ -94,14 +75,12 @@ impl Dialog {
         Dialog { modal, shape, fields, focus: 0, clicks: Clicks::default(), over: None, armed: None }
     }
 
-    /// Already faded in (the design board's frames).
     #[cfg(test)]
     pub fn shown(mut self) -> Dialog {
         self.modal.fade = crate::overlay::Fade::full();
         self
     }
 
-    /// Field `i` (to give it a text or a selection) and the focus (the design board's frames).
     #[cfg(test)]
     pub fn field_mut(&mut self, i: usize) -> &mut Field {
         &mut self.fields[i]
@@ -113,14 +92,12 @@ impl Dialog {
         self
     }
 
-    /// The footer button under the pointer, 0 cancel or 1 create (the design board's frames).
     #[cfg(test)]
     pub fn lit(mut self, b: usize) -> Dialog {
         self.over = Some(b);
         self
     }
 
-    /// The fields' boxes in the card at `card`, with their look and label.
     fn field_rects(&self, (x, y, w, _): Rect) -> [(Rect, Look, Option<&'static str>); 3] {
         match self.shape {
             Shape::Group => {
@@ -141,7 +118,6 @@ impl Dialog {
         self.fields.len()
     }
 
-    /// The footer buttons: cancel, then the primary one at the right edge.
     fn buttons(&self, (x, y, w, h): Rect, cx: &Cx) -> [Rect; 2] {
         let (cancel, create) = (tr(Str::Cancel), tr(Str::OvCreateGroup));
         let (cw, pw) = (button_width(cx.text, cancel), button_width(cx.text, create));
@@ -264,10 +240,6 @@ impl Overlay for Dialog {
     }
 }
 
-// ------------------------------------------------------------------ picker --
-
-/// The kit's sample palette (`AXON_DEMO_OVERLAY=list`): the reference's shape with ten entries, seven actions, two
-/// windows and a group. The real palette is `picker::Picker` over `commands::build`.
 pub fn picker() -> Picker {
     let mut list = List::default();
     let (actions, windows, groups) = (tr(Str::OvGroupActions), tr(Str::Windows), tr(Str::OvGroupGroups));
@@ -353,16 +325,13 @@ mod tests {
         assert_eq!(d.button(click(at(create), false), &cx), Out::Run(CMD_CREATE));
         assert_eq!(d.button(click(at(cancel), true), &cx), Out::Redraw);
         assert_eq!(d.button(click(at(cancel), false), &cx), Out::Close);
-        // Pressed on one, released on the other: nothing.
         d.button(click(at(cancel), true), &cx);
         assert_eq!(d.button(click(at(create), false), &cx), Out::None);
-        // The field takes the click, with the caret where it was clicked.
         let (r, ..) = d.field_rects(card)[0];
         d.fields[0].set("hello");
         d.button(click(((r.0 + 13) as f32, (r.1 + 18) as f32), true), &cx);
         assert_eq!(d.fields[0].caret(), 0);
         assert_eq!(d.cursor((r.0 + 20) as f32, (r.1 + 18) as f32, &cx), Cursor::Text);
-        // Dragging along the text selects it; letting go ends the drag.
         assert_eq!(d.pointer((r.0 + 13 + 200) as f32, (r.1 + 18) as f32, &cx), Out::Redraw);
         assert_eq!(d.fields[0].selected(), "hello");
         d.button(click((0.0, 0.0), false), &cx);
@@ -385,7 +354,6 @@ mod tests {
             assert!(fb.iter().filter(|&&px| px >> 24 != 0).count() > 100_000, "a scrim and a card");
             assert_eq!(fb[10 * 900 + 450], 0, "the title bar is left alone");
         }
-        // Not yet shown: invisible on the first frame.
         let fresh = render(&Dialog::new(Shape::Group));
         assert!(fresh.iter().all(|&px| px == 0));
     }
