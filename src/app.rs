@@ -2,7 +2,7 @@ use std::{
     collections::VecDeque,
     path::PathBuf,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
@@ -83,12 +83,12 @@ impl EventListener for Proxy {
             }
             TermEvent::Title(t) if history::parse(&t).is_some() => {
                 if let Some(h) = history::parse(&t) {
-                    self.hooks.lock().unwrap().push_back((Instant::now(), h));
+                    self.hooks.lock().unwrap_or_else(PoisonError::into_inner).push_back((Instant::now(), h));
                     self.wake();
                 }
             }
             e => {
-                self.queue.lock().unwrap().push_back(e);
+                self.queue.lock().unwrap_or_else(PoisonError::into_inner).push_back(e);
                 self.wake();
             }
         }
@@ -687,7 +687,7 @@ impl App {
                         self.dirty = true;
                     }
                 loop {
-                    let Some((at, hook)) = self.wins[i].panes[j].proxy.hooks.lock().unwrap().pop_front() else { break };
+                    let Some((at, hook)) = self.wins[i].panes[j].proxy.hooks.lock().unwrap_or_else(PoisonError::into_inner).pop_front() else { break };
                     let p = &mut self.wins[i].panes[j];
                     let named = p.history.command().is_some();
                     let said = matches!(hook, Hook::Label(..));
@@ -728,7 +728,7 @@ impl App {
                     self.dirty = true;
                 }
                 loop {
-                    let Some(e) = self.wins[i].panes[j].proxy.queue.lock().unwrap().pop_front() else { break };
+                    let Some(e) = self.wins[i].panes[j].proxy.queue.lock().unwrap_or_else(PoisonError::into_inner).pop_front() else { break };
                     match e {
                         TermEvent::Title(mut t) => {
                             let state = agent::State::of_title(&t);

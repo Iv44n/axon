@@ -45,6 +45,11 @@ windows-sys = { version = "0.59.0", features = [
 [lints.rust]
 unsafe_code = "deny"
 
+# Clippy is at zero and CI keeps it there (`-D warnings`, ADR 0050). Outside tests a failure is an `expect` that says
+# why it cannot happen, or a value (clippy.toml allows `unwrap` in tests).
+[lints.clippy]
+unwrap_used = "warn"
+
 [profile.release]
 opt-level = 3
 lto = "fat"

@@ -145,9 +145,13 @@ struct Args<'a> {
     p: usize,
 }
 
+fn word(b: &[u8], at: usize) -> u32 {
+    b.get(at..).and_then(|s| s.first_chunk()).map_or(0, |&c| u32::from_ne_bytes(c))
+}
+
 impl<'a> Args<'a> {
     fn u32(&mut self) -> u32 {
-        let v = self.b.get(self.p..self.p + 4).map_or(0, |s| u32::from_ne_bytes(s.try_into().unwrap()));
+        let v = word(self.b, self.p);
         self.p += 4;
         v
     }
@@ -631,8 +635,7 @@ impl Wl {
         let mut buf = std::mem::take(&mut self.inb);
         let mut pos = 0;
         while buf.len() - pos >= 8 {
-            let id = u32::from_ne_bytes(buf[pos..pos + 4].try_into().unwrap());
-            let w = u32::from_ne_bytes(buf[pos + 4..pos + 8].try_into().unwrap());
+            let (id, w) = (word(&buf, pos), word(&buf, pos + 4));
             let (size, op) = ((w >> 16) as usize, (w & 0xffff) as u16);
             if size < 8 || buf.len() - pos < size {
                 break;
@@ -702,7 +705,7 @@ impl Wl {
             (Kind::Toplevel, 0) => {
                 let (w, h) = (a.i32(), a.i32());
                 let states = a.array();
-                let has = |state| states.chunks_exact(4).any(|s| u32::from_ne_bytes(s.try_into().unwrap()) == state);
+                let has = |state| states.as_chunks::<4>().0.iter().any(|&s| u32::from_ne_bytes(s) == state);
                 let maximized = has(STATE_MAXIMIZED);
                 let square = maximized || has(STATE_FULLSCREEN) || STATE_TILED.iter().any(|&t| has(t));
                 self.pending = (w, h, has(STATE_ACTIVATED), maximized, square);

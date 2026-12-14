@@ -34,7 +34,7 @@ impl App {
     pub(super) fn tick_pane_context(&mut self, pi: usize) {
         let (cur, pj) = self.shown().locate(pi);
         let pane = &mut self.wins[cur].panes[pj];
-        let done = pane.refresh.done.lock().unwrap().take();
+        let done = pane.refresh.done.lock().unwrap_or_else(PoisonError::into_inner).take();
         if let Some(c) = done
             && c != pane.ctx
         {
@@ -73,7 +73,7 @@ impl App {
             let (done, running, proxy) = (pane.refresh.done.clone(), pane.refresh.running.clone(), pane.proxy.clone());
             let spawned = std::thread::Builder::new().name("context".into()).spawn(move || {
                 let c = context::gather(&probe);
-                *done.lock().unwrap() = Some(c);
+                *done.lock().unwrap_or_else(PoisonError::into_inner) = Some(c);
                 running.store(false, Ordering::Release);
                 proxy.wake();
             });

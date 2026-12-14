@@ -1,0 +1,36 @@
+# Clippy with every warning an error and the tests on Linux, for every push that touches the code (ADR 0050). The
+# tests include the layer and comment checks (src/debug/layers.rs, src/debug/no_comments.rs). The Windows side of the
+# same checks is in windows.yml.
+name: Linux
+
+on:
+  push:
+    paths:
+      - "src/**"
+      - "Cargo.*"
+      - "clippy.toml"
+      - ".github/workflows/linux.yml"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+          rustc --version
+
+      - name: Clippy
+        run: cargo clippy --release --all-targets --locked -- -D warnings
+
+      - name: Tests
+        if: always()
+        run: cargo test --release --locked
