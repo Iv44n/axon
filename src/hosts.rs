@@ -26,6 +26,7 @@ use crate::{
     config::FontCfg,
     field::{self, Edit, Field, H_BOX, Look},
     font::Fonts,
+    geom::{Rect, point_in},
     i18n::{Str, tr},
     icons::{self, Icon},
     input::sym,
@@ -35,12 +36,6 @@ use crate::{
     plat::Key,
     ssh::{self, Check, Found, Host, Issue, IssueKind, Level, Problem},
 };
-
-type Rect = (i32, i32, i32, i32);
-
-fn inside(x: i32, y: i32, (rx, ry, rw, rh): Rect) -> bool {
-    x >= rx && x < rx + rw && y >= ry && y < ry + rh
-}
 
 // ----------------------------------------------------------------- layout --
 
@@ -889,22 +884,22 @@ impl Hosts {
         if lx < 0 || ly < 0 || lx >= self.rect.2 || ly >= self.rect.3 {
             return Hit::Outside;
         }
-        if inside(lx, ly, self.close_rect()) {
+        if point_in(lx, ly, self.close_rect()) {
             return Hit::Close;
         }
-        if self.view != View::List && inside(lx, ly, self.back_rect()) {
+        if self.view != View::List && point_in(lx, ly, self.back_rect()) {
             return Hit::Back;
         }
         let (buttons, foot_top) = self.buttons(hosts);
         if ly >= foot_top {
-            return buttons.iter().find(|b| inside(lx, ly, b.rect)).map_or(Hit::Panel, |b| Hit::Btn(b.b));
+            return buttons.iter().find(|b| point_in(lx, ly, b.rect)).map_or(Hit::Panel, |b| Hit::Btn(b.b));
         }
         if ly < HEAD_H {
             return Hit::Panel;
         }
         match self.view {
             View::List => {
-                if inside(lx, ly, self.search_rect()) {
+                if point_in(lx, ly, self.search_rect()) {
                     return Hit::Search;
                 }
                 if ly < LIST_Y || ly >= self.list_bottom(hosts) {
@@ -912,11 +907,11 @@ impl Hosts {
                 }
                 for i in 0..self.shown.len() {
                     let r = self.row_rect(i);
-                    if !inside(lx, ly, r) {
+                    if !point_in(lx, ly, r) {
                         continue;
                     }
                     for t in [Tool::Window, Tool::Edit] {
-                        if self.acts(i) && inside(lx, ly, self.tool_rect(i, t)) {
+                        if self.acts(i) && point_in(lx, ly, self.tool_rect(i, t)) {
                             return Hit::Tool(i, t);
                         }
                     }
@@ -924,7 +919,7 @@ impl Hosts {
                 }
                 Hit::Panel
             }
-            View::Edit => FIELDS.into_iter().find(|&f| self.field_rect(f, hosts).is_some_and(|r| inside(lx, ly, r))).map_or(Hit::Panel, Hit::Field),
+            View::Edit => FIELDS.into_iter().find(|&f| self.field_rect(f, hosts).is_some_and(|r| point_in(lx, ly, r))).map_or(Hit::Panel, Hit::Field),
             View::Import | View::Export => Hit::Panel,
         }
     }

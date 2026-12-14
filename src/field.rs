@@ -11,7 +11,8 @@
 use crate::{
     icons::{self, Icon},
     input::sym,
-    overlay::{Ink, PX, PX_INPUT, Rect, Text, accent, dim, faint, fg, ring},
+    geom::Rect,
+    overlay::{Ink, PX, PX_INPUT, Text, accent, dim, faint, fg, ring},
     paint::{Paint, WHITE},
     plat::Key,
 };

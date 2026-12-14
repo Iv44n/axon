@@ -42,6 +42,7 @@ use windows_sys::{
 
 use crate::{
     chrome,
+    geom::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP},
     os::windows::wide,
     plat::{Event, Key, Mods, cursor},
 };
@@ -61,12 +62,6 @@ const CLASS: &str = "axon_window";
 const APP_ID: &str = "axon.terminal";
 /// The window's icon: `assets/axon.ico`, PNG images from 16 to 256 px.
 const ICON: &[u8] = include_bytes!("../assets/axon.ico");
-/// `edges` bits (`chrome::EDGE_*`).
-const EDGE_TOP: u32 = chrome::EDGE_TOP;
-const EDGE_BOTTOM: u32 = chrome::EDGE_BOTTOM;
-const EDGE_LEFT: u32 = chrome::EDGE_LEFT;
-const EDGE_RIGHT: u32 = chrome::EDGE_RIGHT;
-
 /// The PNG of the icon file's smallest image that is at least `px` wide.
 fn ico_png(ico: &[u8], px: u32) -> Option<&[u8]> {
     let count = u16::from_le_bytes(ico.get(4..6)?.try_into().ok()?) as usize;
@@ -412,7 +407,7 @@ impl Win {
         }
     }
 
-    /// Starts pulling the window by `edges` (`chrome::EDGE_*` bits).
+    /// Starts pulling the window by `edges` (`geom::EDGE_*` bits).
     pub fn begin_resize(&mut self, edges: u32) {
         let st = self.st;
         // SAFETY: as in `begin_move`.

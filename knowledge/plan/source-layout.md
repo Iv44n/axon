@@ -27,6 +27,7 @@ and `knowledge/performance/` updated. A commit only moves, splits or deletes com
 One commit per future folder. A why that no ADR records goes to `knowledge/` first. `// SAFETY:` lines stay.
 
 ## Phase 3: folders, bottom up
+- [ ] `win.rs` still takes `chrome::margins` (the shadow's margins): the shadow's size goes down to `geom` before `win.rs` is in `platform/`
 `git mv` and `use` changes only, one folder per commit: `os`, `base`, `config`, `platform`, `term`, `render`, `ui`,
 `chips`, `workspace`, `commands`, `settings`, `hosts`, `debug`, `app` (renames `wlapp`). Paths in CLAUDE.md, the skills,
 `knowledge/`, `Cargo.toml` and ADR 0049 follow in the same commit.

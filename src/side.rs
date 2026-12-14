@@ -10,7 +10,9 @@ use crate::{
     icons::{self, Icon},
     dnd::{Grab, Target},
     paint::{Paint, WHITE, seg},
+    geom::{Rect, inside},
     groups::GroupItem,
+    overlay::dec,
     palette::{self, group_color},
     soft::Soft,
 };
@@ -60,8 +62,6 @@ const DRAGGED: f32 = 0.4;
 /// The marks of a drop (`drop-before`, `drop-after`): a line this thick; and the ring round a group's header.
 const MARK: i32 = 2;
 
-type Rect = (i32, i32, i32, i32);
-
 /// What the pointer is over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
@@ -103,7 +103,7 @@ const BADGE_PX: f32 = 10.5;
 pub fn measure(groups: &mut [GroupItem], soft: &Soft) {
     let mut buf = [0u8; 20];
     for g in groups {
-        let count = soft.ui_width(crate::overlay::dec(g.count, &mut buf), COUNT_PX);
+        let count = soft.ui_width(dec(g.count, &mut buf), COUNT_PX);
         g.label_w = label_w(soft.ui_width(&g.name, TITLE_PX), count);
     }
 }
@@ -789,15 +789,6 @@ fn close_box((x, y, w, h): Rect) -> Rect {
 /// The cross's box in a pane's row box.
 fn pane_close_box((x, y, w, h): Rect) -> Rect {
     (x + w - PANE_RIGHT - CLOSE, y + (h - CLOSE) / 2, CLOSE, CLOSE)
-}
-
-fn inside((x, y, w, h): Rect, px: f32, py: f32) -> bool {
-    px >= x as f32 && px < (x + w) as f32 && py >= y as f32 && py < (y + h) as f32
-}
-
-/// `n` in decimal, in `buf`: a count painted again with every list needs no string of its own.
-fn dec(n: usize, buf: &mut [u8; 20]) -> &str {
-    crate::overlay::dec(n, buf)
 }
 
 fn plus(p: &mut Paint, b: Rect, hot: bool) {

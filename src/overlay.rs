@@ -22,24 +22,13 @@ use crate::{
     chrome::{self, TITLE_H},
     config::FontCfg,
     font::{Fonts, UiFont},
+    geom::{Rect, ease, inside},
     icons::{self, Icon},
     paint::{BLACK, Paint, WHITE},
     palette,
     toast::Toast,
     plat::Key,
 };
-
-pub type Rect = (i32, i32, i32, i32);
-
-/// Whether window pixel `(px, py)` is inside `r`.
-pub fn inside((x, y, w, h): Rect, px: f32, py: f32) -> bool {
-    px >= x as f32 && px < (x + w) as f32 && py >= y as f32 && py < (y + h) as f32
-}
-
-/// The smoothstep the fades use.
-pub fn ease(t: f32) -> f32 {
-    t * t * (3.0 - 2.0 * t)
-}
 
 // ----------------------------------------------------------------- tokens --
 

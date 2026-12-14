@@ -13,7 +13,8 @@ use crate::{
     icons::Icon,
     input::sym,
     list::{self, FOOT_H, Hint, List, Nav},
-    overlay::{Cap, Click, Clicks, Cx, Cursor, Geo, Modal, Out, Overlay, Rect, inside},
+    geom::{Rect, inside},
+    overlay::{Cap, Click, Clicks, Cx, Cursor, Geo, Modal, Out, Overlay},
     paint::Paint,
     plat::Key,
 };

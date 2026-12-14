@@ -134,7 +134,7 @@ impl overlay::Grid for AppGrid<'_> {
 
 impl App {
     /// The workspace in window pixels: where the overview is, with the panels of windows and settings beside it.
-    pub(super) fn overview_area(&self) -> overlay::Rect {
+    pub(super) fn overview_area(&self) -> crate::geom::Rect {
         let r = self.soft.workspace(self.w, self.h);
         (r.x, r.y, r.w, r.h)
     }

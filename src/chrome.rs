@@ -14,6 +14,7 @@
 //!
 //! Coordinates: `pixel` works in buffer pixels (window plus shadow margin, see `margins`); `hit`
 //! works in window pixels, so it can be negative over the margin.
+use crate::geom::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP};
 
 /// Default alpha of the glass body (`AXON_OPACITY`). There is no compositor blur on GNOME, so what
 /// is behind shows through sharp: at 0.80 the text of a window behind was readable through ours.
@@ -80,12 +81,6 @@ const ICON_FG: [f32; 3] = [0.851, 0.851, 0.871];
 const EDGE: f32 = 4.0;
 pub const EDGE_OUT: usize = 8;
 const CORNER: f32 = 18.0;
-
-/// `xdg_toplevel.resize_edge` bits.
-pub const EDGE_TOP: u32 = 1;
-pub const EDGE_BOTTOM: u32 = 2;
-pub const EDGE_LEFT: u32 = 4;
-pub const EDGE_RIGHT: u32 = 8;
 
 /// What the pointer is over.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]

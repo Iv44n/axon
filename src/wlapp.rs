@@ -30,7 +30,8 @@ use crate::{
     history::{self, History, Hook},
     i18n::{self, Str, tr},
     cell::pack,
-    chrome::{self, EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, Hit, Ui},
+    chrome::{self, Hit, Ui},
+    geom::{self, EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP},
     commands::{self, Cmd},
     config::{self, Chip, Config, FontCfg},
     context::{self, Context, Probe},
@@ -2786,7 +2787,7 @@ impl App {
         }
         // The overview is the workspace's: the panel of windows, the tabs and the title bar beside it stay live.
         if self.overlays.top() == Some(overview::TAG) {
-            return overlay::inside(self.overview_area(), x, y);
+            return geom::inside(self.overview_area(), x, y);
         }
         match chrome::hit(x, y, self.w, self.h, self.ui.maximized, self.ui.side != 0) {
             Hit::Client | Hit::Side | Hit::Prefs | Hit::Settings | Hit::SideBtn | Hit::NewGroup | Hit::Hosts => true,

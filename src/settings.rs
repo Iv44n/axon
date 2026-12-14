@@ -20,6 +20,7 @@ use crate::{
     chrome,
     config::{self, Chip, CursorKind, FontCfg, InputCfg, TabsPos, WindowsCfg},
     font::{self, Fonts, UiFont},
+    geom::{Rect, ease, mix, mix3, point_in},
     i18n::{self, Str, tr},
     input::sym,
     paint::{BLACK, Paint, WHITE, seg},
@@ -88,24 +89,6 @@ const FADE_HOVER: f32 = 0.12;
 const SLIDE: f32 = 0.22;
 /// Pixels a wheel notch scrolls the body.
 pub const WHEEL_PX: i32 = 48;
-
-fn ease(t: f32) -> f32 {
-    t * t * (3.0 - 2.0 * t)
-}
-
-fn mix(a: f32, b: f32, t: f32) -> f32 {
-    a + (b - a) * t
-}
-
-fn mix3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
-    [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)]
-}
-
-type Rect = (i32, i32, i32, i32);
-
-fn inside(x: i32, y: i32, (rx, ry, rw, rh): Rect) -> bool {
-    x >= rx && x < rx + rw && y >= ry && y < ry + rh
-}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
@@ -1010,13 +993,13 @@ impl Settings {
         if lx < 0 || ly < 0 || lx >= bw || ly >= bh {
             return Hit::Outside;
         }
-        if inside(lx, ly, self.close_rect()) {
+        if point_in(lx, ly, self.close_rect()) {
             return Hit::Close;
         }
-        if let Some(page) = Page::ALL.into_iter().find(|&p| inside(lx, ly, self.tab_rect(p))) {
+        if let Some(page) = Page::ALL.into_iter().find(|&p| point_in(lx, ly, self.tab_rect(p))) {
             return Hit::Tab(page);
         }
-        if inside(lx, ly, self.button_rect()) {
+        if point_in(lx, ly, self.button_rect()) {
             return Hit::Defaults;
         }
         if ly < BODY_Y || ly >= self.foot_top() {
@@ -1051,7 +1034,7 @@ impl Settings {
                 }
             }
             Kind::Switch => {
-                if inside(lx, cy, (cx, mid - SWITCH.1 / 2, SWITCH.0, SWITCH.1)) {
+                if point_in(lx, cy, (cx, mid - SWITCH.1 / 2, SWITCH.0, SWITCH.1)) {
                     return Hit::Toggle(row);
                 }
             }
@@ -1060,7 +1043,7 @@ impl Settings {
                 if (cy - mid).abs() < 10 && (tx - 4..tx + tw + 4).contains(&lx) {
                     return Hit::Slider(row, self.along(lx as f32));
                 }
-                if inside(lx, cy, self.value_rect(mid)) {
+                if point_in(lx, cy, self.value_rect(mid)) {
                     return Hit::Value(row);
                 }
             }
@@ -1071,14 +1054,14 @@ impl Settings {
                 let y0 = top + (h - block) / 2;
                 for n in 0..count {
                     let (x, line, _) = self.radio_at(row, n);
-                    if inside(lx, cy, (cx + x, y0 + line * (RADIO_H + RADIO_LINE_GAP), self.radio_w(row, n), RADIO_H)) {
+                    if point_in(lx, cy, (cx + x, y0 + line * (RADIO_H + RADIO_LINE_GAP), self.radio_w(row, n), RADIO_H)) {
                         return Hit::Choice(row, n);
                     }
                 }
             }
             Kind::Chips => {
                 let slots = self.slots();
-                if let Some(i) = (0..Chip::COUNT).find(|&i| inside(lx, cy, self.slot_rect(i))) {
+                if let Some(i) = (0..Chip::COUNT).find(|&i| point_in(lx, cy, self.slot_rect(i))) {
                     return Hit::Chip(slots[i]);
                 }
             }

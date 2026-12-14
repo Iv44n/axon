@@ -19,6 +19,7 @@ mod dnd;
 mod fallback;
 mod field;
 mod font;
+mod geom;
 #[cfg(target_os = "linux")]
 mod gpu;
 mod group_dialog;

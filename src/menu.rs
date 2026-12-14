@@ -12,7 +12,8 @@ use std::time::Instant;
 use crate::{
     icons::{self, Icon},
     input::sym,
-    overlay::{Cap, Click, Cx, Cursor, Fade, Geo, Ink, Out, Overlay, POP, PX_HEAD, PX_MENU, Rect, SHADOW_POP, Text, accent, card, faint, fg, inside, kbd, kbd_width},
+    geom::{Rect, inside},
+    overlay::{Cap, Click, Cx, Cursor, Fade, Geo, Ink, Out, Overlay, POP, PX_HEAD, PX_MENU, SHADOW_POP, Text, accent, card, faint, fg, kbd, kbd_width},
     paint::{Paint, WHITE},
     palette::group_color,
     plat::Key,

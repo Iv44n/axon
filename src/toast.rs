@@ -9,7 +9,8 @@
 use std::time::{Duration, Instant};
 
 use crate::{
-    overlay::{Click, Cx, Ink, PX_MENU, POP, Rect, SHADOW_POP, accent, card, ease, fg, inside},
+    geom::{Rect, ease, inside},
+    overlay::{Click, Cx, Ink, PX_MENU, POP, SHADOW_POP, accent, card, fg},
     paint::Paint,
 };
 

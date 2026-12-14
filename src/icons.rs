@@ -6,6 +6,7 @@ use crate::{
     agent::{Agent, State},
     chrome::rounded_rect,
     config::Chip,
+    geom::mix3,
     palette,
     paint::{Paint, WHITE, seg},
 };
@@ -266,15 +267,11 @@ fn span(row: &mut [f32], a: f32, b: f32, k: f32) {
 }
 
 /// `a` to `b` by `t`.
-fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
-    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
-}
-
 /// The colour of Codex's cloud at height `v` (mark units): its gradient from the top down, lilac to deep blue.
 fn codex_ink(v: f32) -> [f32; 3] {
     let [top, mid, foot] = palette::CODEX.map(palette::unit);
     let t = (v + 0.5).clamp(0.0, 1.0) * 2.0;
-    if t < 1.0 { mix(top, mid, t) } else { mix(mid, foot, t - 1.0) }
+    if t < 1.0 { mix3(top, mid, t) } else { mix3(mid, foot, t - 1.0) }
 }
 
 /// The colour of Antigravity's arch at `(u, v)` (mark units): its field of Google's colours, read between the
@@ -286,7 +283,7 @@ fn antigravity_ink(u: f32, v: f32) -> [f32; 3] {
     let (i, j) = ((fx as usize).min(palette::ANTIGRAVITY.len() - 2), (fy as usize).min(palette::ANTIGRAVITY.len() - 2));
     let at = |j: usize, i: usize| palette::unit(palette::ANTIGRAVITY[j][i]);
     let (tx, ty) = (fx - i as f32, fy - j as f32);
-    mix(mix(at(j, i), at(j, i + 1), tx), mix(at(j + 1, i), at(j + 1, i + 1), tx), ty)
+    mix3(mix3(at(j, i), at(j, i + 1), tx), mix3(at(j + 1, i), at(j + 1, i + 1), tx), ty)
 }
 
 /// How much of its alpha an agent's mark keeps while the agent works: it is busy, the user can look elsewhere.
