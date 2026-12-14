@@ -28,7 +28,7 @@ Add it in `term/input.rs` (`encode_key`, a pure function of a resolved xkb key).
 1. `config::Chip`: add the variant to the enum, `COUNT`, `ALL` and the `name` list (the file's word for it). `Chip::ALL` order is the default order and the settings panel's grid order (2 per row).
 2. `chips/context.rs`: fill `Context.text[Chip::X as usize]` in `gather` from a pure function (tested) that reads a file or `/proc`; empty means "nothing to show". Anything slow (a process, a network) stays on the thread `gather` already runs on; what only the shell knows goes through `axon shell-init` (`SHELL_*` in `config.rs`) and `parse_report`.
 3. `chips/bar.rs`: a colour in `COLORS` and an icon arm in `icon` (14 px, outline only, built from `stroke`, `box_outline`, `Paint::shape`; its test (`every_icon_draws_something...`) covers it.
-4. `assets/config.example`, the README chip table, and a scene in `src/design.rs` (`sample_context`).
+4. `assets/config.example`, the README chip table, and a scene in `src/debug/design.rs` (`sample_context`).
 
 ## Color theme
 Edit only `base/palette.rs` (`FG`, `BG`, `DIM`, `ACCENT`, the hues, `CURSOR`, `SELECTION_BG`, the `ANSI` table; the chip colours in `bar::colors` read them) and the gradient/border in `fs_bg`. Follow `axon-design-language`. Check the contrast of `ANSI[0]`/`ANSI[8]` on `BG`.

@@ -9,7 +9,7 @@ Direction: data-oriented, no caches, own implementations instead of dependencies
 ## Commands
 - `cargo run --release` — run (debug is too slow for rendering).
 - `cargo build --release` — fat LTO, `panic=abort`, strip.
-- `scripts/design.sh [--baseline]` — renders the design board frames from the real renderer (`src/design.rs`) into
+- `scripts/design.sh [--baseline]` — renders the design board frames from the real renderer (`src/debug/design.rs`) into
   `design/frames/`; open `design/board.html`. `--baseline` keeps the previous frames to compare. Use it for every visual change.
 - `scripts/install.sh [--prefix DIR] [--no-build] [--uninstall]` — installs the binary, desktop entry and icon (`assets/`); `DESTDIR` is honoured. Test it with a throwaway `DESTDIR` or `HOME`, never the real one. Copied into release bundles, where it installs the files beside it.
 - Windows (ADR 0039, 0040): cannot be run here; `cargo check --release --target x86_64-pc-windows-msvc --tests` proves it builds, and `.github/workflows/windows.yml` (on `windows-latest`) builds, runs the app's own self-test (`AXON_SELFTEST=<dir>`, `scripts/selftest.ps1`: a real window and PowerShell; the artifact has `selftest.txt` and `frame.png`, convert a frame with `scripts/argb2png.py`), the tests, and the package + `install.ps1`/`get.ps1` round trip. Look at the artifact for a visual change on Windows. `scripts/package.ps1` packs `axon-x86_64-windows.zip`; `scripts/get.ps1` is the `irm | iex` installer (served as `install.ps1`); `scripts/install.ps1` installs from the zip or a checkout. A change to `platform/win32.rs` or anything `cfg(windows)` needs the CI green before it is done.

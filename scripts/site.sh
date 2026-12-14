@@ -5,7 +5,7 @@
 #   scripts/site.sh --serve    the same, then serve it on http://localhost:8000 (python3)
 #   scripts/site.sh --shots    refresh site/shots/ from design/frames (run scripts/design.sh first), then build
 #
-# The pictures are frames of the real renderer (src/design.rs), copied into site/shots/ so the site needs no build.
+# The pictures are frames of the real renderer (src/debug/design.rs), copied into site/shots/ so the site needs no build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

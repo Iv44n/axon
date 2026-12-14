@@ -4,14 +4,13 @@ mod chips;
 mod cli;
 mod commands;
 mod config;
-mod design;
+mod debug;
 #[cfg(target_os = "linux")]
 mod fallback;
 #[cfg(target_os = "linux")]
 mod gpu;
 mod hosts;
 mod os;
-mod overlay_demo;
 mod platform;
 mod render;
 mod settings;

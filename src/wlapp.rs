@@ -36,7 +36,7 @@ use crate::{
     term::input, term::mouse,
     ui::overlay::{self, Click, Geo, Overlay, Ran, Reply, Stack},
     render::paint::Paint,
-    overlay_demo, workspace::overview, base::palette, base::panes, commands::picker::Picker, term::session,
+    debug::overlay_demo, workspace::overview, base::palette, base::panes, commands::picker::Picker, term::session,
     hosts::panel::Hosts,
     settings::{self, Effect, Settings},
     term::shell, hosts::ssh,

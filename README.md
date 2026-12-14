@@ -287,7 +287,7 @@ axis of a font like `JetBrainsMono[wght].ttf`; the own font reader (task 12) wil
 
 ## Design
 
-The look is designed on real frames, not mockups. `src/design.rs` renders the window through the actual
+The look is designed on real frames, not mockups. `src/debug/design.rs` renders the window through the actual
 renderer in a fixed set of scenes (states, palette, opacity variants) and writes PNGs with alpha plus the design
 tokens; [`design/board.html`](design/board.html) puts them over several desktops (light, dark, a page of text,
 stripes, checker), zooms to device pixels (1×, 2×, 4×) and compares against a baseline, side by side or split.
@@ -495,7 +495,7 @@ src/
 ├─ ui/menu.rs      the context menu
 ├─ ui/toast.rs     the toast (with an *Undo* button)
 ├─ render/icons.rs     the overlays' outline icons, and the agents' marks
-├─ overlay_demo.rs  the kit's debug screens (`AXON_DEMO_OVERLAY`)
+├─ debug/overlay_demo.rs  the kit's debug screens (`AXON_DEMO_OVERLAY`)
 ├─ workspace/overview.rs  the overview of windows (`Alt+O`): cards, sections, filter, keyboard and pointer, an overlay
 ├─ hosts/ssh.rs       SSH servers by alias: ssh's options, the form's checks, axon's OpenSSH file and the `Include` (pure but for `Book`)
 ├─ hosts/panel.rs     the panel of SSH servers (`Alt+H`): list, edit, import, export; docked where the settings go
@@ -516,7 +516,7 @@ src/
 ├─ platform/xkb.rs       keyboard layouts through libxkbcommon (dlopen; allowed `unsafe` until the own keymap parser)
 ├─ term/input.rs     Keys → xterm sequences (pure)
 ├─ term/mouse.rs     mouse reports for programs (xterm 1000/1002/1003, SGR, UTF-8, classic; pure)
-├─ design.rs    (tests) design board frames, own PNG encoder, incremental-repaint check
+├─ debug/design.rs    (tests) design board frames, own PNG encoder, incremental-repaint check
 └─ shader.wgsl  Cell and background shaders
 design/board.html   the design board (frames from scripts/design.sh)
 site/index.html     the website (GitHub Pages), built by scripts/site.sh

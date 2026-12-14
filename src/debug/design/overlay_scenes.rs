@@ -6,7 +6,7 @@ use crate::{
     base::i18n::{self, Lang, Str, tr},
     term::input::sym,
     ui::overlay::{Geo, Overlay, Stack},
-    overlay_demo::{self, Dialog, Shape, picker, window_menu},
+    debug::overlay_demo::{self, Dialog, Shape, picker, window_menu},
     commands::picker::Picker,
     platform::{Key, Mods},
 };

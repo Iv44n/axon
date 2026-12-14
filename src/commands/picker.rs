@@ -179,7 +179,7 @@ impl Overlay for Picker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{commands::catalog, ui::overlay::Text, overlay_demo, platform::Mods};
+    use crate::{commands::catalog, ui::overlay::Text, debug::overlay_demo, platform::Mods};
 
     const G: Geo = Geo { w: 900, h: 620, square: false };
 
