@@ -5,6 +5,8 @@
 //! (`AXON_FONT`, `AXON_FONT_SIZE`, `AXON_OPACITY`) still win over the file.
 use std::path::PathBuf;
 
+pub mod aids;
+
 /// How the grid's text looks. Sizes are in pixels.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FontCfg {

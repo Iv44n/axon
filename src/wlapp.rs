@@ -766,6 +766,7 @@ impl Win {
 impl App {
     fn new() -> std::io::Result<App> {
         let cfg = config::load();
+        let aids = config::aids::Aids::read();
         i18n::set(cfg.lang.resolve_here());
         // The scope's try runs while the window is made (ADR 0038); it is awaited before the first shell.
         let scope_probe = crate::os::scope::probe(cfg.windows.scope);
@@ -828,7 +829,7 @@ impl App {
         let cfg_chips = cfg.input.inline && !cfg.input.chips.is_empty();
         let scope_ok = cfg.windows.scope.then(|| scope_probe.works());
         // Where the last run left off (the first window opens in the folder its first window was in).
-        let plan = keep::plan(&cfg);
+        let plan = keep::plan(&cfg, aids.set);
         let first_dir = plan.saved.as_ref().and_then(|s| s.wins.first()).and_then(|w| keep::folder(&w.dir));
         let first = Win::new(Pane::spawn(&wake, 0, (cols, rows, cw, ch), cfg.input.cursor, cfg_chips, first_dir, scope_ok == Some(true)), 0);
         let mut app = App {
@@ -862,7 +863,7 @@ impl App {
             #[cfg(target_os = "linux")]
             xkb,
             press_repeats: false,
-            selftest: selftest::Run::from_env(),
+            selftest: selftest::Run::new(aids.selftest.as_deref()),
             ui,
             hover: Hit::Client,
             w,
@@ -923,11 +924,11 @@ impl App {
         // This axon owns the session from now on (the file says whose it is).
         app.note_session();
         // A debugging aid: start with this many windows (screenshots, memory measurements).
-        for _ in 1..std::env::var("AXON_WINDOWS").ok().and_then(|n| n.parse::<usize>().ok()).unwrap_or(1).min(9) {
+        for _ in 1..aids.windows {
             app.new_win();
         }
         // Another aid: the first two windows start in one group.
-        if std::env::var_os("AXON_GROUPS").is_some() && app.wins.len() > 1 {
+        if aids.groups && app.wins.len() > 1 {
             app.new_group();
             app.wins[1].group = Some(0);
             app.rebuild_side();
@@ -936,38 +937,38 @@ impl App {
             app.switch_to(0);
         }
         // Another: the first window starts with this many panes (screenshots, smoke tests of the layouts).
-        for _ in 1..std::env::var("AXON_PANES").ok().and_then(|n| n.parse::<usize>().ok()).unwrap_or(1).min(12) {
+        for _ in 1..aids.panes {
             app.split(panes::Dir::Auto);
         }
         // A debugging aid: every pane runs a command, as far as the panel and the tabs can tell (the spinners, and what
         // they cost while they turn).
-        if std::env::var_os("AXON_RUNNING").is_some() {
+        if aids.running {
             ALL_RUNNING.store(true, Ordering::Relaxed);
             app.refresh_groups();
         }
         // A debugging aid: start with the settings panel open (screenshots, memory measurements).
-        if std::env::var_os("AXON_SETTINGS").is_some() {
+        if aids.settings {
             app.toggle_settings();
         }
         // Another: start with the overview of windows open (screenshots, memory measurements).
-        if std::env::var_os("AXON_OVERVIEW").is_some() {
+        if aids.overview {
             app.toggle_overview();
         }
         // Another: start with the panel of SSH servers open, on one of its views.
-        if let Ok(kind) = std::env::var("AXON_HOSTS")
-            && !app.hosts_ui(&kind)
+        if let Some(kind) = aids.hosts.as_deref()
+            && !app.hosts_ui(kind)
         {
             eprintln!("axon: AXON_HOSTS is one of list, new, edit, import, export");
         }
         // Another: start with one of the window list's screens open (the group dialog, a menu, a rename, a close with its toast).
-        if let Ok(kind) = std::env::var("AXON_LIST_UI")
-            && !app.list_ui(&kind)
+        if let Some(kind) = aids.list_ui.as_deref()
+            && !app.list_ui(kind)
         {
             eprintln!("axon: AXON_LIST_UI is one of dialog, edit, menu, group-menu, pane-menu, strip-menu, rename, close, toast (edit and group-menu need AXON_GROUPS=1)");
         }
         // Another: start with one of the overlay kit's screens open (`field`, `list`, `menu`, `toast`, `modal`) or the palette.
-        if let Ok(kind) = std::env::var("AXON_DEMO_OVERLAY")
-            && !app.demo_overlay(&kind)
+        if let Some(kind) = aids.demo_overlay.as_deref()
+            && !app.demo_overlay(kind)
         {
             eprintln!("axon: AXON_DEMO_OVERLAY is one of {}, palette", overlay_demo::KINDS.join(", "));
         }

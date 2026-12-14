@@ -100,11 +100,11 @@ pub struct Run {
 
 impl Run {
     /// A run when `AXON_SELFTEST` names a folder, none otherwise.
-    pub fn from_env() -> Option<Run> {
-        let dir = std::env::var_os("AXON_SELFTEST").filter(|d| !d.is_empty())?;
+    pub fn new(dir: Option<&std::path::Path>) -> Option<Run> {
+        let dir = dir?;
         let now = Instant::now();
         Some(Run {
-            dir: PathBuf::from(dir),
+            dir: dir.to_path_buf(),
             start: now,
             next: now + Duration::from_secs(2),
             phase: Phase::Start,

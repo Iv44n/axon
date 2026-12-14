@@ -13,10 +13,6 @@ use crate::restore::{self, Saved, SavedGroup, SavedWin};
 /// so a burst of `cd`s is one write.
 const DELAY: Duration = Duration::from_millis(1500);
 
-/// The debugging aids that start a screen or a state for screenshots and measurements: a run with one of them is not
-/// the user's session, so it neither reads nor writes it.
-const AIDS: [&str; 10] = ["AXON_WINDOWS", "AXON_GROUPS", "AXON_PANES", "AXON_RUNNING", "AXON_SETTINGS", "AXON_OVERVIEW", "AXON_HOSTS", "AXON_LIST_UI", "AXON_DEMO_OVERLAY", "AXON_SELFTEST"];
-
 /// Whether `pid` is another axon that runs: a process with that id exists and, where the system says what a process is called,
 /// it is called as this one. An id that another program took after the owner ended must not keep the session from being
 /// opened again.
@@ -34,8 +30,7 @@ pub(super) struct Plan {
 
 /// Decides what to do with the session: nothing when `[windows] restore` is off or an aid is in use or another axon that
 /// still runs owns it (`restore::claims`); else read it and keep it.
-pub(super) fn plan(cfg: &Config) -> Plan {
-    let aids = AIDS.iter().any(|k| std::env::var_os(k).is_some());
+pub(super) fn plan(cfg: &Config, aids: bool) -> Plan {
     if !cfg.windows.restore || aids || restore::path().is_none() {
         return Plan { keep: false, saved: None };
     }
@@ -119,7 +114,9 @@ mod tests {
     #[test]
     fn a_run_with_a_debugging_aid_or_the_setting_off_keeps_nothing() {
         let off = Config { windows: config::WindowsCfg { restore: false, ..Default::default() }, ..Default::default() };
-        let p = plan(&off);
+        let p = plan(&off, false);
+        assert!(!p.keep && p.saved.is_none());
+        let p = plan(&Config::default(), true);
         assert!(!p.keep && p.saved.is_none());
     }
 }

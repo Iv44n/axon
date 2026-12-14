@@ -22,6 +22,7 @@ and `knowledge/performance/` updated. A commit only moves, splits or deletes com
 - [ ] `geom.rs`: one `Rect`, `inside`, `ease`, `mix`, `dec` (arithmetic untouched)
 - [ ] an own `Rgb` and `palette::resolve` in `color.rs`; the renderer stops naming `vte`
 - [ ] `config::aids`: the `AXON_*` debugging aids read once
+  (the other `AXON_*` variables are each read once, by the module they are about: `AXON_BACKEND` in `main.rs`, `AXON_WL_DEBUG` in `wl.rs`, `AXON_SHELL` in `session.rs`, `AXON_SESSION` in `restore.rs`, `AXON_DECORATIONS` in `fallback.rs`, `AXON_SITE`/`AXON_RELEASES` in `upgrade.rs`, the font and opacity in `config.rs`)
 
 ## Phase 2: delete the comments
 One commit per future folder. A why that no ADR records goes to `knowledge/` first. `// SAFETY:` lines stay.
