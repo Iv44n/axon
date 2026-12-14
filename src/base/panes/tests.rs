@@ -214,10 +214,10 @@ fn sound(kind: Kind, n: usize, t: &Tracks) {
     let panes: i64 = rs.iter().map(|r| r.w as i64 * r.h as i64).sum();
     let tr = t.resolved(kind, n);
     let mut gaps = 0i64;
-    for i in 0..tr.node_count() {
-        if tr.node[i].dir != LEAF {
-            let axis = if tr.node[i].dir == COLS { Axis::Cols } else { Axis::Rows };
-            for k in 0..tr.node[i].kids - 1 {
+    for (i, nd) in tr.node.iter().enumerate().take(tr.node_count()) {
+        if nd.dir != LEAF {
+            let axis = if nd.dir == COLS { Axis::Cols } else { Axis::Rows };
+            for k in 0..nd.kids - 1 {
                 let g = t.gap(kind, n, AREA, Edge { axis, node: i as u8, k }).unwrap();
                 gaps += g.w as i64 * g.h as i64;
             }
