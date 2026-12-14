@@ -5,7 +5,7 @@ use alacritty_terminal::event::Notify;
 use super::{App, groups_ui::Spawn};
 use crate::{
     render::chrome::Hit,
-    commands,
+    commands::catalog,
     workspace::groups::Group,
     hosts::{Effect, Hosts},
     base::i18n::{Str, tr},
@@ -428,12 +428,12 @@ impl App {
         }
     }
 
-    pub(super) fn host_infos(&mut self) -> Vec<commands::HostInfo> {
+    pub(super) fn host_infos(&mut self) -> Vec<catalog::HostInfo> {
         let local = ssh::local_user();
         let b = self.book();
         ssh::by_recent(&b.hosts)
             .into_iter()
-            .map(|i| commands::HostInfo { index: i as u32, alias: b.hosts[i].alias.clone(), target: b.hosts[i].target(&local), hostname: b.hosts[i].hostname.clone() })
+            .map(|i| catalog::HostInfo { index: i as u32, alias: b.hosts[i].alias.clone(), target: b.hosts[i].target(&local), hostname: b.hosts[i].hostname.clone() })
             .collect()
     }
 

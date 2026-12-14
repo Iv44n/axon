@@ -10,7 +10,7 @@ use crate::{
     base::geom::{Rect, inside},
     ui::overlay::{BTN_H, Click, Clicks, Cx, Cursor, Geo, Ink, Modal, Out, Overlay, PX_HINT, PX_TITLE, Stack, button, button_width, dim, fg},
     render::paint::{Paint, WHITE},
-    picker::Picker,
+    commands::picker::Picker,
     platform::Key,
 };
 

@@ -2,12 +2,12 @@ use std::time::{Duration, Instant};
 
 use super::{H, W, Scene, render, scenes};
 use crate::{
-    render::chrome, commands, base::geom,
+    render::chrome, commands::catalog, base::geom,
     base::i18n::{self, Lang, Str, tr},
     term::input::sym,
     ui::overlay::{Geo, Overlay, Stack},
     overlay_demo::{self, Dialog, Shape, picker, window_menu},
-    picker::Picker,
+    commands::picker::Picker,
     platform::{Key, Mods},
 };
 
@@ -42,9 +42,9 @@ fn typed(d: &mut Dialog) {
 }
 
 fn palette(query: &str, sel: usize) -> Box<dyn Overlay> {
-    let (wins, groups) = commands::sample();
-    let state = commands::State { wins: &wins, hosts: &[], groups: &groups, cur: 0, panes: 1, split: (1, 1), overview: true };
-    Box::new(Picker::new(commands::build(&state)).state(query, sel))
+    let (wins, groups) = catalog::sample();
+    let state = catalog::State { wins: &wins, hosts: &[], groups: &groups, cur: 0, panes: 1, split: (1, 1), overview: true };
+    Box::new(Picker::new(catalog::build(&state)).state(query, sel))
 }
 
 fn defs() -> Vec<Def> {

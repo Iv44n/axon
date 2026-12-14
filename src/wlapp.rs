@@ -28,7 +28,7 @@ use crate::{
     base::cell::pack,
     render::chrome::{self, Hit, Ui},
     base::geom::{self, EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP},
-    commands::{self, Cmd},
+    commands::catalog::{self, Cmd},
     config::{self, Chip, Config, FontCfg},
     chips::context::{self, Context, Probe},
     workspace::ctxmenu, workspace::dnd, ui::field, workspace::group_dialog,
@@ -36,7 +36,7 @@ use crate::{
     term::input, term::mouse,
     ui::overlay::{self, Click, Geo, Overlay, Ran, Reply, Stack},
     render::paint::Paint,
-    overlay_demo, workspace::overview, base::palette, base::panes, picker::Picker, term::session,
+    overlay_demo, workspace::overview, base::palette, base::panes, commands::picker::Picker, term::session,
     hosts::Hosts,
     settings::{self, Effect, Settings},
     term::shell, ssh,
@@ -2276,7 +2276,7 @@ impl App {
 
     fn overlay_ran(&mut self, ran: Ran) {
         match ran.tag {
-            commands::TAG => {
+            catalog::TAG => {
                 if let Some(cmd) = Cmd::from_id(ran.id) {
                     self.run_cmd(cmd);
                 }
@@ -2295,14 +2295,14 @@ impl App {
     }
 
     fn open_palette(&mut self) {
-        let wins: Vec<commands::WinInfo> = self.wins.iter().map(|w| commands::WinInfo { id: w.id, title: win_title(w).to_string(), place: win_place(w).to_string(), group: w.group }).collect();
+        let wins: Vec<catalog::WinInfo> = self.wins.iter().map(|w| catalog::WinInfo { id: w.id, title: win_title(w).to_string(), place: win_place(w).to_string(), group: w.group }).collect();
         let groups = group_items(&self.groups, &self.wins);
         let sh = self.shown();
         let split = if self.split_on_screen() { panes::dims(sh.kind, sh.n) } else { (1, 1) };
         let hosts = self.host_infos();
-        let state = commands::State { wins: &wins, hosts: &hosts, groups: &groups, cur: self.cur, panes: sh.n, split, overview: true };
-        let list = commands::build(&state);
-        self.open_overlay(commands::TAG, Box::new(Picker::new(list)));
+        let state = catalog::State { wins: &wins, hosts: &hosts, groups: &groups, cur: self.cur, panes: sh.n, split, overview: true };
+        let list = catalog::build(&state);
+        self.open_overlay(catalog::TAG, Box::new(Picker::new(list)));
     }
 
     fn run_cmd(&mut self, cmd: Cmd) {
@@ -2329,7 +2329,7 @@ impl App {
             Cmd::Shorter => self.grow_pane(panes::Axis::Rows, -1),
             Cmd::EvenPanes => self.even_panes(),
             Cmd::Window(id) => {
-                if let Some(i) = self.wins.iter().position(|w| commands::short(w.id) == id) {
+                if let Some(i) = self.wins.iter().position(|w| catalog::short(w.id) == id) {
                     self.switch_to(i);
                 }
             }

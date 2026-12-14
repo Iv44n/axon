@@ -12,7 +12,6 @@ mod gpu;
 mod hosts;
 mod os;
 mod overlay_demo;
-mod picker;
 mod platform;
 mod render;
 mod settings;

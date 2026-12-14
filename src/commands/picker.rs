@@ -179,7 +179,7 @@ impl Overlay for Picker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{commands, ui::overlay::Text, overlay_demo, platform::Mods};
+    use crate::{commands::catalog, ui::overlay::Text, overlay_demo, platform::Mods};
 
     const G: Geo = Geo { w: 900, h: 620, square: false };
 
@@ -313,8 +313,8 @@ mod tests {
     }
 
     fn real() -> Picker {
-        let (wins, groups) = commands::sample();
-        Picker::new(commands::build(&commands::State { wins: &wins, hosts: &[], groups: &groups, cur: 3, panes: 1, split: (1, 1), overview: false }))
+        let (wins, groups) = catalog::sample();
+        Picker::new(catalog::build(&catalog::State { wins: &wins, hosts: &[], groups: &groups, cur: 3, panes: 1, split: (1, 1), overview: false }))
     }
 
     fn ctrl(c: char) -> Key {
@@ -341,21 +341,21 @@ mod tests {
         let cx = Cx { g: G, text: &text };
         let mut p = real();
         let run = |p: &mut Picker| match p.key(&key(sym::RETURN), &cx) {
-            Out::Run(id) => commands::Cmd::from_id(id),
+            Out::Run(id) => catalog::Cmd::from_id(id),
             other => panic!("{other:?}"),
         };
-        assert_eq!(run(&mut p), Some(commands::Cmd::NewWindow), "the first row is the first action");
+        assert_eq!(run(&mut p), Some(catalog::Cmd::NewWindow), "the first row is the first action");
         p.key(&key(sym::DOWN), &cx);
         p.key(&key(sym::DOWN), &cx);
-        assert_eq!(run(&mut p), Some(commands::Cmd::NewPane));
+        assert_eq!(run(&mut p), Some(catalog::Cmd::NewPane));
         let mut p = real();
         assert_eq!(p.key(&key(sym::UP), &cx), Out::Redraw);
-        assert_eq!(run(&mut p), Some(commands::Cmd::Fold(0)));
+        assert_eq!(run(&mut p), Some(catalog::Cmd::Fold(0)));
         let mut p = real();
         for c in "servidor".chars() {
             p.key(&typed(&c.to_string()), &cx);
         }
-        assert_eq!(run(&mut p), Some(commands::Cmd::Window(1)));
+        assert_eq!(run(&mut p), Some(catalog::Cmd::Window(1)));
         let mut p = real();
         for c in "zzzz".chars() {
             p.key(&typed(&c.to_string()), &cx);
@@ -386,6 +386,6 @@ mod tests {
         let (x, y) = (300.0, (list.1 + 6 + 28 + 20) as f32);
         let click = |pressed| Click { x, y, pressed, time: 0 };
         assert_eq!(p.button(click(true), &cx), Out::Redraw);
-        assert_eq!(p.button(click(false), &cx), Out::Run(commands::Cmd::NewWindow.id()));
+        assert_eq!(p.button(click(false), &cx), Out::Run(catalog::Cmd::NewWindow.id()));
     }
 }

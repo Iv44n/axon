@@ -487,8 +487,8 @@ src/
 ├─ ui/overlay.rs   the overlay kit: the `Overlay` trait, the stack that takes keys and pointer, the modal frame, text
 ├─ ui/field.rs     a line of text being edited (caret, selection, paste) and its painting
 ├─ ui/list.rs      filtered, scrolling list model and its painting (the palette's)
-├─ commands.rs  what the command palette lists (actions, windows, groups) and what each entry means; pure
-├─ picker.rs    the command palette's overlay: input row, list, footer (`Ctrl+K`)
+├─ commands/catalog.rs  what the command palette lists (actions, windows, groups) and what each entry means; pure
+├─ commands/picker.rs    the command palette's overlay: input row, list, footer (`Ctrl+K`)
 ├─ workspace/groups.rs    groups of windows: the dialog's form check, names, colours, what a close puts back, templates (pure)
 ├─ workspace/group_dialog.rs  the group dialog (`Alt+G`), an overlay
 ├─ workspace/ctxmenu.rs   the context menus of a window, a group and the empty list
