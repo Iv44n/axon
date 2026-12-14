@@ -1,7 +1,7 @@
 //! The command line: `axon --help`, `--version`, `config`, `shell-init` and `upgrade`. Anything else opens the window.
 use crate::{
     config::{self, Config},
-    context,
+    shell,
 };
 
 const USAGE: &str = "usage: axon [command]
@@ -33,7 +33,7 @@ pub fn command(args: &[String]) -> Option<i32> {
 }
 
 fn shell_init(shell: Option<&str>) -> i32 {
-    match shell.and_then(context::shell_init_script) {
+    match shell.and_then(shell::init_script) {
         Some(script) => print!("{script}"),
         None => {
             eprintln!("usage: axon shell-init bash|zsh|fish|pwsh\n\nAdd to ~/.bashrc:  eval \"$(axon shell-init bash)\"\n       ~/.zshrc:   eval \"$(axon shell-init zsh)\"\n       config.fish: axon shell-init fish | source\n       PowerShell:  axon shell-init pwsh | Out-String | Invoke-Expression  (axon starts its own PowerShell with it)");
@@ -119,7 +119,7 @@ mod tests {
     #[test]
     fn shell_init_prints_a_script_per_shell_and_refuses_others() {
         for sh in ["bash", "zsh", "fish"] {
-            let s = context::shell_init_script(sh).unwrap();
+            let s = shell::init_script(sh).unwrap();
             assert!(s.contains("AXON_CONTEXT") && s.contains("AXON_CHIPS") && s.contains("kubeconfig="), "{sh}");
         }
         assert_eq!(shell_init(Some("bash")), 0);

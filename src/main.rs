@@ -43,6 +43,7 @@ mod plat;
 mod restore;
 mod session;
 mod settings;
+mod shell;
 mod side;
 mod soft;
 mod ssh;

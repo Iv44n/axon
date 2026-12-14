@@ -74,7 +74,7 @@ black red green yellow blue magenta cyan white\r\n\
 \x1b[1;32muser@axon\x1b[0m:\x1b[1;34m~\x1b[0m$ ";
 
 /// What the shell's hook makes of the demo session: every prompt becomes a reserved line above, numbered in the
-/// colour of its concealed cell, and a bare `$` with the concealed space after it (`context::BASH_HOOK`); the
+/// colour of its concealed cell, and a bare `$` with the concealed space after it (`shell::BASH_HOOK`); the
 /// last one has `typed` after it.
 /// The prompt's `$` as the shell's hook prints it: bold, in the accent colour (`context.rs`).
 const DOLLAR: &str = "\x1b[1;38;2;255;180;84m$\x1b[0m";

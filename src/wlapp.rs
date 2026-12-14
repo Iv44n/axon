@@ -42,7 +42,7 @@ use crate::{
     overlay_demo, overview, palette, panes, picker::Picker, session,
     hosts::Hosts,
     settings::{self, Effect, Settings},
-    ssh,
+    shell, ssh,
     soft::{Dock, Slot, Soft, UNFOCUSED},
     view::View,
     plat::{Event, Key, Mods, Plat, Wake, cursor},
@@ -725,10 +725,10 @@ impl Pane {
         let proxy = Proxy { wake: wake.clone(), pending: Arc::new(AtomicBool::new(false)), queue: Arc::default(), hooks: Arc::default() };
         // The files the shell and axon talk through (`context.rs`): what the shell reports, and the flag
         // that says the prompt chips are on.
-        let (report, flag) = (context::report_path(std::process::id(), n), context::flag_path(std::process::id(), n));
+        let (report, flag) = (shell::report_path(std::process::id(), n), shell::flag_path(std::process::id(), n));
         let shell_path = session::shell_path();
         let inherited = std::env::var("PROMPT_COMMAND").ok();
-        let env = context::shell_env(&shell_path, report.as_deref(), flag.as_deref(), inherited.as_deref()).into_iter().collect();
+        let env = shell::env_vars(&shell_path, report.as_deref(), flag.as_deref(), inherited.as_deref()).into_iter().collect();
         let (term, pty, shell) = session::spawn(proxy.clone(), cols, rows, cw, ch, n, env, cursor, dir, scope);
         let mut pane = Pane {
             term,
@@ -821,8 +821,8 @@ impl App {
         // The grid of a window with one pane: the whole workspace.
         let lone = soft.grid(soft.workspace(w, h), false);
         let (cols, rows) = (lone.cols, lone.rows);
-        if let Some(dir) = context::report_path(std::process::id(), 0).as_deref().and_then(std::path::Path::parent) {
-            context::remove_stale_reports(dir);
+        if let Some(dir) = shell::report_path(std::process::id(), 0).as_deref().and_then(std::path::Path::parent) {
+            shell::remove_stale_reports(dir);
         }
         let cfg_chips = cfg.input.inline && !cfg.input.chips.is_empty();
         let scope_ok = cfg.windows.scope.then(|| scope_probe.works());

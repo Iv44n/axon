@@ -80,9 +80,9 @@ fn own_shell() -> Option<tty::Shell> {
     #[cfg(windows)]
     {
         let shell = windows_shell();
-        // PowerShell is started with axon's hook (`context::POWERSHELL_HOOK`) run after the profile, then stays interactive.
-        let args = if crate::context::is_powershell(&shell) {
-            vec!["-NoLogo".into(), "-NoExit".into(), "-Command".into(), crate::context::POWERSHELL_HOOK.to_string()]
+        // PowerShell is started with axon's hook (`shell::POWERSHELL_HOOK`) run after the profile, then stays interactive.
+        let args = if crate::shell::is_powershell(&shell) {
+            vec!["-NoLogo".into(), "-NoExit".into(), "-Command".into(), crate::shell::POWERSHELL_HOOK.to_string()]
         } else {
             Vec::new()
         };
@@ -113,7 +113,7 @@ fn windows_shell() -> String {
 }
 
 /// Starts the shell on a new PTY and its reader thread. `id` identifies the window to the PTY layer.
-/// `env` is added to the shell's environment (`context::shell_env`), `dir` is where it starts (None: the home).
+/// `env` is added to the shell's environment (`shell::env_vars`), `dir` is where it starts (None: the home).
 /// `scope` starts the shell in a scope of its own (`ScopeProbe::works` said it can be done).
 /// Also returns the shell's process id.
 pub fn spawn<L: EventListener + Clone + Send + 'static>(
