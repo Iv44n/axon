@@ -7,6 +7,7 @@ mod bar;
 mod caret;
 mod cell;
 mod chrome;
+mod cli;
 mod cmap;
 mod commands;
 mod config;
@@ -61,7 +62,7 @@ fn main() {
     #[cfg(windows)]
     win::attach_console();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Some(code) = config::command(&args) {
+    if let Some(code) = cli::command(&args) {
         std::process::exit(code);
     }
     // The own window layer: the Wayland client on Linux, the Win32 window on Windows (one `wlapp`).

@@ -28,7 +28,8 @@ poll wakes wlapp ─► View::build ─► soft.rs rows ─► wl_shm buffer ─
 
 | Module | Responsibility | May depend on |
 |---|---|---|
-| `main.rs` | entry: `config` commands, then the platform's app: `wlapp::run` (Windows; Linux on Wayland) or `fallback::run` (Linux, X11 or no Wayland) | all |
+| `main.rs` | entry: `cli::command`, then the platform's app: `wlapp::run` (Windows; Linux on Wayland) or `fallback::run` (Linux, X11 or no Wayland) | all |
+| `cli.rs` | the command line: `--help`, `--version`, `config` (`path`, `show`, `edit`), `shell-init`, `upgrade`; anything else opens the window | `config`, `context`, `upgrade` |
 | `fallback.rs` | the `winit` + `wgpu` app (`State`: window+session+mouse), Linux only, until X11 has its own client | all |
 | `plat.rs` | the platform seam ([0039](../../../knowledge/decisions/core/0039-windows-port.md)): `Event`, `Key`, `Mods`, cursor shapes, `Wake`, and `Plat` = `wl::Wl` or `win::Win`; `wlapp.rs` sees only these | `xkb`/`win` (aliased) |
 | `win.rs` | own Win32 window (Windows): layered, per-pixel alpha (`UpdateLayeredWindow`), own move/resize/maximize, `ToUnicodeEx` keys, clipboard, `MsgWaitForMultipleObjectsEx` loop; also `process_cwd`, `locale_name`, `attach_console` | `windows-sys`, `chrome`, `plat` |
