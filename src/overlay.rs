@@ -1,21 +1,3 @@
-//! The overlay kit ([0025](../knowledge/decisions/workspace/0025-overlay-kit.md)): what the command palette, the
-//! overview, the dialogs, the context menus and the toasts are built from.
-//!
-//! * [`Overlay`] is what a screen over the grid implements: a key, the pointer, a wheel, a draw. The app holds
-//!   a [`Stack`] of them (`wlapp.rs`): the top one gets the keyboard and the pointer before anything else,
-//!   `Esc` closes it, a press outside it closes it, and the terminal hears nothing while one is open.
-//! * [`Modal`] is the frame of a dialog: the scrim over the window, a glass card with its border, radius and
-//!   shadow, and the fade-in of the settings screen.
-//! * [`Text`] draws the kit's text (the desktop's proportional font, loaded while an overlay is open and
-//!   dropped after), [`Ink`] says how; [`kbd`] draws a key cap.
-//! * The pieces that go inside a card live apart: `field.rs` (a line of text being edited), `list.rs` (a
-//!   filtered, scrolling list), `menu.rs` (a context menu, an overlay itself) and `toast.rs` (a message that
-//!   goes by itself; the stack owns it next to the overlays).
-//!
-//! Like the settings screen, nothing here is kept between frames: an overlay is a pure function of its state
-//! and the window size, painted over a complete grid on every redraw while it is open; its coordinates are
-//! window pixels (the origin is the window's top-left corner, not the shadow's).
-
 use std::{any::Any, borrow::Cow, cell::RefCell, rc::Rc, time::Instant};
 
 use crate::{
@@ -30,14 +12,9 @@ use crate::{
     plat::Key,
 };
 
-// ----------------------------------------------------------------- tokens --
-
-/// The reference's surfaces: a dialog or palette (`#141416`), a menu or toast (`#17171a`), the dimmed scrim.
 pub const CARD: [f32; 3] = [0.078, 0.078, 0.086];
 pub const POP: [f32; 3] = [0.090, 0.090, 0.102];
 pub const SCRIM: [f32; 3] = [0.024, 0.024, 0.027];
-/// Text sizes of the reference's overlays, in pixels: the base size, the menu and toast, a hint, small text,
-/// a group heading, a key cap, the palette's input, a dialog's title.
 pub const PX: f32 = 13.0;
 pub const PX_MENU: f32 = 12.5;
 pub const PX_HINT: f32 = 12.0;
@@ -63,30 +40,20 @@ pub fn accent() -> [f32; 3] {
     palette::unit(palette::ACCENT)
 }
 
-// ------------------------------------------------------------------- text --
-
-/// The font the kit draws in. The desktop's proportional UI font when the machine has one (like the settings
-/// screen), else the grid's monospace font at the size asked for. ~5 MB of parsed outlines that the terminal
-/// itself never needs: the stack loads it when the first overlay opens and drops it when the last one closes.
 pub struct Text {
     prop: Option<Rc<UiFont>>,
     mono: Option<Fonts>,
-    /// One glyph of the monospace fallback.
     scratch: RefCell<Vec<u8>>,
 }
 
-/// The monospace fallback's base size; others are `Fonts::small` of it.
 const MONO_PX: f32 = 13.0;
 
-/// How a piece of text is drawn: size, colour, alpha, weight and the columns it may touch.
 #[derive(Clone, Copy, Debug)]
 pub struct Ink {
     pub px: f32,
     pub c: [f32; 3],
     pub a: f32,
-    /// 400 regular, `font::MEDIUM`, `font::BOLD`: synthesized from the regular file.
     pub weight: u16,
-    /// Pixels outside `clip.0..clip.1` (window x) are left alone: a field showing the end of a long text.
     pub clip: (i32, i32),
 }
 
@@ -105,7 +72,6 @@ impl Ink {
         self
     }
 
-    /// The reference's `font-weight: 500`.
     pub fn medium(mut self) -> Ink {
         self.weight = crate::font::MEDIUM;
         self
@@ -124,7 +90,6 @@ impl Text {
         Text { prop, mono, scratch: RefCell::default() }
     }
 
-    /// Width in pixels of `s` at `px`.
     pub fn width(&self, s: &str, px: f32) -> i32 {
         match (&self.prop, &self.mono) {
             (Some(f), _) => f.width(s, px),
@@ -133,16 +98,13 @@ impl Text {
         }
     }
 
-    /// `s` cut with `…` so that it is at most `max` pixels wide at `px`.
     pub fn fit<'a>(&self, s: &'a str, px: f32, max: i32) -> Cow<'a, str> {
         fit(s, max, |t| self.width(t, px))
     }
 
-    /// `s` with its left edge at `x` and its vertical centre at `cy` (window pixels).
     pub fn draw(&self, p: &mut Paint, x: i32, cy: i32, s: &str, k: Ink) {
         let (x0, x1) = k.clip;
         if let Some(f) = &self.prop {
-            // Centred on the middle of the capitals, the way the eye reads a label.
             let base = cy + (f.cap_height(k.px) / 2.0).round() as i32;
             f.draw(s, k.px, x, base, k.weight, |gx, gy, cov| {
                 if gx >= x0 && gx < x1 {
@@ -175,14 +137,11 @@ impl Text {
 
 }
 
-/// `s` cut with `…` to at most `max` pixels, `width` measuring a string. Pure, so it is tested without a font.
 pub fn fit<'a>(s: &'a str, max: i32, width: impl Fn(&str) -> i32) -> Cow<'a, str> {
     if width(s) <= max {
         return Cow::Borrowed(s);
     }
     let ell = width("…");
-    // The longest prefix that fits with the ellipsis. A longer prefix is never narrower, so the cut is found by halving
-    // (measuring the text once for each halving, not once for each of its characters).
     let prefix = |k: usize| s.char_indices().nth(k).map_or(s, |(b, _)| &s[..b]);
     let (mut lo, mut hi) = (0, s.chars().count());
     while lo < hi {
@@ -200,8 +159,6 @@ pub fn fit<'a>(s: &'a str, max: i32, width: impl Fn(&str) -> i32) -> Cow<'a, str
     Cow::Owned(out)
 }
 
-/// `n` in decimal in `buf`, which has room for any: a number that is painted again with every frame needs no
-/// string of its own.
 pub fn dec(n: usize, buf: &mut [u8; 20]) -> &str {
     let (mut at, mut n) = (buf.len(), n);
     loop {
@@ -215,11 +172,6 @@ pub fn dec(n: usize, buf: &mut [u8; 20]) -> &str {
     std::str::from_utf8(&buf[at..]).unwrap_or_default()
 }
 
-// ------------------------------------------------------------------- fade --
-
-/// A fade-in clock, the settings screen's mechanism: `step` moves it to `now` once per frame and says
-/// whether there is more to show, so the caller asks for another frame only while it runs (idle stays at
-/// 0 % CPU); `value` is the eased 0 to 1 that multiplies every alpha (`Paint::fade`).
 #[derive(Clone, Copy, Debug)]
 pub struct Fade {
     t: f32,
@@ -228,12 +180,10 @@ pub struct Fade {
 }
 
 impl Fade {
-    /// Starts invisible and takes `secs` to appear. The first frame is the invisible one: time counts from the next.
     pub const fn rising(secs: f32) -> Fade {
         Fade { t: 0.0, clock: None, secs }
     }
 
-    /// Already fully shown.
     pub const fn full() -> Fade {
         Fade { t: 1.0, clock: None, secs: 0.0 }
     }
@@ -254,10 +204,6 @@ impl Fade {
     }
 }
 
-// ------------------------------------------------------------ the capture --
-
-/// The window an overlay is in: its size in pixels (without the shadow margin) and whether it is square
-/// (maximized, fullscreen or tiled).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Geo {
     pub w: i32,
@@ -265,14 +211,11 @@ pub struct Geo {
     pub square: bool,
 }
 
-/// What every call of an overlay gets: the window and the font.
 pub struct Cx<'a> {
     pub g: Geo,
     pub text: &'a Text,
 }
 
-/// A primary-button press or release at window pixel `(x, y)`; `time` is the compositor's millisecond clock
-/// (two presses close together are a double click).
 #[derive(Clone, Copy, Debug)]
 pub struct Click {
     pub x: f32,
@@ -281,26 +224,17 @@ pub struct Click {
     pub time: u32,
 }
 
-/// What an overlay asks the stack to do after an input.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Out {
-    /// Nothing changed.
     None,
-    /// Something changed: paint again.
     Redraw,
-    /// Close this overlay (it was cancelled).
     Close,
-    /// Close this overlay and run the app's command `id` (a palette entry, a menu item, a button).
     Run(u32),
-    /// Run the app's command `id` and keep this overlay open (the overview's "new window": the list goes on).
     Act(u32),
-    /// Wants the clipboard's text: the stack reads it and calls `Overlay::paste`.
     Paste,
-    /// Put this text on the clipboard.
     Copy(String),
 }
 
-/// The pointer image an overlay wants over a place.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Cursor {
     #[default]
@@ -309,93 +243,63 @@ pub enum Cursor {
     Text,
 }
 
-/// The app's clipboard, handed in by the app: read only when an overlay asks for a paste.
 pub trait Clipboard {
     fn get(&mut self) -> Option<String>;
     fn set(&mut self, text: &str);
 }
 
-/// A screen over the grid. The stack calls these in the order the user does things; every method has a
-/// default so that a toast-like or a keyboard-only overlay implements only what it uses.
 pub trait Overlay {
-    /// A key press (and its repeats). Everything is yours except `Esc`, which the stack turns into a close
-    /// unless `handles_escape` (an overlay with a rename box inside it, say).
     fn key(&mut self, k: &Key, cx: &Cx) -> Out;
 
-    /// The clipboard's text, after asking for it with `Out::Paste`.
     fn paste(&mut self, _text: &str, _cx: &Cx) -> Out {
         Out::None
     }
 
-    /// The pointer moved to `(x, y)` (also while a button is held).
     fn pointer(&mut self, _x: f32, _y: f32, _cx: &Cx) -> Out {
         Out::None
     }
 
-    /// The primary button went down or up inside the overlay (a press outside it closes it before it gets here).
     fn button(&mut self, _c: Click, _cx: &Cx) -> Out {
         Out::None
     }
 
-    /// The wheel moved `dy` pixels (down is positive) with the pointer at `(x, y)` inside the overlay.
     fn scroll(&mut self, _dy: f32, _x: f32, _y: f32, _cx: &Cx) -> Out {
         Out::None
     }
 
-    /// Whether `(x, y)` is on the overlay itself; a press anywhere else is on the scrim and closes it. A
-    /// full-window overlay (the overview) says true everywhere, and so does the default.
     fn contains(&self, _x: f32, _y: f32, _cx: &Cx) -> bool {
         true
     }
 
-    /// The pointer image at `(x, y)`.
     fn cursor(&self, _x: f32, _y: f32, _cx: &Cx) -> Cursor {
         Cursor::Default
     }
 
-    /// Moves the overlay's animations to `now` (once per frame, before `draw`). True while there is more to
-    /// show: the app then asks for another frame, and at rest nothing does.
     fn step(&mut self, _now: Instant) -> bool {
         false
     }
 
-    /// Paints the overlay over the finished frame: set `p.fade` from the fade, draw the scrim and the card
-    /// (`Modal::paint`), then the contents.
     fn draw(&self, p: &mut Paint, cx: &Cx);
 
-    /// Whether `Esc` is the overlay's own key (the stack then passes it on instead of closing).
     fn handles_escape(&self) -> bool {
         false
     }
 
-    /// Paints what only the terminal can give (the overview's preview of a window's last rows) right after `draw`,
-    /// through `grid`, with the same paint.
     fn draw_grid(&self, _p: &mut Paint, _grid: &mut dyn Grid, _cx: &Cx) {}
 
-    /// The overlay as `Any`, for the app to refresh what it shows while it is open (`Stack::with`): the
-    /// overview lists the windows, which change under it. Most overlays are a snapshot and say `None`.
     fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
         None
     }
 }
 
-/// What an overlay needs from the terminal and its grid font, which the kit does not have: the app gives it at
-/// draw time (`Stack::draw_with`), so an overlay never holds a terminal or a font of the grid.
 pub trait Grid {
-    /// Appends to `out` the last `rows` text rows of window `id`'s focused pane (what is on its screen, ending at
-    /// the last row with text or the cursor's, trailing blanks cut), one `\n` between rows; nothing when its terminal
-    /// is busy (the app does not wait for it). True while a command runs in it.
     fn tail(&mut self, id: u32, rows: usize, out: &mut String) -> bool;
 
-    /// `s` in the grid's font at `scale` of its size, its left edge at `x`, its vertical centre at `cy`, in the
-    /// colour `c`, fully inside `p`.
     fn text(&mut self, p: &mut Paint, x: i32, cy: i32, s: &str, scale: f32, c: [f32; 3]);
 
-    /// The width of a character and the height of a line at `scale`.
     fn metrics(&self, scale: f32) -> (i32, i32);
 }
 
-/// No terminal: the previews are left out (the kit's own tests and screens).
 #[cfg(test)]
 pub struct NoGrid;
 
@@ -412,27 +316,21 @@ impl Grid for NoGrid {
     }
 }
 
-/// What the app learns from an input: whether the overlays took it, what to repaint and what to run.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Reply {
-    /// The overlays took the event: the app must not use it (the shell hears no key while one is open).
     pub taken: bool,
     pub redraw: bool,
-    /// An overlay went away: the grid under it has to be painted again.
     pub closed: bool,
     pub ran: Option<Ran>,
     pub cursor: Option<Cursor>,
 }
 
-/// A command an overlay chose, and the tag of the overlay (or [`TOAST`]) it came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ran {
     pub tag: u32,
     pub id: u32,
 }
 
-/// What `Stack::tick` found: nothing to do, a frame to draw (a fade is on), or a toast that went (the grid
-/// under it has to be painted again).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
     Rest,
@@ -440,7 +338,6 @@ pub enum Tick {
     Gone,
 }
 
-/// The `tag` of a command that came from a toast's action button.
 pub const TOAST: u32 = u32::MAX;
 
 struct Slot {
@@ -448,19 +345,14 @@ struct Slot {
     o: Box<dyn Overlay>,
 }
 
-/// What the overlays paint over a frame (`Stack::extent`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Extent {
     Nothing,
     Window,
-    /// A box, in window pixels.
     Part(Rect),
 }
 
 impl Extent {
-    /// What the frame under the overlays has to give back when they were `self` in the last frame and are `now` in this
-    /// one: the whole window, or one box. None when there is nothing to give back (neither painted anything, or only
-    /// the first frame of a toast, which paints over what is clean).
     pub fn to_restore(self, now: Extent) -> Option<Extent> {
         match (self, now) {
             (Extent::Nothing, Extent::Nothing | Extent::Part(_)) => None,
@@ -474,8 +366,6 @@ impl Extent {
     }
 }
 
-/// The overlays the app has open, bottom to top, and the toast. The app owns one; `wlapp.rs` sends it every
-/// key, pointer move, button and wheel event first and uses what it did not take.
 #[derive(Default)]
 pub struct Stack {
     slots: Vec<Slot>,
@@ -484,15 +374,12 @@ pub struct Stack {
 }
 
 impl Stack {
-    /// Opens `o` on top of the others under `tag` (the app's own number for it: what it matches `Ran` on). An
-    /// overlay already open under the same tag is replaced.
     pub fn open(&mut self, tag: u32, o: Box<dyn Overlay>) {
         self.slots.retain(|s| s.tag != tag);
         self.slots.push(Slot { tag, o });
         self.text.get_or_insert_with(Text::load);
     }
 
-    /// Closes the overlay opened under `tag`. True if there was one.
     pub fn close(&mut self, tag: u32) -> bool {
         let n = self.slots.len();
         self.slots.retain(|s| s.tag != tag);
@@ -504,41 +391,33 @@ impl Stack {
         self.slots.iter().any(|s| s.tag == tag)
     }
 
-    /// The tag of the overlay on top: the one with the keyboard.
     pub fn top(&self) -> Option<u32> {
         self.slots.last().map(|s| s.tag)
     }
 
-    /// The overlay opened under `tag`, as its own type, for the app to bring up to date what it lists.
     pub fn with<T: Any>(&mut self, tag: u32) -> Option<&mut T> {
         self.slots.iter_mut().find(|s| s.tag == tag)?.o.as_any_mut()?.downcast_mut::<T>()
     }
 
-    /// An overlay is open: it has the keyboard and the pointer.
     pub fn is_open(&self) -> bool {
         !self.slots.is_empty()
     }
 
-    /// Nothing is shown, not even a toast: no frame has to carry the kit.
     pub fn is_empty(&self) -> bool {
         self.slots.is_empty() && self.toast.is_none()
     }
 
-    /// Shows a message at the bottom centre for a few seconds, with an optional button that runs command
-    /// `id` (reported as `Ran { tag: TOAST, id }`). It replaces the one on screen.
     pub fn toast(&mut self, msg: &str, action: Option<&str>, id: u32, now: Instant) {
         self.toast = Some(Toast::new(msg, action, id, now));
         self.text.get_or_insert_with(Text::load);
     }
 
-    /// Drops the font once nothing is shown (it is kept by whoever else shares it).
     fn trim(&mut self) {
         if self.is_empty() {
             self.text = None;
         }
     }
 
-    /// What `out` from the overlay under `tag` means for the stack.
     fn apply(&mut self, out: Out, tag: u32, clip: Option<&mut dyn Clipboard>, g: Geo) -> Reply {
         let mut r = Reply { taken: true, ..Reply::default() };
         match out {
@@ -557,7 +436,6 @@ impl Stack {
                 if let Some(c) = clip {
                     c.set(&text);
                 }
-                // A cut changed the field it came from.
                 r.redraw = true;
             }
             Out::Paste => {
@@ -565,7 +443,6 @@ impl Stack {
                 let Stack { slots, text: font, .. } = self;
                 if let (Some(text), Some(font), Some(top)) = (text, font.as_ref(), slots.last_mut()) {
                     let out = top.o.paste(&text, &Cx { g, text: font });
-                    // A paste does not ask for a paste again.
                     if out == Out::Redraw {
                         r.redraw = true;
                     } else if let Out::Run(id) = out {
@@ -582,8 +459,6 @@ impl Stack {
         r
     }
 
-    /// A key press. With an overlay open it is always taken: `Esc` closes the top one (unless it handles
-    /// `Esc` itself), everything else is the overlay's. `clip` is read only if the overlay asks to paste.
     pub fn key(&mut self, k: &Key, g: Geo, clip: &mut dyn Clipboard) -> Reply {
         let Stack { slots, text, .. } = self;
         let (Some(font), Some(top)) = (text.as_ref(), slots.last_mut()) else { return Reply::default() };
@@ -592,7 +467,6 @@ impl Stack {
         self.apply(out, tag, Some(clip), g)
     }
 
-    /// The pointer moved. Only what is under it is told; the reply's `taken` says the pointer is on a toast.
     pub fn pointer(&mut self, x: f32, y: f32, g: Geo) -> Reply {
         let Stack { slots, text, toast } = self;
         let Some(font) = text.as_ref() else { return Reply::default() };
@@ -617,7 +491,6 @@ impl Stack {
         a
     }
 
-    /// Whether a toast is under window pixel `(x, y)`.
     pub fn on_toast(&self, x: f32, y: f32, g: Geo) -> bool {
         match (&self.toast, &self.text) {
             (Some(t), Some(font)) => t.contains(x, y, &Cx { g, text: font }),
@@ -625,8 +498,6 @@ impl Stack {
         }
     }
 
-    /// The primary button. A press on the scrim closes the top overlay; the release that follows is taken
-    /// too, so the app never sees half a click. A toast's action runs on release.
     pub fn button(&mut self, c: Click, g: Geo) -> Reply {
         let Stack { slots, text, toast } = self;
         let Some(font) = text.as_ref() else { return Reply::default() };
@@ -654,7 +525,6 @@ impl Stack {
         self.apply(out, tag, None, g)
     }
 
-    /// The wheel, with the pointer at `(x, y)`; `dy` pixels, down positive.
     pub fn scroll(&mut self, dy: f32, x: f32, y: f32, g: Geo) -> Reply {
         let Stack { slots, text, .. } = self;
         let (Some(font), Some(top)) = (text.as_ref(), slots.last_mut()) else { return Reply::default() };
@@ -664,14 +534,11 @@ impl Stack {
         self.apply(out, tag, None, g)
     }
 
-    /// Paints everything open over a finished frame: the overlays bottom to top, then the toast. `(w, h)` is
-    /// the framebuffer and `(ox, oy)` where the window starts in it. True while an animation wants another frame.
     #[cfg(test)]
     pub fn draw(&mut self, fb: &mut [u32], size: (usize, usize), origin: (usize, usize), g: Geo, now: Instant) -> bool {
         self.draw_with(fb, size, origin, g, now, &mut NoGrid)
     }
 
-    /// `draw`, with the app's terminal text and grid font for the overlays that show some (`Overlay::draw_grid`).
     pub fn draw_with(&mut self, fb: &mut [u32], (w, h): (usize, usize), (ox, oy): (usize, usize), g: Geo, now: Instant, grid: &mut dyn Grid) -> bool {
         let Stack { slots, text, toast } = self;
         let Some(font) = text.as_ref() else { return false };
@@ -694,8 +561,6 @@ impl Stack {
         animating
     }
 
-    /// What the overlays paint over a frame: all of the window while one is open (it dims it), else only the toast's box,
-    /// with its shadow. The app paints the window again under it before each frame, all of it or just that part.
     pub fn extent(&self, g: Geo) -> Extent {
         if self.is_open() {
             return Extent::Window;
@@ -706,14 +571,10 @@ impl Stack {
         }
     }
 
-    /// When the app must wake next for the toast (to start its fade, to take it away): none while there is
-    /// no toast, so nothing runs while nothing is shown.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
         self.toast.as_ref().map(|t| t.deadline(now))
     }
 
-    /// Called once per turn of the loop: takes away a toast whose time is up, and says when the picture has
-    /// to change without any input (the toast is fading).
     pub fn tick(&mut self, now: Instant) -> Tick {
         match &self.toast {
             Some(t) if t.gone(now) => {
@@ -727,11 +588,6 @@ impl Stack {
     }
 }
 
-// ------------------------------------------------------------------ frames --
-
-/// A solid rectangle at alpha `a` (times the paint's fade), edges on whole pixels: opaque is a store, anything
-/// else two channels at a time in integers. The shapes of `Paint` test every pixel against a function, which
-/// a scrim over the whole window or the inside of a card cannot afford.
 pub fn fill(p: &mut Paint, x: i32, y: i32, w: i32, h: i32, c: [f32; 3], a: f32) {
     let a = (a * p.fade).clamp(0.0, 1.0);
     if a <= 0.0 || w <= 0 || h <= 0 {
@@ -763,25 +619,17 @@ pub fn fill(p: &mut Paint, x: i32, y: i32, w: i32, h: i32, c: [f32; 3], a: f32) 
     }
 }
 
-/// How opaque the scrim is. The reference's is `rgba(6, 6, 7, .5)` over a 3 px blur, which smears the terminal's
-/// text into a faint haze; without the blur half would leave that text sharp and legible behind the dialog. Over
-/// the glass, which is almost the scrim's colour, a deeper scrim takes the text down as far and leaves the rest
-/// as it was, for a fill instead of a blur of the whole window at every frame of an open dialog.
 const SCRIM_A: f32 = 0.78;
 
-/// The dimmed backdrop of a modal: everything under the title bar (the grid and the status bar), with the
-/// window's rounded bottom corners. The title bar stays as it is, so the window can still be moved and closed.
 pub fn scrim(p: &mut Paint, g: Geo) {
     let r = if g.square { 0.0 } else { chrome::RADIUS };
     let (ww, wh) = (g.w as f32, g.h as f32);
     let top = TITLE_H as i32;
-    // The rows above the corners are a plain fill; only the last rows need the corners' coverage.
     let edge = (g.h - r.ceil() as i32).max(top);
     fill(p, 0, top, g.w, edge - top, SCRIM, SCRIM_A);
     p.shape(0, edge, g.w, g.h, SCRIM, SCRIM_A, &|x, y| if y < wh - r { 1.0 } else { (0.5 - chrome::rounded_rect(x, y, ww, wh, r)).clamp(0.0, 1.0) });
 }
 
-/// How far a shadow reaches, how far down it is cast and how dark it is at most.
 #[derive(Clone, Copy, Debug)]
 pub struct Shadow {
     pub reach: f32,
@@ -789,14 +637,9 @@ pub struct Shadow {
     pub a: f32,
 }
 
-/// A dialog or palette: wide and soft.
 pub const SHADOW_CARD: Shadow = Shadow { reach: 30.0, dy: 8.0, a: 0.45 };
-/// A menu or toast: tighter.
 pub const SHADOW_POP: Shadow = Shadow { reach: 18.0, dy: 8.0, a: 0.45 };
 
-/// A glass card at `r`: its shadow, the body in `fill`, the outline at `outline` alpha of white and the light
-/// inside the top edge. The straight parts (the body's inside, the outline along the sides) are filled
-/// directly; the per-pixel coverage runs only on the shadow, the corners and the rows at the top and bottom.
 pub fn card(p: &mut Paint, (x, y, w, h): Rect, radius: f32, fill_c: [f32; 3], outline: f32, sh: Shadow) {
     let (fx, fy, fw, fh) = (x as f32, y as f32, w as f32, h as f32);
     let r = radius.ceil() as i32;
@@ -813,24 +656,20 @@ pub fn card(p: &mut Paint, (x, y, w, h): Rect, radius: f32, fill_c: [f32; 3], ou
     };
     let (sx0, sy0, sx1, sy1) = (x - reach, y - reach + 8, x + w + reach, y + h + reach + sh.dy as i32 + 8);
     if w < 2 * r + 2 || h < 2 * r + 2 {
-        // Too small to have a straight inside: everything by coverage.
         p.shape(sx0, sy0, sx1, sy1, BLACK, sh.a, &shadow);
         p.shape(x, y, x + w, y + h, fill_c, 1.0, &body);
         p.shape(x, y, x + w, y + h, WHITE, outline, &line);
     } else {
-        // The shadow, but not under the body's straight inside, which covers it.
         p.shape(sx0, sy0, sx1, y + r, BLACK, sh.a, &shadow);
         p.shape(sx0, y + r, x + r, y + h - r, BLACK, sh.a, &shadow);
         p.shape(x + w - r, y + r, sx1, y + h - r, BLACK, sh.a, &shadow);
         p.shape(sx0, y + h - r, sx1, sy1, BLACK, sh.a, &shadow);
-        // The body: the straight parts, then the four corner squares.
         fill(p, x + r, y, w - 2 * r, h, fill_c, 1.0);
         fill(p, x, y + r, r, h - 2 * r, fill_c, 1.0);
         fill(p, x + w - r, y + r, r, h - 2 * r, fill_c, 1.0);
         for (cx, cy) in [(x, y), (x + w - r, y), (x, y + h - r), (x + w - r, y + h - r)] {
             p.shape(cx, cy, cx + r, cy + r, fill_c, 1.0, &body);
         }
-        // The outline: the rows at the top and bottom, and two columns along each side.
         p.shape(x, y, x + w, y + r, WHITE, outline, &line);
         p.shape(x, y + h - r, x + w, y + h, WHITE, outline, &line);
         p.shape(x, y + r, x + 2, y + h - r, WHITE, outline, &line);
@@ -839,7 +678,6 @@ pub fn card(p: &mut Paint, (x, y, w, h): Rect, radius: f32, fill_c: [f32; 3], ou
     p.shape(x, y, x + w, y + 2, WHITE, 0.05, &|px, py| if py - fy >= 1.0 { body(px, py + 1.0) } else { 0.0 });
 }
 
-/// A 3 px ring around the rounded rectangle `r`: the focus glow of a field.
 pub fn ring(p: &mut Paint, (x, y, w, h): Rect, radius: f32, width: f32, c: [f32; 3], a: f32) {
     let (fx, fy, fw, fh) = (x as f32, y as f32, w as f32, h as f32);
     let m = width.ceil() as i32 + 1;
@@ -849,8 +687,6 @@ pub fn ring(p: &mut Paint, (x, y, w, h): Rect, radius: f32, width: f32, c: [f32;
     });
 }
 
-/// The frame of a dialog: a card of `w` x `h` pixels, centred under the title bar or `top` pixels from the
-/// window's top, over a scrim, rising and fading in over 0.14 s. The overlay sets `h` when its contents change.
 #[derive(Clone, Copy, Debug)]
 pub struct Modal {
     pub fade: Fade,
@@ -859,9 +695,7 @@ pub struct Modal {
     pub top: Option<i32>,
 }
 
-/// The gap an overlay keeps to the window's edges.
 pub const EDGE: i32 = 16;
-/// How far the card rises while it appears.
 const RISE: f32 = 6.0;
 const CARD_RADIUS: f32 = 16.0;
 
@@ -870,14 +704,11 @@ impl Modal {
         Modal { fade: Fade::rising(0.14), w, h, top: None }
     }
 
-    /// Aligned `y` pixels below the window's top (the palette: 60) instead of centred.
     pub fn at_top(mut self, y: i32) -> Modal {
         self.top = Some(y);
         self
     }
 
-    /// The card, clamped to the window: never wider than the window less its margins, never taller than what
-    /// is left below the title bar.
     pub fn rect(&self, g: Geo) -> Rect {
         let w = self.w.min(g.w - 2 * EDGE).max(0);
         let (min_y, max_y) = (TITLE_H as i32 + 8, g.h - EDGE);
@@ -893,8 +724,6 @@ impl Modal {
         inside(self.rect(g), x, y)
     }
 
-    /// Sets the fade, paints the scrim and the card, and returns the card's rectangle as drawn (a little
-    /// lower while it rises): what the overlay paints its contents in.
     pub fn paint(&self, p: &mut Paint, g: Geo) -> Rect {
         let e = self.fade.value();
         p.fade = e;
@@ -906,16 +735,12 @@ impl Modal {
     }
 }
 
-// -------------------------------------------------------------- key caps --
-
-/// What a key cap says.
 #[derive(Clone, Copy, Debug)]
 pub enum Cap<'a> {
     Text(&'a str),
     Icon(Icon),
 }
 
-/// A key cap's height, its side padding and the gap between caps in a row of them.
 pub const KBD_H: i32 = 17;
 const KBD_PAD: i32 = 5;
 pub const KBD_GAP: i32 = 3;
@@ -928,7 +753,6 @@ pub fn kbd_width(t: &Text, cap: Cap) -> i32 {
         }
 }
 
-/// A key cap with its left edge at `x`, centred on `cy`: 4 % fill, 7 % outline, a thicker foot. Returns its width.
 pub fn kbd(p: &mut Paint, t: &Text, x: i32, cy: i32, cap: Cap, a: f32) -> i32 {
     let w = kbd_width(t, cap);
     let y = cy - KBD_H / 2;
@@ -942,8 +766,6 @@ pub fn kbd(p: &mut Paint, t: &Text, x: i32, cy: i32, cap: Cap, a: f32) -> i32 {
     w
 }
 
-/// The caps of a shortcut written `Alt+N` or `Ctrl+Space`: one cap per key, right-aligned to `right`.
-/// Returns the left edge of the row.
 pub fn kbd_row(p: &mut Paint, t: &Text, right: i32, cy: i32, shortcut: &str, a: f32) -> i32 {
     let keys = || shortcut.split('+').filter(|k| !k.is_empty());
     let total: i32 = keys().map(|k| kbd_width(t, Cap::Text(k))).sum::<i32>() + KBD_GAP * keys().count().saturating_sub(1) as i32;
@@ -954,9 +776,6 @@ pub fn kbd_row(p: &mut Paint, t: &Text, right: i32, cy: i32, shortcut: &str, a: 
     right - total
 }
 
-// ----------------------------------------------------------------- buttons --
-
-/// A button's height and its side padding (`.btn`: 34 px, 0 16px).
 pub const BTN_H: i32 = 34;
 const BTN_PAD: i32 = 16;
 
@@ -964,8 +783,6 @@ pub fn button_width(t: &Text, label: &str) -> i32 {
     t.width(label, PX) + 2 * BTN_PAD
 }
 
-/// A button after the reference's `.btn`: 7 % white (12 % under the pointer), radius 9, its label medium; the
-/// primary one is `#f4f4f5` with dark text (white under the pointer).
 pub fn button(p: &mut Paint, t: &Text, (x, y, w, h): Rect, label: &str, primary: bool, lit: bool) {
     if primary {
         p.rrect(x, y, w, h, 9.0, [if lit { 1.0 } else { 0.957 }; 3], 1.0);
@@ -976,26 +793,21 @@ pub fn button(p: &mut Paint, t: &Text, (x, y, w, h): Rect, label: &str, primary:
     t.draw(p, x + (w - t.width(label, PX)) / 2, y + h / 2, label, Ink::new(PX, ink).medium());
 }
 
-/// Counts presses that follow each other closely: one, two (a word), three (everything).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Clicks {
     time: u32,
     n: u8,
 }
 
-/// Two presses closer than this many milliseconds are a double click.
 pub const MULTI_CLICK_MS: u32 = 350;
 
 impl Clicks {
-    /// A press at `time` (the compositor's millisecond clock): how many in a row this is, 1 to 3.
     pub fn press(&mut self, time: u32) -> u8 {
         self.n = if self.n > 0 && time.wrapping_sub(self.time) < MULTI_CLICK_MS { self.n % 3 + 1 } else { 1 };
         self.time = time;
         self.n
     }
 }
-
-// ----------------------------------------------------------------- tests --
 
 #[cfg(test)]
 mod tests {
@@ -1038,7 +850,6 @@ mod tests {
         assert!(w(&fit("a very long title", 80, w)) <= 80);
         assert_eq!(fit("abc", 8, w), "…");
         assert_eq!(fit("", 0, w), "");
-        // Halving finds what adding a character at a time did: the longest prefix that fits with the ellipsis.
         for max in 0..200 {
             let slow = {
                 let mut out = String::new();
@@ -1087,14 +898,11 @@ mod tests {
         let (x, y, w, h) = m.rect(G);
         assert_eq!((w, h), (500, 300));
         assert_eq!(x, 200);
-        // Centred in what is under the title bar.
         assert_eq!(y, TITLE_H as i32 + (620 - TITLE_H as i32 - 300) / 2);
-        // The palette: 60 px from the top, wide at most the window less its margins.
         let p = Modal::new(580, 470).at_top(60);
         assert_eq!(p.rect(G).1, 60);
         let narrow = Geo { w: 400, ..G };
         assert_eq!(p.rect(narrow).2, 400 - 2 * EDGE);
-        // A short window: the card shrinks to fit under the bar and above the bottom margin.
         let short = Geo { h: 300, ..G };
         let (_, y, _, h) = p.rect(short);
         assert!(y >= TITLE_H as i32 && y + h <= 300 - EDGE, "{y} {h}");
@@ -1108,7 +916,6 @@ mod tests {
         scrim(&mut p, G);
         assert_eq!(fb[(TITLE_H - 1) * 900 + 450], 0, "the title bar is left alone");
         assert_ne!(fb[(TITLE_H + 1) * 900 + 450], 0);
-        // Rounded bottom corners: the corner pixel is untouched, the middle of the bottom edge is dimmed.
         assert_eq!(fb[619 * 900], 0);
         assert_ne!(fb[619 * 900 + 450], 0);
     }
@@ -1143,10 +950,8 @@ mod tests {
                     assert!(d <= 1, "alpha {a} fade {fade}: pixel {i} channel {shift}: {f:#x} vs {s:#x}");
                 }
             }
-            // Only the rectangle (window 1..6 x 1..4, shifted by the origin) was touched.
             assert_eq!(fast.iter().filter(|&&px| px != start).count(), 15);
         }
-        // Opaque is exactly the colour; a rectangle partly or wholly outside is cut, not wrapped or a panic.
         let mut fb = vec![start; w * h];
         let mut p = Paint { fb: &mut fb, w, h, ox: 0, oy: 0, fade: 1.0 };
         fill(&mut p, -3, -3, 5, 5, [0.0, 1.0, 0.0], 1.0);
@@ -1197,7 +1002,6 @@ mod tests {
         assert!(fb.iter().any(|&px| px >> 24 != 0));
     }
 
-    /// An overlay that writes down what it was told and answers as it was set up to.
     struct Probe {
         log: Rc<RefCell<Vec<String>>>,
         on_key: Out,
@@ -1271,7 +1075,6 @@ mod tests {
         assert!(!s.draw(&mut [], (0, 0), (0, 0), G, Instant::now()));
     }
 
-    /// An overlay the app can reach by its type, that paints through the app's grid.
     struct Typed {
         n: u32,
     }
@@ -1291,7 +1094,6 @@ mod tests {
         }
     }
 
-    /// A grid that records what it was asked and says one row of text is running.
     #[derive(Default)]
     struct Spy(Vec<String>);
 
@@ -1346,7 +1148,6 @@ mod tests {
         let mut spy = Spy::default();
         s.draw_with(&mut fb, (20, 20), (0, 0), G, Instant::now(), &mut spy);
         assert_eq!(spy.0, ["tail 7 3", "text 4,5 rowtrue 0.75"]);
-        // Plain `draw` has no terminal: an overlay that asks gets nothing and draws nothing.
         s.draw(&mut fb, (20, 20), (0, 0), G, Instant::now());
         assert_eq!(spy.0.len(), 2);
         let mut none = NoGrid;
@@ -1393,12 +1194,10 @@ mod tests {
         let r = s.key(&key(0x76), G, &mut clip);
         assert!(r.taken && r.redraw);
         assert_eq!(log.borrow().as_slice(), ["key 0x76", "paste hello"]);
-        // An empty clipboard: nothing is pasted.
         let (mut s, log) = open(Out::Paste, false);
         let r = s.key(&key(0x76), G, &mut Clip(None, vec![]));
         assert!(r.taken && !r.redraw);
         assert_eq!(log.borrow().len(), 1);
-        // A copy goes to the clipboard.
         let (mut s, _) = open(Out::Copy("sel".into()), false);
         let mut clip = Clip(None, vec![]);
         s.key(&key(0x63), G, &mut clip);
@@ -1411,15 +1210,12 @@ mod tests {
         let r = s.button(Click { x: 10.0, y: 10.0, pressed: true, time: 1 }, G);
         assert!(r.taken && r.closed);
         assert!(!s.is_open());
-        // A release with nothing open belongs to the app.
         assert_eq!(s.button(Click { x: 10.0, y: 10.0, pressed: false, time: 2 }, G), Reply::default());
         assert!(log.borrow().is_empty());
-        // Inside: the overlay hears it, and its answer closes it.
         let (mut s, log) = open(Out::None, false);
         let r = s.button(Click { x: 150.0, y: 150.0, pressed: true, time: 1 }, G);
         assert_eq!(r.ran, Some(Ran { tag: 1, id: 7 }));
         assert_eq!(log.borrow().as_slice(), ["button true 150"]);
-        // A release outside while open is taken, and nothing closes.
         let (mut s, _) = open(Out::None, false);
         let r = s.button(Click { x: 10.0, y: 10.0, pressed: false, time: 1 }, G);
         assert!(r.taken && !r.closed && s.is_open());
@@ -1452,7 +1248,6 @@ mod tests {
         assert!(s.is_open() && s.has(1) && !s.has(2));
         s.key(&key(0x62), G, &mut clip);
         assert_eq!(la.borrow().as_slice(), ["key 0x62"]);
-        // Opening again under the same tag replaces it.
         s.open(1, probe(&lb));
         s.key(&key(0x63), G, &mut clip);
         assert_eq!(la.borrow().len(), 1);

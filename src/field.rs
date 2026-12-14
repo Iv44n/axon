@@ -1,13 +1,3 @@
-//! A line of text being edited: the field of a dialog (`.f-input`), of the overview's filter (`.ov-search`)
-//! and of the palette (`.pal-input-row`). A state machine over `plat::Key` with a caret, a selection and a
-//! longest length, and the painting of the three looks in the glass style of the reference.
-//!
-//! The model is pure: `Field::key` takes a key and says what happened (`Edit`), the clipboard is the app's
-//! (`Edit::Paste` asks, `insert` takes the text), and positions are character indices, so it is tested
-//! without a window or a font. The caret is solid, never blinking: a blinking caret would wake the process
-//! (idle is 0 % CPU). Where the text starts when it is longer than the field is a function of the caret, not
-//! state: the caret is kept in view by showing the text's end up to it.
-
 use crate::{
     icons::{self, Icon},
     input::sym,
@@ -17,37 +7,25 @@ use crate::{
     plat::Key,
 };
 
-/// What a key did to the field.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Edit {
-    /// Not a key of the field (Enter, Tab, Up, Down, Esc, a shortcut): it is the owner's.
     Ignored,
-    /// A key of the field that changed nothing (Left at the start, a letter past the longest length).
     Same,
-    /// The caret or the selection moved: paint again.
     Moved,
-    /// The text changed.
     Changed,
-    /// Wants the clipboard's text: hand it to `insert`.
     Paste,
-    /// The selected text, to put on the clipboard.
     Copy(String),
-    /// The selected text, to put on the clipboard; it is gone from the field.
     Cut(String),
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Field {
     text: String,
-    /// The caret, and where the selection started: both are character indices; equal when nothing is selected.
     caret: usize,
     anchor: usize,
-    /// The longest text in characters (0: no limit).
     max: usize,
     placeholder: std::borrow::Cow<'static, str>,
-    /// Which characters it takes (none: any): a number's box takes digits, a sign and a point.
     accept: Option<fn(char) -> bool>,
-    /// The primary button is down in the field: a pointer move extends the selection.
     dragging: bool,
 }
 
@@ -60,26 +38,22 @@ impl Field {
         Field { max, placeholder: placeholder.into(), ..Field::default() }
     }
 
-    /// A field whose placeholder is made when it opens (the local user's name).
     pub fn with_placeholder(mut self, s: String) -> Field {
         self.placeholder = s.into();
         self
     }
 
-    /// The field takes only the characters `accept` says yes to (typed or pasted).
     #[cfg(test)]
     pub fn only(mut self, accept: fn(char) -> bool) -> Field {
         self.accept = Some(accept);
         self
     }
 
-    /// A field for a number: digits, a point or comma, a minus.
     #[cfg(test)]
     pub fn number(self) -> Field {
         self.only(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-'))
     }
 
-    /// The field starting with `s`, the caret after it.
     #[cfg(test)]
     pub fn with_text(mut self, s: &str) -> Field {
         self.set(s);
@@ -98,7 +72,6 @@ impl Field {
         &self.placeholder
     }
 
-    /// Replaces the text; the caret goes to the end and nothing is selected.
     pub fn set(&mut self, s: &str) {
         self.text.clear();
         self.caret = 0;
@@ -110,12 +83,10 @@ impl Field {
         self.text.chars().count()
     }
 
-    /// The byte offset of character `ci`.
     fn byte(&self, ci: usize) -> usize {
         self.text.char_indices().nth(ci).map_or(self.text.len(), |(b, _)| b)
     }
 
-    /// The text before character `ci`.
     pub fn before(&self, ci: usize) -> &str {
         &self.text[..self.byte(ci)]
     }
@@ -124,7 +95,6 @@ impl Field {
         self.caret
     }
 
-    /// The selected characters `(from, to)`, if any.
     pub fn selection(&self) -> Option<(usize, usize)> {
         (self.caret != self.anchor).then(|| (self.caret.min(self.anchor), self.caret.max(self.anchor)))
     }
@@ -140,12 +110,10 @@ impl Field {
         (self.anchor, self.caret) = (0, self.len());
     }
 
-    /// Selects the word under the caret (or the run of spaces and signs it is in).
     pub fn select_word(&mut self) {
         let cs: Vec<char> = self.text.chars().collect();
         let at = self.caret.min(cs.len());
         let kind = |i: usize| cs.get(i).map(|&c| is_word(c));
-        // A word is the run of word characters around the caret; on a gap, the run of non-word ones.
         let want = kind(at).or_else(|| at.checked_sub(1).and_then(kind));
         let Some(want) = want else { return };
         let (mut a, mut b) = (at, at);
@@ -191,7 +159,6 @@ impl Field {
         i
     }
 
-    /// Removes characters `a..b` and puts the caret at `a`.
     fn cut(&mut self, a: usize, b: usize) {
         let (ba, bb) = (self.byte(a), self.byte(b));
         self.text.replace_range(ba..bb, "");
@@ -199,7 +166,6 @@ impl Field {
         self.anchor = a;
     }
 
-    /// Deletes the selection if there is one. True if it did.
     fn delete_selection(&mut self) -> bool {
         match self.selection() {
             Some((a, b)) => {
@@ -210,8 +176,6 @@ impl Field {
         }
     }
 
-    /// Types `s` over the selection: line breaks become a space, other control characters go, and what does
-    /// not fit in the longest length is left out. True if the text changed.
     pub fn insert(&mut self, s: &str) -> bool {
         let before = self.text.clone();
         let mut clean = String::with_capacity(s.len());
@@ -237,7 +201,6 @@ impl Field {
         self.text != before
     }
 
-    /// A key press. Returns what it did, or `Ignored` for the keys that are the owner's.
     pub fn key(&mut self, k: &Key) -> Edit {
         let (ctrl, alt, shift) = (k.mods.ctrl, k.mods.alt, k.mods.shift);
         let n = self.len();
@@ -303,10 +266,6 @@ impl Field {
         }
     }
 
-    // ---------------------------------------------------------------- pointer --
-
-    /// The character boundary nearest to `x` pixels from the text's start, `width` measuring a string. The
-    /// widths of the characters are added up: kerning is not applied (nor is it in the drawing).
     pub fn index_at(&self, x: i32, width: &dyn Fn(&str) -> i32) -> usize {
         let mut acc = 0;
         for (i, c) in self.text.chars().enumerate() {
@@ -319,8 +278,6 @@ impl Field {
         self.len()
     }
 
-    /// The primary button went down at `x` pixels from the text's start: places the caret (`clicks` 1; with
-    /// `extend` the selection grows to it), selects the word (2) or everything (3 and more); a move then drags.
     pub fn press(&mut self, x: i32, width: &dyn Fn(&str) -> i32, clicks: u8, extend: bool) {
         let at = self.index_at(x, width);
         self.dragging = true;
@@ -336,7 +293,6 @@ impl Field {
         }
     }
 
-    /// The pointer moved with the button down: the selection grows to `x`.
     pub fn drag(&mut self, x: i32, width: &dyn Fn(&str) -> i32) -> bool {
         if !self.dragging {
             return false;
@@ -353,10 +309,6 @@ impl Field {
         self.dragging
     }
 
-    // ------------------------------------------------------------------ view --
-
-    /// Where things are inside a field `inner` pixels wide, from the text's start: how far the text is
-    /// shifted left to keep the caret in view, the caret's x and the selection's x range, after the shift.
     pub fn view(&self, inner: i32, width: &dyn Fn(&str) -> i32) -> View {
         let at = |ci: usize| width(self.before(ci));
         let caret = at(self.caret);
@@ -365,7 +317,6 @@ impl Field {
     }
 }
 
-/// What `Field::view` says: all x positions are from the text's origin, after the shift.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct View {
     pub scroll: i32,
@@ -373,30 +324,20 @@ pub struct View {
     pub sel: Option<(i32, i32)>,
 }
 
-// ----------------------------------------------------------------- painting --
-
-/// The three looks of a field in the reference.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Look {
-    /// `.f-input`: a 36 px box, black 35 % fill, outline, an amber glow when it has the focus.
     Box,
-    /// `.ov-search`: a 30 px box with a search icon, 220 px wide in the overview's header.
     Search,
-    /// `.h-search`: the same box in the panel of servers, whose outline turns white (25 %), not amber, with the keyboard.
     Find,
-    /// `.pal-input-row`: no box, a 16 px icon and 14.5 px text in a row with a hairline under it.
     Row,
 }
 
-/// The heights of the looks.
 pub const H_BOX: i32 = 36;
 pub const H_SEARCH: i32 = 30;
 pub const H_ROW: i32 = 49;
 
-/// Where a field's text goes inside its rectangle.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Place {
-    /// The text's left edge and the width it may use (window pixels).
     pub tx: i32,
     pub inner: i32,
     pub px: f32,
@@ -412,7 +353,6 @@ pub fn place((x, y, w, h): Rect, look: Look) -> Place {
 }
 
 impl Field {
-    /// The primary button went down at window pixel `x` in the field painted at `r`.
     pub fn press_at(&mut self, x: f32, r: Rect, look: Look, t: &Text, clicks: u8, extend: bool) {
         let pl = place(r, look);
         let width = |s: &str| t.width(s, pl.px);
@@ -420,7 +360,6 @@ impl Field {
         self.press(x as i32 - pl.tx + shift, &width, clicks, extend);
     }
 
-    /// The pointer moved to window pixel `x` with the button held down.
     pub fn drag_at(&mut self, x: f32, r: Rect, look: Look, t: &Text) -> bool {
         let pl = place(r, look);
         let width = |s: &str| t.width(s, pl.px);
@@ -429,8 +368,6 @@ impl Field {
     }
 }
 
-/// Paints the field `f` in rectangle `r` (the box, or the row). `focused`: the caret shows, the border and
-/// the icon light up.
 pub fn paint(p: &mut Paint, t: &Text, f: &Field, r: Rect, look: Look, focused: bool) {
     let (x, y, w, h) = r;
     let pl = place(r, look);
@@ -504,7 +441,6 @@ mod tests {
         Field::new(0, "type here").with_text(s)
     }
 
-    /// Eight pixels a character.
     fn w8(s: &str) -> i32 {
         s.chars().count() as i32 * 8
     }
@@ -542,7 +478,6 @@ mod tests {
         assert_eq!((f.selection(), f.selected()), (Some((3, 5)), "lo"));
         f.key(&with(sym::HOME, true, false, false));
         assert_eq!(f.selected(), "hello");
-        // Left collapses to the start of the selection, Right to its end.
         f.key(&key(sym::LEFT));
         assert_eq!((f.caret(), f.selection()), (0, None));
         f.key(&with(sym::END, true, false, false));
@@ -605,7 +540,6 @@ mod tests {
         assert_eq!(f.key(&with(0x76, false, true, false)), Edit::Paste);
         assert_eq!(f.key(&with(0x56, true, true, false)), Edit::Paste, "Ctrl+Shift+V too");
         assert_eq!(f.key(&with(sym::INSERT, true, false, false)), Edit::Paste);
-        // The app hands the text in: it replaces the selection.
         assert!(f.insert("xyz"));
         assert_eq!((f.text(), f.caret()), ("xyz", 3));
     }
@@ -654,7 +588,6 @@ mod tests {
         f.key(&with(sym::RIGHT, true, false, false));
         assert!(f.insert("XYZ"), "the selected character leaves room for one");
         assert_eq!(f.text(), "Xbcde", "five characters at most");
-        // Counted in characters, not bytes.
         let mut f = Field::new(3, "");
         f.insert("ñandú");
         assert_eq!(f.text(), "ñan");
@@ -666,10 +599,8 @@ mod tests {
         for s in [sym::RETURN, sym::TAB, sym::UP, sym::DOWN, sym::ESCAPE, sym::PAGE_UP, sym::F1] {
             assert_eq!(f.key(&key(s)), Edit::Ignored, "{s:#x}");
         }
-        // A shortcut with Alt or Ctrl is not typing.
         assert_eq!(f.key(&Key { sym: 0x6e, text: "n".into(), mods: Mods { alt: true, ..Mods::default() } }), Edit::Ignored);
         assert_eq!(f.key(&Key { sym: 0x6b, text: "\x0b".into(), mods: Mods { ctrl: true, ..Mods::default() } }), Edit::Ignored);
-        // Enter and Tab type a control character in their text: not into the field.
         assert_eq!(f.key(&Key { sym: sym::RETURN, text: "\r".into(), ..Key::default() }), Edit::Ignored);
         assert_eq!(f.text(), "abc");
     }
@@ -699,14 +630,12 @@ mod tests {
     #[test]
     fn a_double_click_selects_the_word_and_a_triple_click_everything() {
         let mut f = field("foo bar.baz");
-        // x = 36 is in the middle of "bar".
         f.press(36, &w8, 2, false);
         assert_eq!(f.selected(), "bar");
         f.press(36, &w8, 3, false);
         assert_eq!(f.selected(), "foo bar.baz");
         f.press(2, &w8, 2, false);
         assert_eq!(f.selected(), "foo");
-        // On the gap between words: the run of spaces and signs.
         f.press(26, &w8, 2, false);
         assert_eq!(f.selected(), " ");
     }
@@ -745,7 +674,6 @@ mod tests {
     #[test]
     fn a_long_text_shows_its_end_up_to_the_caret() {
         let f = field("0123456789");
-        // 80 px of text in a field 40 px wide: the caret is at 80, the text shifts by 42 to show it at 38.
         let v = f.view(40, &w8);
         assert_eq!((v.scroll, v.caret), (42, 38));
         let mut f = f;
@@ -754,7 +682,6 @@ mod tests {
         f.key(&with(sym::RIGHT, true, false, false));
         f.key(&with(sym::RIGHT, true, false, false));
         assert_eq!(f.view(40, &w8).sel, Some((0, 16)));
-        // A short text is not shifted.
         assert_eq!(field("ab").view(100, &w8).scroll, 0);
     }
 
@@ -818,7 +745,6 @@ mod tests {
         let mut fb = vec![0u32; 320 * 60];
         let mut p = Paint { fb: &mut fb, w: 320, h: 60, ox: 0, oy: 0, fade: 1.0 };
         paint(&mut p, &t, &f, (10, 5, 200, H_BOX), Look::Box, true);
-        // Right of the box (x = 210) nothing was drawn, and the caret is inside it.
         for y in 0..60 {
             for x in 215..320 {
                 assert_eq!(fb[y * 320 + x], 0, "{x},{y}");

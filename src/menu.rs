@@ -1,12 +1,3 @@
-//! The context menu, after the reference's `.menu` (`openMenu`): items with a label and a shortcut, a
-//! checkmark or a colour dot, a danger colour, a disabled look, separators and headings; opened at the
-//! pointer and kept inside the window; Up and Down move (skipping what cannot be chosen), Enter or a click
-//! chooses, Esc or a press outside closes. It is an overlay (`overlay::Overlay`): the app opens it on the
-//! stack and learns the item's command id from `Reply::ran`.
-//!
-//! The geometry is pure (`size`, `place`, `item_at`) and tested with a fake font; the strings live in one
-//! pool with spans and the items are one flat array of small structs.
-
 use std::time::Instant;
 
 use crate::{
@@ -19,13 +10,10 @@ use crate::{
     plat::Key,
 };
 
-/// Flags of an item: the red of a destructive action, an item that cannot be chosen, a mark before it.
 pub const DANGER: u8 = 1;
 pub const DISABLED: u8 = 2;
 pub const CHECKED: u8 = 4;
 
-/// The reference's measures, in pixels: the menu's padding and least width, a row, a separator, a heading;
-/// the row's own padding, the column of the checkmark, the gap between parts, the colour dot.
 const PAD: i32 = 5;
 const MIN_W: i32 = 230;
 const ITEM_H: i32 = 29;
@@ -35,10 +23,8 @@ const ROW_PAD: i32 = 9;
 const MARK_W: i32 = 14;
 const GAP: i32 = 9;
 const DOT: i32 = 8;
-/// The room kept to the window's edges.
 const EDGE: i32 = 8;
 const RADIUS: f32 = 12.0;
-/// The danger colour (`#ff8d8d`).
 const RED: [f32; 3] = [1.0, 0.553, 0.553];
 const RISE: f32 = 6.0;
 
@@ -52,11 +38,9 @@ enum Kind {
 #[derive(Clone, Copy, Debug)]
 struct Item {
     kind: Kind,
-    /// Ranges of the text pool.
     label: (u32, u32),
     keys: (u32, u32),
     flags: u8,
-    /// A group's colour, 0 to 7, or `NO_DOT`.
     dot: u8,
     id: u32,
 }
@@ -66,16 +50,13 @@ const NO_DOT: u8 = 255;
 pub struct Menu {
     pool: String,
     items: Vec<Item>,
-    /// Where it was asked for (the pointer), before it is moved to fit the window.
     at: (i32, i32),
-    /// The item the pointer or the keyboard is on, and the one the button went down on.
     sel: Option<usize>,
     armed: Option<usize>,
     fade: Fade,
 }
 
 impl Menu {
-    /// An empty menu to open at window pixel `(x, y)`.
     pub fn at(x: i32, y: i32) -> Menu {
         Menu { pool: String::new(), items: Vec::new(), at: (x, y), sel: None, armed: None, fade: Fade::rising(0.12) }
     }
@@ -96,27 +77,22 @@ impl Menu {
         self
     }
 
-    /// An item: `label`, its `shortcut` as one key cap (may be empty), the command `id` it runs, and flags.
     pub fn item(self, label: &str, shortcut: &str, id: u32, flags: u8) -> Menu {
         self.push(Kind::Item, label, shortcut, flags, NO_DOT, id)
     }
 
-    /// An item with a group's colour dot before its label (`color` 0 to 7: `palette::group_color`).
     pub fn dot(self, label: &str, color: u8, id: u32, flags: u8) -> Menu {
         self.push(Kind::Item, label, "", flags, color % 8, id)
     }
 
-    /// A line between groups of items.
     pub fn sep(self) -> Menu {
         self.push(Kind::Sep, "", "", 0, NO_DOT, 0)
     }
 
-    /// A small heading over the items that follow.
     pub fn head(self, label: &str) -> Menu {
         self.push(Kind::Head, label, "", 0, NO_DOT, 0)
     }
 
-    /// Selects the first item that can be chosen, as when the menu is opened from the keyboard.
     pub fn focus_first(mut self) -> Menu {
         let first = self.enabled().next();
         self.sel = first;
@@ -128,7 +104,6 @@ impl Menu {
         self.items.len()
     }
 
-    /// What each item runs and how it is flagged, in order (separators and headings are not items).
     #[cfg(test)]
     pub fn entries(&self) -> Vec<(u32, u8)> {
         self.items.iter().filter(|i| i.kind == Kind::Item).map(|i| (i.id, i.flags)).collect()
@@ -139,7 +114,6 @@ impl Menu {
         self.sel
     }
 
-    /// Already faded in, with item `i` lit (the design board's frames).
     #[cfg(test)]
     pub fn shown(mut self, i: Option<usize>) -> Menu {
         self.fade = Fade::full();
@@ -147,7 +121,6 @@ impl Menu {
         self
     }
 
-    /// The items that can be chosen: not a separator, not a heading, not disabled.
     fn enabled(&self) -> impl Iterator<Item = usize> + '_ {
         (0..self.items.len()).filter(|&i| self.can(i))
     }
@@ -157,8 +130,6 @@ impl Menu {
         it.kind == Kind::Item && it.flags & DISABLED == 0
     }
 
-    // ---------------------------------------------------------------- geometry --
-
     fn row_h(it: &Item) -> i32 {
         match it.kind {
             Kind::Item => ITEM_H,
@@ -167,7 +138,6 @@ impl Menu {
         }
     }
 
-    /// The least width that shows an item whole: its padding, the mark's column, the dot, the label and the cap.
     fn item_w(&self, it: &Item, width: &dyn Fn(&str, f32) -> i32) -> i32 {
         let label = width(self.text(it.label), if it.kind == Kind::Head { PX_HEAD } else { PX_MENU });
         let dot = if it.dot == NO_DOT { 0 } else { DOT + GAP };
@@ -179,15 +149,11 @@ impl Menu {
         }
     }
 
-    /// The menu's size: `MIN_W` wide or what its widest item needs, tall as its rows, both with the padding
-    /// and the 1 px border.
     pub fn size(&self, width: &dyn Fn(&str, f32) -> i32) -> (i32, i32) {
         let w = self.items.iter().map(|it| self.item_w(it, width)).max().unwrap_or(0) + 2 * PAD + 2;
         (w.max(MIN_W), self.items.iter().map(Menu::row_h).sum::<i32>() + 2 * PAD + 2)
     }
 
-    /// Where a `w` x `h` menu asked for at `(x, y)` goes in the window: kept `EDGE` px inside it (the reference's
-    /// `max(8, min(x, width - w - 8))`).
     pub fn place((x, y): (i32, i32), (w, h): (i32, i32), g: Geo) -> (i32, i32) {
         (EDGE.max(x.min(g.w - w - EDGE)), EDGE.max(y.min(g.h - h - EDGE)))
     }
@@ -198,13 +164,11 @@ impl Menu {
         (x, y, w, h)
     }
 
-    /// The top of item `i` in a menu at `rect`, and its height.
     fn row(&self, rect: Rect, i: usize) -> (i32, i32) {
         let top = rect.1 + 1 + PAD + self.items[..i].iter().map(Menu::row_h).sum::<i32>();
         (top, Menu::row_h(&self.items[i]))
     }
 
-    /// The item that can be chosen at window pixel `(x, y)` in a menu at `rect`.
     pub fn item_at(&self, rect: Rect, x: f32, y: f32) -> Option<usize> {
         if x < (rect.0 + 1 + PAD) as f32 || x >= (rect.0 + rect.2 - 1 - PAD) as f32 {
             return None;
@@ -351,7 +315,6 @@ mod tests {
 
     const G: Geo = Geo { w: 900, h: 620, square: false };
 
-    /// Seven pixels a character at any size.
     fn w7(s: &str, _: f32) -> i32 {
         s.chars().count() as i32 * 7
     }
@@ -360,7 +323,6 @@ mod tests {
         Key { sym, ..Key::default() }
     }
 
-    /// The reference's menu of a window.
     fn tab_menu(x: i32, y: i32) -> Menu {
         Menu::at(x, y)
             .item("Rename", "F2", 1, 0)
@@ -380,9 +342,7 @@ mod tests {
     fn the_menu_is_as_wide_as_its_widest_item_and_never_under_230() {
         let m = tab_menu(0, 0);
         let (w, h) = m.size(&w7);
-        // Rows: 8 items of 29, two separators of 11, one heading of 23, plus the padding and the border.
         assert_eq!(h, 8 * 29 + 2 * 11 + 23 + 2 * 5 + 2, "289, as the reference's menu of a window");
-        // The widest is «New group with this window…» with its cap: 27 characters, 5 in the cap.
         assert_eq!(w, 9 + 14 + 9 + 27 * 7 + 9 + (5 * 7 + 12) + 9 + 2 * 5 + 2);
         assert_eq!(Menu::at(0, 0).item("Go", "", 1, 0).size(&w7), (MIN_W, 29 + 12), "short labels: the least width");
         let wide = Menu::at(0, 0).item("A rather long label for an item", "Ctrl+Shift+K", 1, 0);
@@ -400,7 +360,6 @@ mod tests {
         assert_eq!(Menu::place((850, 100), (w, h), G), (900 - 230 - 8, 100), "moved left to fit");
         assert_eq!(Menu::place((100, 600), (w, h), G), (100, 620 - 300 - 8), "and up");
         assert_eq!(Menu::place((-20, -20), (w, h), G), (8, 8), "never closer than 8 px to an edge");
-        // Bigger than the window: the top-left corner wins, as in the reference.
         assert_eq!(Menu::place((50, 50), (w, 900), G), (50, 8));
     }
 
@@ -408,20 +367,16 @@ mod tests {
     fn only_items_that_can_be_chosen_are_found_under_the_pointer() {
         let m = tab_menu(100, 100);
         let r = (100, 100, 230, m.size(&w7).1);
-        // The first row starts after the border and the padding.
         assert_eq!(m.item_at(r, 150.0, 106.0), Some(0));
         assert_eq!(m.item_at(r, 150.0, 106.0 + 29.0), Some(1));
-        // The separator (row 3) and the heading (row 4) are not items.
         let (sep_top, _) = m.row(r, 3);
         assert_eq!(m.item_at(r, 150.0, (sep_top + 5) as f32), None);
         let (head_top, _) = m.row(r, 4);
         assert_eq!(m.item_at(r, 150.0, (head_top + 5) as f32), None);
-        // The disabled last item is not found; the one before it is.
         let (close_top, _) = m.row(r, 9);
         assert_eq!(m.item_at(r, 150.0, (close_top + 5) as f32), Some(9));
         let (off_top, _) = m.row(r, 10);
         assert_eq!(m.item_at(r, 150.0, (off_top + 5) as f32), None);
-        // The padding and the border at the sides are not items.
         assert_eq!(m.item_at(r, 102.0, 110.0), None);
         assert_eq!(m.item_at(r, 150.0, 99.0), None);
     }
@@ -452,7 +407,6 @@ mod tests {
         assert_eq!(m.key(&key(sym::HOME), &cx), Out::None, "already there");
         m.key(&key(sym::END), &cx);
         assert_eq!(m.selected(), Some(9));
-        // Up with nothing selected starts from the end.
         let mut m = tab_menu(10, 10);
         m.key(&key(sym::UP), &cx);
         assert_eq!(m.selected(), Some(9));
@@ -470,7 +424,6 @@ mod tests {
         assert_eq!(m.key(&key(sym::SPACE), &cx), Out::Run(2));
         assert_eq!(m.key(&key(0x61), &cx), Out::None, "a letter does nothing");
         assert_eq!(m.key(&Key { sym: sym::DOWN, mods: Mods { shift: true, ..Mods::default() }, ..Key::default() }, &cx), Out::Redraw);
-        // Opened from the keyboard: the first item is lit.
         assert_eq!(tab_menu(0, 0).focus_first().selected(), Some(0));
     }
 
@@ -489,17 +442,14 @@ mod tests {
         let (sx, sy) = (r.0 as f32 + 60.0, (m.row(r, 3).0 + 5) as f32);
         m.pointer(sx, sy, &cx);
         assert_eq!(m.selected(), None, "over a separator: nothing is lit");
-        // Press and release on one item runs it; released elsewhere does nothing.
         let click = |x, y, pressed| Click { x, y, pressed, time: 0 };
         let (x0, y0) = row(0);
         assert_eq!(m.button(click(x0, y0, true), &cx), Out::Redraw);
         assert_eq!(m.button(click(x0, y0, false), &cx), Out::Run(1));
         m.button(click(x0, y0, true), &cx);
         assert_eq!(m.button(click(x, y, false), &cx), Out::None, "dragged to another item");
-        // A press on the separator arms nothing.
         m.button(click(sx, sy, true), &cx);
         assert_eq!(m.button(click(sx, sy, false), &cx), Out::None);
-        // The disabled item cannot be clicked.
         let (dx, dy) = row(10);
         m.button(click(dx, dy, true), &cx);
         assert_eq!(m.button(click(dx, dy, false), &cx), Out::None);
@@ -522,9 +472,7 @@ mod tests {
         };
         let plain = render(&m);
         let r = m.rect(&|s, px| text.width(s, px), G);
-        // Nothing outside the menu and its shadow.
         assert_eq!(plain[10 * 900 + 10], 0);
-        // The danger row has red text (r high, g and b low-ish), the others have none.
         let red = |fb: &[u32], i: usize| {
             let (top, h) = m.row(r, i);
             (top..top + h).flat_map(|y| (r.0..r.0 + r.2).map(move |x| (y * 900 + x) as usize)).filter(|&k| {
@@ -534,15 +482,12 @@ mod tests {
         };
         assert!(red(&plain, 9) > 20, "Close window is red");
         assert_eq!(red(&plain, 0), 0);
-        // Lighting an item changes the picture.
         m.sel = Some(0);
         assert_ne!(render(&m), plain);
-        // The checkmark is amber.
         let amber = |px: u32| (px >> 16 & 255) > 200 && (px >> 8 & 255) > 140 && (px & 255) < 120 && px >> 24 != 0;
         let (top, h) = m.row(r, 5);
         let check = (top..top + h).flat_map(|y| (r.0..r.0 + 40).map(move |x| (y * 900 + x) as usize)).filter(|&k| amber(plain[k])).count();
         assert!(check > 5, "the checked item has an amber mark ({check})");
-        // The disabled item is dimmer than the enabled one of the same colour.
         let lum = |i: usize| {
             let (top, h) = m.row(r, i);
             (top..top + h).flat_map(|y| (r.0..r.0 + r.2).map(move |x| (y * 900 + x) as usize)).map(|k| plain[k] >> 8 & 255).max().unwrap_or(0)
