@@ -27,6 +27,8 @@ and `knowledge/performance/` updated. A commit only moves, splits or deletes com
 
 ## Phase 2: delete the comments
 One commit per future folder. A why that no ADR records goes to `knowledge/` first. `// SAFETY:` lines stay.
+- [x] The modules' notes to [code/](../code/INDEX.md) (2026-12-14)
+- [x] 4,462 comment lines and 126 trailing comments out of `src/`, in 16 commits, each checked by `audit.py`-style diff rules (only text from a `//` on, or a whole comment line, goes); 61 `// SAFETY:` lines stay (2026-12-14)
 
 ## Phase 3: folders, bottom up
 Where the layers differ from the first tree (2026-12-14): `palette` and `panes` are in `base` (the terminal's colours and the
