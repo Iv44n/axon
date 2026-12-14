@@ -1,4 +1,3 @@
-//! wgpu renderer: glyph atlas + one instance per cell + procedural background.
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
@@ -24,8 +23,6 @@ struct Uniforms {
     _pad: [u32; 2],
 }
 
-// --------------------------------------------------------------- renderer --
-
 pub struct Gpu {
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
@@ -37,9 +34,7 @@ pub struct Gpu {
     bind: wgpu::BindGroup,
     ubuf: wgpu::Buffer,
     atlas: wgpu::Texture,
-    /// Cell buffer on the GPU: `nrows * cols` cells, row-major. Written per damaged row.
     ibuf: wgpu::Buffer,
-    /// Capacity of `ibuf`, in cells.
     icap: usize,
     fonts: Fonts,
     glyphs: GlyphTable,
@@ -47,11 +42,9 @@ pub struct Gpu {
     tiles_per_row: u32,
     opacity: f32,
     pub pad: f32,
-    /// Packed RGBA of the cursor overlay.
     pub cursor_color: u32,
     nrows: usize,
     cols: usize,
-    /// The cell buffer no longer matches the glyph tiles: every row must be written.
     stale: bool,
 }
 
@@ -314,7 +307,6 @@ impl Gpu {
         self.surface.configure(&self.device, &self.config);
     }
 
-    /// Rebuilds fonts and atlas (scale / font size change).
     pub fn set_font_px(&mut self, px: f32) {
         self.fonts.set_px(px);
         self.tiles_per_row = ATLAS / self.fonts.cell_w;
@@ -328,7 +320,6 @@ impl Gpu {
         self.bake_specials();
     }
 
-    /// Glyph tile (for double-width glyphs returns the left one; the right one is +1).
     fn bake(&mut self, c: char, bold: bool, wide: bool) -> u32 {
         if c == ' ' || c == '\0' {
             return T_BLANK;
@@ -341,7 +332,7 @@ impl Gpu {
         let need = if wide { 2 } else { 1 };
         let cap = (self.tiles_per_row * (ATLAS / self.fonts.cell_h)).min(MAX_TILES);
         if self.next_tile + need > cap {
-            return T_BLANK; // atlas full
+            return T_BLANK;
         }
         let tile = self.next_tile;
         self.next_tile += need;

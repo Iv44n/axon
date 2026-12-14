@@ -1,5 +1,3 @@
-//! The `winit` + `wgpu` path: one window, one shell, no windows or groups. The X11 fallback (the own Wayland client,
-//! `wlapp.rs`, has the whole interface), kept until X11 has an own client (ADR 0011).
 use crate::{cell, config, gpu, history, input, palette, session, view};
 
 use std::{
@@ -35,8 +33,6 @@ use config::FontCfg;
 use gpu::Gpu;
 use view::View;
 
-// -------------------------------------------------------------- events ----
-
 enum Ev {
     Wake,
     Term(TermEvent),
@@ -51,7 +47,6 @@ struct Proxy {
 impl EventListener for Proxy {
     fn send_event(&self, e: TermEvent) {
         match e {
-            // Coalesce: at most one Wake in flight, even if the PTY spews megabytes.
             TermEvent::Wakeup => {
                 if !self.pending.swap(true, Ordering::AcqRel) {
                     let _ = self.p.send_event(Ev::Wake);
@@ -63,8 +58,6 @@ impl EventListener for Proxy {
         }
     }
 }
-
-// ----------------------------------------------------------------- app ----
 
 struct State {
     window: Arc<Window>,
@@ -207,7 +200,6 @@ impl State {
         })
     }
 
-    /// Brings the renderer up to date with the terminal.
     fn build(&mut self) {
         let mut term = self.term.lock();
         self.view.build(&mut term, self.focused, &mut self.gpu);
@@ -234,7 +226,6 @@ impl ApplicationHandler<Ev> for App {
         match ev {
             Ev::Wake => s.window.request_redraw(),
             Ev::Term(e) => match e {
-                // The prompt chips' hook (`history.rs`) talks through titles; this backend has no chips.
                 TermEvent::Title(t) if history::parse(&t).is_some() => {}
                 TermEvent::Title(t) => s.window.set_title(&t),
                 TermEvent::ResetTitle => s.window.set_title("axon"),
@@ -244,7 +235,6 @@ impl ApplicationHandler<Ev> for App {
                         let _ = c.set_text(t);
                     }
                 }
-                // OSC 52 reads are refused (`session::term_config`): output must not read the clipboard.
                 TermEvent::ClipboardLoad(..) => {}
                 TermEvent::ColorRequest(i, f) => {
                     let rgb = s.term.lock().colors()[i].unwrap_or_else(|| crate::color::by_index(i));
@@ -404,7 +394,6 @@ impl ApplicationHandler<Ev> for App {
     }
 }
 
-/// Runs the fallback until its window closes.
 pub fn run() {
     let el = EventLoop::<Ev>::with_user_event().build().expect("event loop");
     let mut app = App { proxy: el.create_proxy(), st: None };

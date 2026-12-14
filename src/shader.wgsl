@@ -33,16 +33,12 @@ const QUAD = array<vec2<f32>, 6>(
     vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0),
 );
 
-// Special atlas tiles and `tf` flag bits: keep in sync with gpu.rs.
 const T_BEAM: u32 = 1u;
 const T_BAR: u32 = 2u;
 const T_BOX: u32 = 3u;
 const T_UNDER: u32 = 4u;
 const T_STRIKE: u32 = 5u;
 
-// ---- Cells: one instance per grid cell, position = instance index ----------
-// `tf`: tile in the low 16 bits; flags above: 16 underline, 17 strikeout,
-// 18-19 cursor shape (0 none, 1 beam, 2 bar, 3 box).
 @vertex
 fn vs_cell(
     @builtin(vertex_index) vi: u32,
@@ -52,7 +48,6 @@ fn vs_cell(
     @location(2) bg: u32,
 ) -> VOut {
     var o: VOut;
-    // Nothing to draw (blank tile, no flags, transparent background): degenerate triangle.
     if tf == 0u && (bg >> 24u) == 0u {
         o.pos = vec4(-2.0, -2.0, 0.0, 1.0);
         o.local = vec2(0.0);
@@ -80,7 +75,6 @@ fn coverage(tile: u32, local: vec2<f32>) -> f32 {
     return textureLoad(atlas, vec2<u32>(tx, ty), 0).r;
 }
 
-// Overlay (underline, strikeout, cursor): `color` at coverage `c` over the premultiplied `dst`.
 fn overlay(dst: vec4<f32>, color: vec3<f32>, c: f32) -> vec4<f32> {
     return vec4(color * c, c) + dst * (1.0 - c);
 }
@@ -105,7 +99,6 @@ fn fs_cell(i: VOut) -> @location(0) vec4<f32> {
     return px;
 }
 
-// ---- Background: full-screen triangle with gradient and neon border -------
 @vertex
 fn vs_bg(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
     let p = vec2<f32>(f32((vi << 1u) & 2u), f32(vi & 2u));
