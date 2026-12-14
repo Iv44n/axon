@@ -39,13 +39,28 @@ impl App {
             None => (1, panes::Kind::Single, 0, panes::Tracks::EVEN),
         };
         let next = panes::after_split(kind, n, dir);
-        match (kind, next) {
-            (panes::Kind::Cols, panes::Kind::Cols) => tracks.split(panes::Axis::Cols, n, focus),
-            (panes::Kind::Rows, panes::Kind::Rows) => tracks.split(panes::Axis::Rows, n, focus),
-            _ => {}
-        }
         let ws = self.soft.workspace(self.w, self.h);
         let (min_w, min_h) = self.soft.min_pane(panes::MIN_COLS, panes::MIN_ROWS);
+        if n + 1 > panes::MAX_LEAVES {
+            self.toast(tr(Str::ToastNoRoom));
+            return;
+        }
+        let axis = match dir {
+            panes::Dir::Cols => Some(panes::Axis::Cols),
+            panes::Dir::Rows => Some(panes::Axis::Rows),
+            panes::Dir::Auto if n <= 1 => Some(panes::Axis::Cols),
+            panes::Dir::Auto if tracks.uneven() => {
+                let r = panes::rect(kind, n, focus, ws, &tracks);
+                Some(if r.w >= r.h { panes::Axis::Cols } else { panes::Axis::Rows })
+            }
+            panes::Dir::Auto => None,
+        };
+        let built = axis.is_some_and(|a| tracks.split(kind, n, focus, a));
+        if built {
+            tracks.normalize(next, n + 1);
+        } else {
+            tracks = panes::Tracks::EVEN;
+        }
         if !panes::fits(next, n + 1, ws, &tracks, min_w, min_h) {
             if !panes::fits(next, n + 1, ws, &panes::Tracks::EVEN, min_w, min_h) {
                 self.toast(tr(Str::ToastNoRoom));
@@ -192,8 +207,7 @@ impl App {
         let Some(g) = sh.group else { return };
         if self.edge_click != 0 && time.wrapping_sub(self.edge_click) < DOUBLE_CLICK_MS {
             self.edge_click = 0;
-            if self.groups[g].tracks.n[e.axis as usize] != 0 {
-                self.groups[g].tracks.even(e.axis);
+            if self.groups[g].tracks.even_edge(sh.kind, sh.n, e) {
                 self.split_resized();
             }
             return;
@@ -233,7 +247,8 @@ impl App {
         if let Some(g) = self.shown().group
             && self.groups[g].tracks.uneven()
         {
-            self.groups[g].tracks = panes::Tracks::EVEN;
+            let sh = self.shown();
+            self.groups[g].tracks.even_all(sh.kind, sh.n);
             self.split_resized();
         }
     }

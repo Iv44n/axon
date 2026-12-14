@@ -2,11 +2,11 @@
 type: reference
 status: current
 updated: 2026-12-14
-related: [../decisions/core/0050-source-layers-english-no-comments.md]
+related: [../decisions/core/0052-source-layers-english-no-comments.md]
 ---
 # Module notes: prompt chips and windows
 
-What the prompt chips say and remember, and the windows: groups, drag and drop, the list, the overview, the session kept between runs. What each module's `//!` comment said until the comments left the code (ADR 0050, 2026-12-14). Every comment
+What the prompt chips say and remember, and the windows: groups, drag and drop, the list, the overview, the session kept between runs. What each module's `//!` comment said until the comments left the code (ADR 0052, 2026-12-14). Every comment
 as it was, the `///` and `//` ones too: `git show 3fff6ab:src/<file>`. Paths are the ones of that commit.
 
 ## `bar.rs`

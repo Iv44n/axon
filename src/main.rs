@@ -13,6 +13,7 @@ mod render;
 mod settings;
 mod term;
 mod ui;
+mod update;
 mod workspace;
 #[cfg(target_os = "linux")]
 mod x11;

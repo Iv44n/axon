@@ -2,11 +2,11 @@
 type: reference
 status: current
 updated: 2026-12-14
-related: [../decisions/core/0050-source-layers-english-no-comments.md]
+related: [../decisions/core/0052-source-layers-english-no-comments.md]
 ---
 # Module notes: system, base types, settings, platform
 
-The layers without a screen of their own: `os`, the base types, the settings file, the window layers, the X11 fallback and the command line. What each module's `//!` comment said until the comments left the code (ADR 0050, 2026-12-14). Every comment
+The layers without a screen of their own: `os`, the base types, the settings file, the window layers, the X11 fallback and the command line. What each module's `//!` comment said until the comments left the code (ADR 0052, 2026-12-14). Every comment
 as it was, the `///` and `//` ones too: `git show 3fff6ab:src/<file>`. Paths are the ones of that commit.
 
 ## `os/tz.rs`
@@ -29,7 +29,7 @@ Palette of the `terminal.html` reference (ADR 0021) and ANSI -> RGB colour resol
 
 ## `panes.rs`
 Split panes of a window: pure layout, after the reference's `Tab` (`terminal (2).html`, CSS `.panes`).
-A window with one pane has no frame at all: the pane is the whole workspace, as before panes existed. With more, they sit in a grid with a 6 px gap and 6 px of padding around: `Cols` is one row of `n` columns, `Rows` one column of `n` rows, `Grid` has `ceil(sqrt(n))` columns and `ceil(n / cols)` rows and the last pane spans the cells the last row leaves empty. Every rectangle is arithmetic on the index and the sizes of the columns and rows (`rect`, `Tracks`): nothing else is stored, so a layout can never disagree with the panes it lays out. The columns and rows share their axis evenly until the user resizes them (a drag on the gap between two panes, or the keys: `drag`, `grow`, ADR 0045).
+A window with one pane has no frame at all: the pane is the whole workspace, as before panes existed. With more, they sit in a grid with a 6 px gap and 6 px of padding around: `Cols` is one row of `n` columns, `Rows` one column of `n` rows, `Grid` has rows of `ceil(sqrt(n))` columns and the last row's panes share its whole width. Once the user splits or resizes, `Tracks` holds a tree of containers whose leaves are the panes (nodes in preorder, 4 bytes each, at most 32 panes; ADR 0050): each gap moves only its own container's children, and `rect` lays the tree out on every call, nothing cached. A tree holds only for the count it was made for; another count is the default layout again (`Tracks::EVEN`), so nothing that adds or removes a window has to know about it. The session keeps it as `tree=` (`Tracks::write`/`read`); the `cols=`/`rows=` of ADR 0045 read as the default.
 Coordinates are window pixels. No dependencies.
 
 ## `config.rs`
@@ -63,9 +63,10 @@ wgpu renderer: glyph atlas + one instance per cell + procedural background.
 ## `cli.rs`
 The command line: `axon --help`, `--version`, `config`, `shell-init` and `upgrade`. Anything else opens the window.
 
-## `upgrade.rs`
+## `update.rs`, `cli/upgrade.rs`
 `axon upgrade` (ADR 0047): puts the latest release where this axon is installed. It asks GitHub which release is the latest and, when that is newer than this one, runs the installer the website serves (`install.sh` on Linux, `install.ps1` on Windows: `scripts/get.sh`, `scripts/get.ps1`) for the prefix this binary sits in. Downloading, checking and installing are that installer's, so the command is the README's one-liner without the typing; nothing of it is in the binary but this.
 `AXON_SITE` replaces the website (where the installer comes from) and `AXON_RELEASES`, which the installer reads, replaces the releases: a mirror, or `file://` folders for a test.
+The release machinery is `update.rs`, a feature below `app`, so the window can use it: `spawn_checker` (ADR 0051, `[update] auto`) is a thread that waits 30 s after start, then every 6 h asks for the latest tag and, where a file can be made beside the binary, runs the same installer with no output; a release it cannot install (a system prefix) is only told. It tells each release once, through a `Found` the loop turns into a toast. `AXON_RELEASES` or a debugging aid keeps it off. `cli/upgrade.rs` is the command and its messages.
 
 ## `main.rs`
 axon — minimalist terminal.

@@ -1,6 +1,6 @@
 # Code notes
 
-Since ADR 0050 the code carries no comments. What the modules' comments explained, and nothing in an ADR or a skill
+Since ADR 0052 the code carries no comments. What the modules' comments explained, and nothing in an ADR or a skill
 says, is kept here, one leaf per group of layers. Every comment as it was: `git show 3fff6ab:src/<file>` (the branch
 `refactor/layout` is merged without squashing, so that commit stays in the history).
 

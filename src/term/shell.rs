@@ -11,7 +11,7 @@ pub fn remove_stale_reports(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
         let name = e.file_name();
-        let pid = name.to_str().and_then(|n| n.strip_prefix("axon-")).and_then(|n| n.strip_suffix(".ctx").or_else(|| n.strip_suffix(".chips"))).and_then(|n| n.split('-').next()).and_then(|n| n.parse::<u32>().ok());
+        let pid = name.to_str().and_then(|n| n.strip_prefix("axon-")).and_then(|n| n.strip_suffix(".ctx").or_else(|| n.strip_suffix(".chips")).or_else(|| n.strip_suffix(".tty"))).and_then(|n| n.split('-').next()).and_then(|n| n.parse::<u32>().ok());
         if pid.is_some_and(|p| !os::proc::alive(p)) {
             let _ = std::fs::remove_file(e.path());
         }
@@ -32,6 +32,10 @@ macro_rules! changes_sh {
 
 pub const BASH_HOOK: &str = concat!(
     r##"__axon_s=$?
+if [ -n "$AXON_CONTEXT" ] && [ -s "${AXON_CONTEXT%.ctx}.tty" ] && ! [ /proc/$$/fd/0 -ef "$(<"${AXON_CONTEXT%.ctx}.tty")" ]; then
+  unset AXON_CONTEXT AXON_CHIPS; __axon_off=1
+fi
+if [ -z "$__axon_off" ]; then
 __axon_n=$((${__axon_n:-0}+1))
 if [ -n "$AXON_CONTEXT" ]; then
   "##,
@@ -63,6 +67,7 @@ if [ -e "$AXON_CHIPS" ]; then
   PS1=$__axon_pre$'\\[\e]0;\\u@\\h: \\w\a\\]\\[\e[1;38;2;255;180;84m\\]\\$\\[\e[0m\\]'$__axon_post
 else
   case $PS1 in "$__axon_pfx"*) PS1=$__axon_ps1 ;; esac
+fi
 fi"##
 );
 
@@ -71,6 +76,10 @@ const BASH_KEEP_STATUS: &str = "(exit $__axon_s)";
 const ZSH_HOOK: &str = concat!(
     r##"__axon_prompt() {
   local s=$? pfx=$'%{\e[8;38;2;'
+  if [[ -n $AXON_CONTEXT && -s ${AXON_CONTEXT%.ctx}.tty && ! /proc/$$/fd/0 -ef $(<${AXON_CONTEXT%.ctx}.tty) ]]; then
+    unset AXON_CONTEXT AXON_CHIPS; __axon_off=1
+  fi
+  [[ -n $__axon_off ]] && return $s
   __axon_n=$(( ${__axon_n:-0} + 1 ))
   if [[ -n $AXON_CONTEXT ]]; then
   "##,
@@ -88,7 +97,7 @@ const ZSH_HOOK: &str = concat!(
   fi
   return $s
 }
-__axon_start() { printf '\e]2;axon!hook S\a\e]2;axon!hook L %s\a' "$1" }
+__axon_start() { [[ -n $__axon_off ]] && return; printf '\e]2;axon!hook S\a\e]2;axon!hook L %s\a' "$1" }
 (( ${precmd_functions[(Ie)__axon_prompt]} )) || precmd_functions+=(__axon_prompt)
 (( ${preexec_functions[(Ie)__axon_start]} )) || preexec_functions+=(__axon_start)
 "##
@@ -109,10 +118,19 @@ const FISH_HOOK: &str = r##"if not functions -q __axon_fish_prompt
     end
 end
 function __axon_start --on-event fish_preexec
+    set -q __axon_off; and return
     printf '\e]2;axon!hook S\a\e]2;axon!hook L %s\a' "$argv[1]"
 end
 function __axon_report --on-event fish_prompt
     set -l s $status
+    set -q __axon_off; and return
+    if test -n "$AXON_CONTEXT"
+        set -l t (string replace -r '\.ctx$' .tty -- $AXON_CONTEXT)
+        if test -s "$t"; and not test /proc/$fish_pid/fd/0 -ef (cat $t)
+            set -e AXON_CONTEXT; set -e AXON_CHIPS; set -g __axon_off 1
+            return
+        end
+    end
     set -q __axon_n; or set -g __axon_n 0
     set -g __axon_n (math $__axon_n + 1)
     if test -n "$AXON_CONTEXT"
@@ -183,6 +201,16 @@ pub fn init_script(shell: &str) -> Option<String> {
 
 pub fn flag_path(pid: u32, n: u64) -> Option<PathBuf> {
     report_path(pid, n).map(|p| p.with_extension("chips"))
+}
+
+pub fn write_tty(report: &Path, shell: u32) {
+    if let Some(tty) = os::proc::terminal_of(shell) {
+        let _ = std::fs::write(tty_path(report), tty);
+    }
+}
+
+pub fn tty_path(report: &Path) -> PathBuf {
+    report.with_extension("tty")
 }
 
 pub fn env_vars(shell: &str, report: Option<&Path>, flag: Option<&Path>, inherited: Option<&str>) -> Vec<(String, String)> {
@@ -339,6 +367,25 @@ mod tests {
                     Some(r) => check(sh, &r),
                     None => assert_ne!(sh, "bash", "bash is needed for these tests"),
                 }
+            }
+        }
+
+        #[test]
+        fn a_shell_on_another_terminal_leaves_the_hook_off() {
+            let d = repo("tty");
+            for sh in SHELLS {
+                let w = scratch(&format!("tty-{sh}"));
+                let report = w.join("w.ctx");
+                for (tty, reports) in [("/dev/null", true), ("/dev/zero", false)] {
+                    let _ = std::fs::remove_file(&report);
+                    std::fs::write(w.join("w.tty"), tty).unwrap();
+                    if run_hook(sh, "tty", &d, true, None, &[("AXON_CONTEXT", report.to_string_lossy().into_owned())]).is_none() {
+                        assert_ne!(sh, "bash", "bash is needed for these tests");
+                        break;
+                    }
+                    assert_eq!(report.exists(), reports, "{sh} with the shell's terminal at {tty}");
+                }
+                let _ = std::fs::remove_dir_all(&w);
             }
         }
 

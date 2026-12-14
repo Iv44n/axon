@@ -1,6 +1,6 @@
 ---
 type: decision
-status: accepted
+status: superseded-by-0050
 updated: 2026-11-26
 related: [0034-a-group-is-the-split.md, 0024-split-panes.md, 0042-the-session-is-kept-between-runs.md, ../core/0009-data-oriented-no-caches.md]
 ---

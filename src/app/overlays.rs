@@ -85,7 +85,7 @@ impl App {
         let wins: Vec<catalog::WinInfo> = self.wins.iter().map(|w| catalog::WinInfo { id: w.id, title: win_title(w).to_string(), place: win_place(w).to_string(), group: w.group }).collect();
         let groups = group_items(&self.groups, &self.wins);
         let sh = self.shown();
-        let split = if self.split_on_screen() { panes::dims(sh.kind, sh.n) } else { (1, 1) };
+        let split = if self.split_on_screen() { panes::dims_of(sh.kind, sh.n, &sh.tracks) } else { (1, 1) };
         let hosts = self.host_infos();
         let state = catalog::State { wins: &wins, hosts: &hosts, groups: &groups, cur: self.cur, panes: sh.n, split, overview: true };
         let list = catalog::build(&state);

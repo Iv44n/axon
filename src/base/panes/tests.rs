@@ -46,23 +46,6 @@ fn the_automatic_grid_has_ceil_sqrt_columns_and_the_rows_that_follow() {
 }
 
 #[test]
-fn only_the_last_pane_of_a_grid_spans_the_empty_cells() {
-    assert_eq!(span(Kind::Grid, 5, 4), 2);
-    assert_eq!(span(Kind::Grid, 5, 3), 1);
-    assert_eq!(span(Kind::Grid, 7, 6), 3);
-    assert_eq!(span(Kind::Grid, 3, 2), 2);
-    assert_eq!(span(Kind::Grid, 4, 3), 1);
-    assert_eq!(span(Kind::Grid, 6, 5), 1);
-    assert_eq!(span(Kind::Grid, 10, 9), 3);
-    assert_eq!(span(Kind::Grid, 12, 11), 1);
-    for n in 1..=12 {
-        for kind in [Kind::Cols, Kind::Rows] {
-            assert!((0..n).all(|i| span(kind, n, i) == 1), "{kind:?} {n}");
-        }
-    }
-}
-
-#[test]
 fn rectangles_never_overlap_and_stay_inside_the_padding_for_every_count_and_layout() {
     for kind in [Kind::Cols, Kind::Rows, Kind::Grid] {
         for n in 2..=12 {
@@ -100,18 +83,15 @@ fn panes_fill_the_padded_area_exactly_and_are_a_gap_apart() {
 }
 
 #[test]
-fn a_grid_of_five_is_two_rows_the_last_pane_filling_the_bottom_right() {
+fn a_grid_of_five_is_two_rows_the_last_with_what_is_left() {
     let rs = all(Kind::Grid, 5);
     let inner = AREA.inset(PAD);
     assert_eq!(rs[0].y, rs[1].y);
     assert_eq!(rs[1].y, rs[2].y);
     assert_eq!(rs[3].y, rs[4].y);
     assert!(rs[3].y > rs[0].y2());
-    assert_eq!(rs[3].x, rs[0].x);
-    assert_eq!(rs[4].x2(), inner.x2());
+    assert_eq!((rs[3].x, rs[4].x2()), (inner.x, inner.x2()));
     assert_eq!(rs[4].x - rs[3].x2(), GAP);
-    assert_eq!(rs[4].x, rs[1].x);
-    assert_eq!(rs[4].w, rs[1].w + GAP + rs[2].w);
     let rs = all(Kind::Grid, 3);
     assert_eq!((rs[2].x, rs[2].x2()), (inner.x, inner.x2()));
 }
@@ -231,209 +211,271 @@ fn sound(kind: Kind, n: usize, t: &Tracks) {
             assert!(!overlap(*r, *s), "{kind:?} {n}: #{i} {r:?} overlaps #{j} {s:?}");
         }
     }
-    let area: i64 = rs.iter().map(|r| r.w as i64 * r.h as i64).sum();
-    let (c, r) = dims(kind, n);
-    let (g, w, h) = (GAP as i64, inner.w as i64, inner.h as i64);
-    let gaps = (c as i64 - 1) * g * h + (r as i64 - 1) * g * w - (c as i64 - 1) * (r as i64 - 1) * g * g;
-    let spanned = (span(kind, n, n - 1) as i64 - 1) * g * rs[n - 1].h as i64;
-    assert_eq!(area, w * h - gaps + spanned, "{kind:?} {n}: the panes and the gaps fill the padded area");
+    let panes: i64 = rs.iter().map(|r| r.w as i64 * r.h as i64).sum();
+    let tr = t.resolved(kind, n);
+    let mut gaps = 0i64;
+    for i in 0..tr.node_count() {
+        if tr.node[i].dir != LEAF {
+            let axis = if tr.node[i].dir == COLS { Axis::Cols } else { Axis::Rows };
+            for k in 0..tr.node[i].kids - 1 {
+                let g = t.gap(kind, n, AREA, Edge { axis, node: i as u8, k }).unwrap();
+                gaps += g.w as i64 * g.h as i64;
+            }
+        }
+    }
+    assert_eq!(panes + gaps, inner.w as i64 * inner.h as i64, "{kind:?} {n}: the panes and the gaps fill the padded area");
+}
+
+fn four() -> Tracks {
+    let mut t = EVEN;
+    assert!(t.split(Kind::Single, 1, 0, Axis::Rows));
+    assert!(t.split(Kind::Rows, 2, 0, Axis::Cols));
+    assert!(t.split(Kind::Rows, 3, 2, Axis::Cols));
+    t
 }
 
 #[test]
-fn even_tracks_are_the_layout_there_was_before_sizes() {
+fn a_split_makes_a_tree_with_the_new_pane_after_the_one_it_splits() {
+    let t = four();
+    assert_eq!(t.leaves, 4);
+    let rs = sized(Kind::Grid, 4, &t);
+    assert!(rs[0].x < rs[1].x && rs[0].y == rs[1].y && rs[2].x < rs[3].x && rs[2].y == rs[3].y && rs[2].y > rs[0].y2());
+    sound(Kind::Grid, 4, &t);
+    let mut d = t;
+    d.normalize(Kind::Grid, 4);
+    assert_eq!(d, EVEN);
+    assert_eq!(sized(Kind::Grid, 4, &EVEN), rs);
+}
+
+#[test]
+fn a_boundary_moves_only_the_panes_of_its_own_container() {
+    let mut t = four();
+    let before = sized(Kind::Grid, 4, &t);
+    let e = Edge { axis: Axis::Cols, node: 1, k: 0 };
+    let to = before[0].x2() + 80;
+    assert!(drag(&mut t, Kind::Grid, 4, AREA, e, to, 50));
+    let after = sized(Kind::Grid, 4, &t);
+    assert_eq!(after[0].x2(), to);
+    assert_eq!(after[1].x2(), before[1].x2());
+    assert_eq!((after[2], after[3]), (before[2], before[3]), "the other row did not change");
+    assert_eq!((after[0].y, after[0].h), (before[0].y, before[0].h), "nor did the heights");
+    sound(Kind::Grid, 4, &t);
+    let e2 = Edge { axis: Axis::Cols, node: 4, k: 0 };
+    assert!(drag(&mut t, Kind::Grid, 4, AREA, e2, before[2].x2() - 60, 50));
+    let last = sized(Kind::Grid, 4, &t);
+    assert_eq!((last[0], last[1]), (after[0], after[1]));
+    assert_eq!(last[2].x2(), before[2].x2() - 60);
+    sound(Kind::Grid, 4, &t);
+}
+
+#[test]
+fn a_pane_can_be_taller_without_its_neighbour_when_the_split_was_made_by_columns() {
+    let mut t = EVEN;
+    assert!(t.split(Kind::Single, 1, 0, Axis::Cols));
+    assert!(t.split(Kind::Cols, 2, 0, Axis::Rows));
+    assert!(t.split(Kind::Cols, 3, 2, Axis::Rows));
+    let before = sized(Kind::Grid, 4, &t);
+    assert!(before[0].x == before[1].x && before[2].x == before[3].x && before[2].x > before[0].x2());
+    let e = Edge { axis: Axis::Rows, node: 1, k: 0 };
+    assert!(drag(&mut t, Kind::Grid, 4, AREA, e, before[0].y2() + 60, 50));
+    let after = sized(Kind::Grid, 4, &t);
+    assert_eq!(after[0].y2(), before[0].y2() + 60);
+    assert_eq!((after[2], after[3]), (before[2], before[3]), "the other column's heights did not change");
+    sound(Kind::Grid, 4, &t);
+}
+
+#[test]
+fn a_drag_keeps_the_minimum_of_the_panes_inside_a_child() {
+    let mut t = EVEN;
+    assert!(t.split(Kind::Single, 1, 0, Axis::Cols));
+    assert!(t.split(Kind::Cols, 2, 1, Axis::Rows));
+    let e = Edge { axis: Axis::Cols, node: 0, k: 0 };
+    assert!(drag(&mut t, Kind::Cols, 3, AREA, e, AREA.x2() + 900, 50));
+    assert!(sized(Kind::Cols, 3, &t)[1].w >= 50, "the container on the right keeps the width of a pane");
+    assert_eq!(t.minlen(t.kid(0, 1), Axis::Rows, 50), 50 * 2 + GAP, "two rows and the gap between them");
+    assert_eq!(t.minlen(t.kid(0, 1), Axis::Cols, 50), 50, "a column of rows is as wide as one pane");
+    sound(Kind::Cols, 3, &t);
+}
+
+#[test]
+fn splitting_a_pane_of_columns_the_same_way_adds_a_brother_and_the_other_way_a_container() {
+    let mut t = EVEN;
+    assert!(t.split(Kind::Single, 1, 0, Axis::Cols));
+    assert!(t.split(Kind::Cols, 2, 0, Axis::Cols));
+    assert_eq!(t.node_count(), 4, "one container with three panes");
+    assert_eq!(t.node[0].kids, 3);
+    assert!(t.split(Kind::Cols, 3, 1, Axis::Rows));
+    assert_eq!(t.leaves, 4);
+    assert_eq!(t.node_count(), 6, "a container of three: one pane, a container of two, one pane");
+    let rs = sized(Kind::Cols, 4, &t);
+    let (a, b) = (rs[0].w, rs[3].w);
+    assert!((a - b).abs() <= 1 && (rs[1].w - a).abs() <= 1, "{rs:?}");
+    sound(Kind::Cols, 4, &t);
+    let mut t = EVEN;
+    assert!(t.split(Kind::Single, 1, 0, Axis::Cols));
+    let e = Edge { axis: Axis::Cols, node: 0, k: 0 };
+    assert!(drag(&mut t, Kind::Cols, 2, AREA, e, AREA.x + 100, 50));
+    let before = sized(Kind::Cols, 2, &t);
+    assert!(t.split(Kind::Cols, 2, 1, Axis::Cols));
+    let after = sized(Kind::Cols, 3, &t);
+    assert!((after[0].w - before[0].w).abs() <= GAP, "{after:?} {before:?}");
+    assert!((after[1].w + GAP + after[2].w - before[1].w).abs() <= 1 && (after[1].w - after[2].w).abs() <= GAP + 1);
+}
+
+#[test]
+fn a_split_stops_at_the_most_panes() {
+    let mut t = Tracks::default_for(Kind::Cols, MAX_LEAVES);
+    assert!(!t.split(Kind::Cols, MAX_LEAVES, 0, Axis::Rows));
+    assert!(!EVEN.clone().split(Kind::Cols, 3, 3, Axis::Cols), "there is no pane 3 of 3");
+    for n in 2..=MAX_LEAVES {
+        sound(Kind::Grid, n, &EVEN);
+    }
+    assert_eq!(t.leaves as usize, MAX_LEAVES);
+    t.normalize(Kind::Cols, MAX_LEAVES);
+    assert_eq!(t, EVEN);
+}
+
+#[test]
+fn the_default_of_each_kind_is_laid_out_without_overlap_for_every_count() {
     for kind in [Kind::Cols, Kind::Rows, Kind::Grid] {
-        for n in 2..=17 {
-            let (c, r) = dims(kind, n);
-            let inner = AREA.inset(PAD);
-            let (aw, ah) = (inner.w - (c as i32 - 1) * GAP, inner.h - (r as i32 - 1) * GAP);
-            for i in 0..n {
-                let (col, row, s) = ((i % c) as i32, (i / c) as i32, span(kind, n, i) as i32);
-                let x0 = inner.x + col * GAP + col * aw / c as i32;
-                let x1 = inner.x + (col + s - 1) * GAP + (col + s) * aw / c as i32;
-                let y0 = inner.y + row * GAP + row * ah / r as i32;
-                let y1 = inner.y + row * GAP + (row + 1) * ah / r as i32;
-                assert_eq!(rect(kind, n, i, AREA, &EVEN), Rect::new(x0, y0, x1 - x0, y1 - y0), "{kind:?} {n} #{i}");
-            }
+        for n in 2..=12 {
             sound(kind, n, &EVEN);
         }
     }
+    let rs = sized(Kind::Cols, 3, &EVEN);
+    assert_eq!(rs.iter().map(|r| r.w).sum::<i32>() + 2 * GAP, AREA.inset(PAD).w);
 }
 
 #[test]
-fn dragging_a_boundary_moves_it_to_the_pixel_and_leaves_the_other_tracks_alone() {
-    let mut t = EVEN;
-    let before = sized(Kind::Cols, 3, &t);
-    let e = Edge { axis: Axis::Cols, k: 0 };
-    let to = before[0].x2() + 80;
-    assert!(drag(&mut t, Kind::Cols, 3, AREA, e, to, 50));
-    let after = sized(Kind::Cols, 3, &t);
-    assert_eq!(after[0].x2(), to, "the gap starts where it was dragged");
-    assert_eq!(after[1].x2(), before[1].x2(), "the boundary after the next pane did not move");
-    assert_eq!(after[2], before[2]);
-    assert_eq!(edge_pos(Kind::Cols, 3, AREA, &t, e), Some(to));
-    assert_eq!(edge_pos(Kind::Cols, 3, AREA, &t, Edge { axis: Axis::Cols, k: 2 }), None, "no boundary after the last");
-    assert_eq!(edge_pos(Kind::Cols, 3, AREA, &t, Edge { axis: Axis::Rows, k: 0 }), None, "one row: no row boundary");
-    sound(Kind::Cols, 3, &t);
-    assert!(drag(&mut t, Kind::Cols, 3, AREA, e, AREA.x2() + 500, 50));
-    assert_eq!(sized(Kind::Cols, 3, &t)[1].w, 50);
-    assert!(!drag(&mut t, Kind::Cols, 3, AREA, e, AREA.x2() + 900, 50));
-    assert!(drag(&mut t, Kind::Cols, 3, AREA, e, -1000, 50));
-    assert_eq!(sized(Kind::Cols, 3, &t)[0].w, 50);
-    let mut t = EVEN;
-    let e = Edge { axis: Axis::Rows, k: 1 };
-    let to = sized(Kind::Rows, 3, &t)[1].y2() - 40;
-    assert!(drag(&mut t, Kind::Rows, 3, AREA, e, to, 60));
-    assert_eq!(sized(Kind::Rows, 3, &t)[1].y2(), to);
-    sound(Kind::Rows, 3, &t);
-    assert!(!drag(&mut t, Kind::Rows, 3, AREA, Edge { axis: Axis::Rows, k: 2 }, 300, 60));
-    assert!(!drag(&mut t, Kind::Rows, 3, AREA, Edge { axis: Axis::Cols, k: 0 }, 300, 60));
+fn a_tree_for_another_count_is_the_default() {
+    let t = four();
+    assert_eq!(sized(Kind::Grid, 5, &t), sized(Kind::Grid, 5, &EVEN), "a window joined");
+    assert_eq!(sized(Kind::Grid, 3, &t), sized(Kind::Grid, 3, &EVEN), "a window left");
 }
 
 #[test]
-fn a_track_already_under_the_minimum_does_not_shrink() {
-    let mut t = EVEN;
-    let e = Edge { axis: Axis::Cols, k: 0 };
-    let rs = sized(Kind::Cols, 3, &t);
-    assert!(!drag(&mut t, Kind::Cols, 3, AREA, e, rs[0].x2() - 30, 300), "the first would shrink");
-    assert!(!drag(&mut t, Kind::Cols, 3, AREA, e, rs[0].x2() + 30, 300), "the second would shrink");
-    assert_eq!(t, EVEN);
+fn the_gap_under_the_pointer_is_its_boundary() {
+    let t = four();
+    let rs = sized(Kind::Grid, 4, &t);
+    let top = rs[0];
+    let gx = top.x2() as f32 + 2.0;
+    assert_eq!(edge_at(Kind::Grid, 4, AREA, &t, gx, top.y as f32 + 5.0), Some(Edge { axis: Axis::Cols, node: 1, k: 0 }));
+    let low = rs[2];
+    assert_eq!(edge_at(Kind::Grid, 4, AREA, &t, low.x2() as f32 + 2.0, low.y as f32 + 5.0), Some(Edge { axis: Axis::Cols, node: 4, k: 0 }));
+    let gy = top.y2() as f32 + 2.0;
+    assert_eq!(edge_at(Kind::Grid, 4, AREA, &t, top.x as f32 + 5.0, gy), Some(Edge { axis: Axis::Rows, node: 0, k: 0 }));
+    assert_eq!(edge_at(Kind::Grid, 4, AREA, &t, top.x as f32 + 5.0, top.y as f32 + 5.0), None);
+    assert_eq!(edge_at(Kind::Grid, 4, AREA, &t, AREA.x as f32 + 2.0, AREA.y as f32 + 2.0), None);
+    assert_eq!(edge_at(Kind::Single, 1, AREA, &EVEN, gx, gy), None);
+    let e = Edge { axis: Axis::Cols, node: 1, k: 0 };
+    let l = edge_line(Kind::Grid, 4, AREA, &t, e).unwrap();
+    assert_eq!((l.w, l.y, l.h), (2, top.y, top.h));
+    assert_eq!(edge_pos(Kind::Grid, 4, AREA, &t, e), Some(top.x2()));
+    assert_eq!(edge_pos(Kind::Grid, 4, AREA, &t, Edge { axis: Axis::Cols, node: 1, k: 1 }), None, "no boundary after the last");
+    assert_eq!(edge_pos(Kind::Grid, 4, AREA, &t, Edge { axis: Axis::Rows, node: 1, k: 0 }), None, "node 1 is a container of columns");
 }
 
 #[test]
-fn sizes_are_proportions_when_the_window_changes_size() {
-    let mut t = EVEN;
-    let rs = sized(Kind::Cols, 2, &t);
-    assert!(drag(&mut t, Kind::Cols, 2, AREA, Edge { axis: Axis::Cols, k: 0 }, rs[0].x + (rs[0].w + rs[1].w) / 4, 20));
-    let wide = Rect::new(0, 0, AREA.w * 2 + 2 * PAD, AREA.h);
-    let (a, b) = (rect(Kind::Cols, 2, 0, AREA, &t).w, rect(Kind::Cols, 2, 1, AREA, &t).w);
-    let (a2, b2) = (rect(Kind::Cols, 2, 0, wide, &t).w, rect(Kind::Cols, 2, 1, wide, &t).w);
-    assert!((a2 as f32 / (a2 + b2) as f32 - a as f32 / (a + b) as f32).abs() < 0.01, "{a}:{b} became {a2}:{b2}");
-    assert!(a * 2 < b, "a quarter and three quarters");
+fn growing_a_pane_takes_from_the_brothers_of_the_nearest_container_along_the_axis() {
+    let mut t = four();
+    let before = sized(Kind::Grid, 4, &t);
+    assert!(grow(&mut t, Kind::Grid, 4, 0, AREA, (Axis::Cols, 1), 50));
+    let a = sized(Kind::Grid, 4, &t);
+    assert!(a[0].w > before[0].w && a[1].w < before[1].w);
+    assert_eq!((a[2], a[3]), (before[2], before[3]));
+    assert!(grow(&mut t, Kind::Grid, 4, 0, AREA, (Axis::Rows, 1), 50));
+    let b = sized(Kind::Grid, 4, &t);
+    assert!(b[0].h > a[0].h && b[2].h < a[2].h && b[1].h == b[0].h);
+    sound(Kind::Grid, 4, &t);
+    let mut r = EVEN;
+    assert!(!grow(&mut r, Kind::Rows, 3, 1, AREA, (Axis::Cols, 1), 50));
+    let mut t = four();
+    for _ in 0..100 {
+        grow(&mut t, Kind::Grid, 4, 0, AREA, (Axis::Cols, -1), 50);
+    }
+    assert!(sized(Kind::Grid, 4, &t)[0].w >= 50);
+    sound(Kind::Grid, 4, &t);
 }
 
 #[test]
-fn another_count_of_tracks_is_shared_evenly() {
-    let mut t = EVEN;
-    assert!(drag(&mut t, Kind::Cols, 2, AREA, Edge { axis: Axis::Cols, k: 0 }, AREA.x + 150, 20));
-    assert!(t.sized(Axis::Cols, 2) && !t.sized(Axis::Cols, 3));
-    assert_eq!(sized(Kind::Cols, 3, &t), sized(Kind::Cols, 3, &EVEN));
-    let (g, even) = (sized(Kind::Grid, 3, &t), sized(Kind::Grid, 3, &EVEN));
-    assert_eq!(g[0].x2(), AREA.x + 150);
-    assert_eq!((g[0].y2(), g[2].h), (even[0].y2(), even[2].h));
+fn evening_gives_the_weights_back() {
+    let mut t = four();
+    let e = Edge { axis: Axis::Cols, node: 1, k: 0 };
+    assert!(!t.even_edge(Kind::Grid, 4, e), "alike already (and it is the default)");
+    assert!(drag(&mut t, Kind::Grid, 4, AREA, e, AREA.x + 100, 50));
     assert!(t.uneven());
-    t.even(Axis::Cols);
+    let rs = sized(Kind::Grid, 4, &t);
+    assert!(t.even_edge(Kind::Grid, 4, e));
+    assert_eq!(t, EVEN, "the tree is the default again");
+    assert_ne!(sized(Kind::Grid, 4, &t)[0], rs[0]);
+    let mut t = four();
+    assert!(drag(&mut t, Kind::Grid, 4, AREA, e, AREA.x + 100, 50));
+    assert!(drag(&mut t, Kind::Grid, 4, AREA, Edge { axis: Axis::Rows, node: 0, k: 0 }, AREA.y + 100, 50));
+    t.even_all(Kind::Grid, 4);
     assert_eq!(t, EVEN);
-    assert!(!t.uneven());
+    let mut t = Tracks::EVEN;
+    assert!(t.split(Kind::Single, 1, 0, Axis::Rows));
+    assert!(t.split(Kind::Rows, 2, 0, Axis::Cols));
+    t.even_all(Kind::Rows, 3);
+    assert!(t.uneven());
 }
 
 #[test]
-fn the_last_pane_of_a_grid_follows_the_columns_it_spans() {
-    let mut t = EVEN;
-    let base = sized(Kind::Grid, 5, &t);
-    assert!(drag(&mut t, Kind::Grid, 5, AREA, Edge { axis: Axis::Cols, k: 0 }, base[0].x2() + 60, 40));
-    assert!(drag(&mut t, Kind::Grid, 5, AREA, Edge { axis: Axis::Cols, k: 1 }, base[1].x2() - 20, 40));
-    assert!(drag(&mut t, Kind::Grid, 5, AREA, Edge { axis: Axis::Rows, k: 0 }, base[0].y2() + 70, 40));
-    let rs = sized(Kind::Grid, 5, &t);
-    sound(Kind::Grid, 5, &t);
-    assert_eq!(rs[4].x, rs[1].x, "it starts at the second column");
-    assert_eq!(rs[4].x2(), rs[2].x2(), "and ends with the third");
-    assert_eq!(rs[3].x2(), rs[0].x2(), "the pane under the first column is as wide as it");
-    assert_eq!(rs[0].y2(), base[0].y2() + 70);
-}
-
-#[test]
-fn the_gap_under_the_pointer_is_its_boundary_and_a_spanned_one_is_the_panes() {
-    let t = EVEN;
-    let rs = sized(Kind::Grid, 5, &t);
-    let (col0, col1, row0) = ((rs[0].x2() + 2) as f32, (rs[1].x2() + 2) as f32, (rs[0].y2() + 2) as f32);
-    let c0 = Some(Edge { axis: Axis::Cols, k: 0 });
-    assert_eq!(edge_at(Kind::Grid, 5, AREA, &t, col0, rs[0].y as f32 + 9.0), c0);
-    assert_eq!(edge_at(Kind::Grid, 5, AREA, &t, col0, rs[3].y as f32 + 9.0), c0);
-    assert_eq!(edge_at(Kind::Grid, 5, AREA, &t, col1, rs[1].y as f32 + 9.0), Some(Edge { axis: Axis::Cols, k: 1 }));
-    assert_eq!(edge_at(Kind::Grid, 5, AREA, &t, col1, rs[4].y as f32 + 9.0), None);
-    assert_eq!(edge_at(Kind::Grid, 5, AREA, &t, rs[2].x as f32 + 9.0, row0), Some(Edge { axis: Axis::Rows, k: 0 }));
-    assert_eq!(edge_at(Kind::Grid, 5, AREA, &t, col0, row0), c0);
-    assert_eq!(edge_at(Kind::Grid, 5, AREA, &t, rs[0].x as f32 + 9.0, rs[0].y as f32 + 9.0), None);
-    assert_eq!(edge_at(Kind::Grid, 5, AREA, &t, AREA.x as f32 + 2.0, rs[0].y as f32 + 9.0), None);
-    assert_eq!(edge_at(Kind::Single, 1, AREA, &t, col0, row0), None);
-    let l = edge_line(Kind::Grid, 5, AREA, &t, Edge { axis: Axis::Cols, k: 0 }).unwrap();
-    assert_eq!((l.x, l.w, l.y, l.y2()), (rs[0].x2() + GAP / 2 - 1, 2, rs[0].y, rs[3].y2()));
-    let l = edge_line(Kind::Grid, 5, AREA, &t, Edge { axis: Axis::Cols, k: 1 }).unwrap();
-    assert_eq!((l.y, l.y2()), (rs[1].y, rs[1].y2()), "it stops above the pane that spans it");
-    let l = edge_line(Kind::Grid, 5, AREA, &t, Edge { axis: Axis::Rows, k: 0 }).unwrap();
-    assert_eq!((l.y, l.h, l.x, l.x2()), (rs[0].y2() + GAP / 2 - 1, 2, rs[0].x, rs[2].x2()));
-}
-
-#[test]
-fn growing_takes_from_the_others_in_proportion_and_never_below_the_minimum() {
-    let mut t = EVEN;
-    let min = 60;
-    let before = sized(Kind::Cols, 3, &t);
-    assert!(grow(&mut t, Kind::Cols, 3, 1, AREA, (Axis::Cols, 1), min));
-    let after = sized(Kind::Cols, 3, &t);
-    let step = (before.iter().map(|r| r.w).sum::<i32>() / STEP_DIV).max(1);
-    assert!((after[1].w - (before[1].w + step)).abs() <= 1, "a step wider (and the pixel the others' shares rounded away)");
-    assert!((after[0].w - after[2].w).abs() <= 1, "the two others gave the same");
-    sound(Kind::Cols, 3, &t);
-    for _ in 0..40 {
-        grow(&mut t, Kind::Cols, 3, 1, AREA, (Axis::Cols, 1), min);
+fn a_tree_is_written_and_read_back_and_a_bad_text_is_none() {
+    let mut t = four();
+    assert!(drag(&mut t, Kind::Grid, 4, AREA, Edge { axis: Axis::Cols, node: 1, k: 0 }, AREA.x + 120, 50));
+    let mut s = String::new();
+    t.write(&mut s);
+    assert_eq!(Tracks::read(&s), Some(t), "{s}");
+    let mut none = String::new();
+    EVEN.write(&mut none);
+    assert_eq!(none, "");
+    for bad in ["", "l5", "c5:2,l1", "c5:1,l1", "c5:2,l1,l1,l1", "c0:2,l1,l1", "x1", "c5:2,l1,l", "r5:2,l1,c5:2,l1", "c5:99,l1"] {
+        assert_eq!(Tracks::read(bad), None, "{bad:?}");
     }
-    let rs = sized(Kind::Cols, 3, &t);
-    assert_eq!((rs[0].w, rs[2].w), (min, min));
-    assert!(!grow(&mut t, Kind::Cols, 3, 1, AREA, (Axis::Cols, 1), min));
-    sound(Kind::Cols, 3, &t);
-    for _ in 0..40 {
-        grow(&mut t, Kind::Cols, 3, 1, AREA, (Axis::Cols, -1), min);
-    }
-    assert_eq!(sized(Kind::Cols, 3, &t)[1].w, min);
-    sound(Kind::Cols, 3, &t);
-    assert!(!grow(&mut t, Kind::Cols, 3, 1, AREA, (Axis::Rows, 1), min));
-    let mut g = EVEN;
-    assert!(!grow(&mut g, Kind::Grid, 3, 2, AREA, (Axis::Cols, 1), min), "the last of three spans both columns");
-    assert!(grow(&mut g, Kind::Grid, 3, 2, AREA, (Axis::Rows, 1), min));
-    sound(Kind::Grid, 3, &g);
+    assert!(Tracks::read("c5:2,l1,r7:2,l3,l4").is_some());
 }
 
 #[test]
-fn a_split_of_a_resized_axis_halves_the_window_it_splits() {
-    let mut t = EVEN;
-    assert!(drag(&mut t, Kind::Cols, 2, AREA, Edge { axis: Axis::Cols, k: 0 }, AREA.x + 400, 20));
-    let w = t.w[0];
-    t.split(Axis::Cols, 2, 0);
-    assert!(t.sized(Axis::Cols, 3));
-    assert_eq!(t.w[0][0] + t.w[0][1], w[0], "the first column is halved");
-    assert_eq!(t.w[0][2], w[1], "the second keeps its size");
-    sound(Kind::Cols, 3, &t);
-    let mut e = EVEN;
-    e.split(Axis::Cols, 2, 0);
-    assert_eq!(e, EVEN);
-}
-
-#[test]
-fn many_drags_and_steps_keep_every_layout_sound() {
-    let mut seed = 7u32;
-    let mut next = |m: i32| {
-        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-        (seed >> 8) as i32 % m.max(1)
+fn many_splits_drags_and_steps_keep_every_layout_sound() {
+    let mut x = 0x2545_f491u32;
+    let mut next = move || {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        x
     };
-    for kind in [Kind::Cols, Kind::Rows, Kind::Grid] {
-        for n in 2..=10 {
-            let mut t = EVEN;
-            let (c, r) = dims(kind, n);
-            for _ in 0..30 {
-                let a = if next(2) == 0 { Axis::Cols } else { Axis::Rows };
-                if next(2) == 0 {
-                    let count = if a == Axis::Cols { c } else { r };
-                    if count < 2 {
-                        continue;
+    for _ in 0..40 {
+        let (mut kind, mut n, mut t) = (Kind::Single, 1usize, EVEN);
+        for _ in 0..60 {
+            match next() % 5 {
+                0 | 1 if n < 9 => {
+                    let axis = if next() % 2 == 0 { Axis::Cols } else { Axis::Rows };
+                    let i = next() as usize % n;
+                    let dir = if axis == Axis::Cols { Dir::Cols } else { Dir::Rows };
+                    let next_kind = after_split(kind, n, dir);
+                    if t.split(kind, n, i, axis) {
+                        (kind, n) = (next_kind, n + 1);
+                        t.normalize(kind, n);
                     }
-                    let e = Edge { axis: a, k: next(count as i32 - 1) as usize };
-                    let (o, len) = if a == Axis::Cols { (AREA.x, AREA.w) } else { (AREA.y, AREA.h) };
-                    drag(&mut t, kind, n, AREA, e, o + next(len), 24);
-                } else {
-                    grow(&mut t, kind, n, next(n as i32) as usize, AREA, (a, if next(2) == 0 { 1 } else { -1 }), 24);
                 }
-                sound(kind, n, &t);
+                2 => {
+                    let tr = t.resolved(fit_kind(kind, n), n);
+                    let conts: Vec<usize> = (0..tr.node_count()).filter(|&i| tr.node[i].dir != LEAF).collect();
+                    if let Some(&c) = conts.get(next() as usize % conts.len().max(1)) {
+                        let axis = if tr.node[c].dir == COLS { Axis::Cols } else { Axis::Rows };
+                        let k = next() as u8 % (tr.node[c].kids - 1);
+                        drag(&mut t, fit_kind(kind, n), n, AREA, Edge { axis, node: c as u8, k }, (next() % 700) as i32 + 200, 30);
+                    }
+                }
+                3 if n > 1 => {
+                    let axis = if next() % 2 == 0 { Axis::Cols } else { Axis::Rows };
+                    grow(&mut t, fit_kind(kind, n), n, next() as usize % n, AREA, (axis, if next() % 2 == 0 { 1 } else { -1 }), 30);
+                }
+                _ => {}
+            }
+            if n > 1 {
+                sound(fit_kind(kind, n), n, &t);
             }
         }
     }

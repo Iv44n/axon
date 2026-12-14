@@ -5,7 +5,7 @@ description: axon's architecture (terminal in Rust) - the layer folders of src/,
 
 # axon architecture
 
-## Layers ([0050](../../../knowledge/decisions/core/0050-source-layers-english-no-comments.md))
+## Layers ([0052](../../../knowledge/decisions/core/0052-source-layers-english-no-comments.md))
 
 `src/` is one crate grouped by layer. A layer imports only the layers below it; `debug/layers.rs` fails the tests
 when one does not.
@@ -18,7 +18,7 @@ when one does not.
 | 3 | `platform.rs` + `platform/` | the window and the keyboard: `Event`, `Key`, `Mods`, `Plat` = `wayland::Wl` or `win32::Win`, `xkb` |
 | 4 | `term/` and `render/` | the terminal (alacritty, the PTY, grid to cells, keys to bytes) and the CPU renderer; siblings that never import each other: their contract (`Cell`, `Glyphs`, `Backend`, `Fold`) is in `base::cell` |
 | 5 | `ui/` | the overlay kit: overlays, fields, lists, menus, toasts |
-| 6 | `chips/`, `workspace/`, `commands/`, `settings.rs` + `settings/`, `hosts/` | the features |
+| 6 | `chips/`, `workspace/`, `commands/`, `settings.rs` + `settings/`, `hosts/`, `update.rs` | the features |
 | 7 | `app.rs` + `app/`, `x11/` | the app on `Plat`, and the `winit` + `wgpu` fallback (Linux, X11), a second app until stage E |
 | 8 | `cli.rs` + `cli/` | the command line |
 | 9 | `main.rs` | entry: `cli::command`, then `app::run` or `x11::app::run` |
@@ -31,7 +31,7 @@ Rules (each one a test in `debug/`):
    others use), `fontdue` only in `render`, `winit` and `wgpu` only in `x11`.
 3. A `#[cfg]` that asks the system lives in `os`; the window and keyboard in `platform`; the choice of app in
    `main.rs`. Elsewhere only the files `SYSTEM_EXCEPTIONS` names (`app`'s xkb state on Linux, the self-test's Win32
-   drags, `cli::upgrade`'s installers, alacritty's PTY in `term`).
+   drags, `update`'s installers, alacritty's PTY in `term`).
 4. No comments in the code but `// SAFETY:` over an `unsafe` block (`debug/no_comments.rs`); the why goes to
    `knowledge/`. No `unsafe` but in `platform/xkb.rs`, `platform/win32.rs`, `os/windows.rs` and `wayland.rs`'s `shm`
    ([0049](../../../knowledge/decisions/core/0049-no-unsafe-code.md)).
@@ -74,7 +74,7 @@ poll wakes app ─► View::build ─► render/soft.rs rows ─► wl_shm buffe
 | `os/paths.rs` | home, config (`CONFIG_FALLBACK` names its variable), state and runtime folders; `same_name` (case on Windows) |
 | `os/fs.rs` | files and folders only the user reads (`private`, `private_dirs`), the default text `EDITOR` |
 | `os/shell.rs` | the shell a window runs (`path`: `SHELL`; on Windows `AXON_SHELL`, pwsh, PowerShell, `COMSPEC`) |
-| `os/proc.rs` | a process's folder and life, user and host names, this process's CPU and memory |
+| `os/proc.rs` | a process's folder, life and terminal (`terminal_of`), user and host names, this process's CPU and memory |
 | `os/locale.rs`, `os/time.rs`, `os/tz.rs` | the language; local hour and minute (`tz`, the own zone reader, Linux) |
 | `os/fonts.rs` | where fonts are |
 | `os/scope.rs` | the systemd scope probe and `systemd-run`'s arguments ([0038](../../../knowledge/decisions/workspace/0038-a-scope-per-window.md)) |
@@ -87,7 +87,7 @@ poll wakes app ─► View::build ─► render/soft.rs rows ─► wl_shm buffe
 | `base/cell.rs` | `Cell`, `F_*` flags, `T_*` special tiles, `pack`; the grid-to-renderer contract: `Glyphs`, `Backend`, `Fold` (a pane's lines on its rows, [0037](../../../knowledge/decisions/interface/0037-the-prompt-docked-at-the-bottom.md)) |
 | `base/rgb.rs` | axon's own `Rgb`, so no renderer or panel names `vte` |
 | `base/palette.rs` | the `terminal.html` tokens (text, `DIM`, amber `ACCENT`, six hues), the ANSI table, `unit()`, `group_color` |
-| `base/panes.rs` | the split layouts, pure: `Kind`, `rect`, `at`, `Tracks` with `edge_at`/`drag`/`grow` ([0045](../../../knowledge/decisions/workspace/0045-a-split-can-be-resized.md)), `after_split`/`after_remove`, `fit_kind`, `cycle`, `fits`; the panes are a group's windows ([0034](../../../knowledge/decisions/workspace/0034-a-group-is-the-split.md)) |
+| `base/panes.rs` | the split layouts, pure: `Kind`, `rect`, `at`, `Tracks`, a tree of containers whose leaves are the panes, each boundary resized on its own, with `edge_at`/`drag`/`grow`/`even_edge`, written as `tree=` ([0050](../../../knowledge/decisions/workspace/0050-a-split-is-a-tree.md), after [0045](../../../knowledge/decisions/workspace/0045-a-split-can-be-resized.md)), `after_split`/`after_remove`, `fit_kind`, `cycle`, `fits`; the panes are a group's windows ([0034](../../../knowledge/decisions/workspace/0034-a-group-is-the-split.md)) |
 | `base/agent.rs` | the AI agents a terminal runs (`Agent::of`) and what they do by their title's mark (`State::of_title`; [0044](../../../knowledge/decisions/workspace/0044-an-agent-has-its-mark-not-a-spinner.md), [0046](../../../knowledge/decisions/workspace/0046-the-agents-own-marks.md)) |
 | `base/i18n.rs` | every string the window draws in English and Spanish (`strings!`), `tr`, `Lang` |
 
@@ -106,7 +106,7 @@ poll wakes app ─► View::build ─► render/soft.rs rows ─► wl_shm buffe
 |---|---|
 | `term.rs` | re-exports what the other layers use of `alacritty_terminal` (`Term`, `Point`, `Selection`, ...) |
 | `term/session.rs` | `Term` + PTY thread (`spawn`, `resize`), `grid_size`; the shell in its own systemd scope |
-| `term/shell.rs` | what axon and a shell say to each other: the hooks (bash, zsh, fish, PowerShell; `axon shell-init`), `env_vars`, the report and flag files and the report's format |
+| `term/shell.rs` | what axon and a shell say to each other: the hooks (bash, zsh, fish, PowerShell; `axon shell-init`), `env_vars`, the report, flag and `.tty` files (a shell on another terminal leaves the hook off) and the report's format |
 | `term/view.rs` | grid to cells: `View::build`, damage, cursor and selection rows; `fold` lays the lines on the rows (the prompt docked at the bottom) |
 | `term/color.rs` | the terminal's colours in axon's: `resolve`, `by_index` (OSC 4/10/11), `from_vte`/`to_vte` |
 | `term/input.rs` | `encode_key` (an xkb key to xterm bytes), `arrow`, `sym`; pure |
@@ -149,6 +149,7 @@ poll wakes app ─► View::build ─► render/soft.rs rows ─► wl_shm buffe
 | `commands/picker.rs` | the palette's overlay (`Ctrl+K`) |
 | `settings.rs` + `settings/` | the settings panel ([0026](../../../knowledge/decisions/workspace/0026-docked-settings-panel.md)): `rows` (pages and rows), `layout` (on demand; `Mark`, the note words), `input` (keys, pointer, scroll), `draw` |
 | `hosts/ssh.rs` | SSH servers by alias ([0048](../../../knowledge/decisions/workspace/0048-ssh-servers-by-alias.md)): `Host`, ssh's options, the form's `check`, the search, axon's OpenSSH file and its `Include`, `Book` |
+| `update.rs` | the releases ([0047](../../../knowledge/decisions/distribution/0047-axon-upgrade-runs-the-site-installer.md), [0051](../../../knowledge/decisions/distribution/0051-axon-updates-itself-in-the-background.md)): the latest tag, the prefix axon is installed in, the website's installer; `spawn_checker`, the thread that installs a new release where the prefix is the user's and leaves a `Found` for the app's toast |
 | `hosts/panel.rs` + `panel/` | the servers' panel (`Alt+H`): `layout`, `list`, `edit`, `transfer` (import, export), `input`, `paint`; answers `Effect`s, never writes |
 
 ### app, x11, cli, debug
@@ -161,7 +162,7 @@ poll wakes app ─► View::build ─► render/soft.rs rows ─► wl_shm buffe
 | `app/keep.rs` | the session between runs, the app's side: `plan`, `snapshot`, `tick_session`, `restore_session` |
 | `app/selftest.rs` | `AXON_SELFTEST=<dir>`: the app tests itself and writes a report and its frame; CI uses it |
 | `x11/app.rs`, `x11/gpu.rs`, `x11/input.rs`, `x11/shader.wgsl` | the `winit` + `wgpu` fallback: its app, its renderer (to be deleted, [0011](../../../knowledge/decisions/core/0011-software-render-wl-shm.md)), its key encoder |
-| `cli.rs`, `cli/upgrade.rs` | `--help`, `--version`, `config`, `shell-init`; `axon upgrade` ([0047](../../../knowledge/decisions/distribution/0047-axon-upgrade-runs-the-site-installer.md)) |
+| `cli.rs`, `cli/upgrade.rs` | `--help`, `--version`, `config`, `shell-init`; `axon upgrade` over `update` ([0047](../../../knowledge/decisions/distribution/0047-axon-upgrade-runs-the-site-installer.md)) |
 | `debug/design.rs` + `design/` | tests only: the design board's frames (`scripts/design.sh`), the PNG encoder, the incremental-equals-full repaint checks |
 | `debug/overlay_demo.rs` | the kit's debug screens (`AXON_DEMO_OVERLAY`) |
 | `debug/layers.rs`, `debug/no_comments.rs` | the source checks: imports point down, scaffolding in its layer, `#[cfg]` at the edges, no comments |

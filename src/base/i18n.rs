@@ -182,6 +182,8 @@ strings! {
     ToastGroupMade: "Group “{}” created · {} {}", "Grupo «{}» creado · {} {}";
     ToastGroupSaved: "Group “{}” updated", "Grupo «{}» actualizado";
     ToastNoRoom: "No room for another pane", "No hay sitio para otro panel";
+    ToastUpdated: "axon {} is installed · restart axon to update", "axon {} instalado · reinicia axon para actualizar";
+    ToastUpdateOut: "axon {} is out · run axon upgrade", "axon {} disponible · ejecuta axon upgrade";
     Cancel: "Cancel", "Cancelar";
     OvNoMatches: "Nothing matches", "Nada coincide con";
     OvKeyMove: "move", "moverse";
@@ -362,7 +364,7 @@ mod tests {
 
     #[test]
     fn sentences_with_names_have_the_same_holes_in_both_languages() {
-        for key in [Str::ToastClosed, Str::ToastClosedMany, Str::ToastGroupClosed, Str::ToastMoved, Str::ToastUngrouped, Str::ToastDissolved, Str::ToastGroupMade, Str::ToastGroupSaved] {
+        for key in [Str::ToastClosed, Str::ToastClosedMany, Str::ToastGroupClosed, Str::ToastMoved, Str::ToastUngrouped, Str::ToastDissolved, Str::ToastGroupMade, Str::ToastGroupSaved, Str::ToastUpdated, Str::ToastUpdateOut] {
             let holes = |l| tr_in(l, key).matches("{}").count();
             assert!(holes(Lang::En) > 0 && holes(Lang::En) == holes(Lang::Es), "{key:?}");
         }

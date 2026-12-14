@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use crate::{
     workspace::groups::COLORS,
-    base::panes::{Axis, Kind, MAX_TRACKS, Tracks},
+    base::panes::{Kind, Tracks},
 };
 
 const HEADER: &str = "axon-session 1";
@@ -66,42 +66,15 @@ fn layout_of(name: &str) -> Kind {
     }
 }
 
-const AXES: [(Axis, &str); 2] = [(Axis::Cols, "cols="), (Axis::Rows, "rows=")];
-
 fn write_tracks(t: &Tracks, out: &mut String) {
-    use std::fmt::Write;
-    for (a, name) in AXES {
-        let n = t.n[a as usize] as usize;
-        if t.sized(a, n) {
-            out.push(' ');
-            out.push_str(name);
-            for (k, w) in t.weights(a, n).iter().enumerate() {
-                let _ = write!(out, "{}{w}", if k == 0 { "" } else { "," });
-            }
-        }
+    if t.uneven() {
+        out.push_str(" tree=");
+        t.write(out);
     }
 }
 
 fn read_tracks<'a>(f: impl Iterator<Item = &'a str>) -> Tracks {
-    let mut t = Tracks::EVEN;
-    for field in f {
-        let Some((a, list)) = AXES.iter().find_map(|&(a, name)| field.strip_prefix(name).map(|l| (a, l))) else { continue };
-        let mut w = [0u16; MAX_TRACKS];
-        let mut n = 0;
-        for v in list.split(',') {
-            match v.parse::<u16>() {
-                Ok(x) if x > 0 && n < MAX_TRACKS => (w[n], n) = (x, n + 1),
-                _ => {
-                    n = 0;
-                    break;
-                }
-            }
-        }
-        if n >= 2 {
-            (t.n[a as usize], t.w[a as usize]) = (n as u8, w);
-        }
-    }
-    t
+    f.filter_map(|field| field.strip_prefix("tree=")).find_map(Tracks::read).unwrap_or(Tracks::EVEN)
 }
 
 fn escape(s: &str, out: &mut String) {
@@ -235,10 +208,7 @@ mod tests {
     use super::*;
 
     fn resized() -> Tracks {
-        let mut t = Tracks { n: [2, 3], ..Tracks::EVEN };
-        t.w[0][..2].copy_from_slice(&[612, 400]);
-        t.w[1][..3].copy_from_slice(&[100, 250, 120]);
-        t
+        Tracks::read("c64:2,r500:2,l64,l64,l300").unwrap()
     }
 
     fn sample() -> Saved {
@@ -297,21 +267,23 @@ mod tests {
     }
 
     #[test]
-    fn the_sizes_of_a_split_are_extra_fields_an_older_axon_skips() {
+    fn the_tree_of_a_split_is_an_extra_field_an_older_axon_skips() {
         let text = encode(&sample());
-        assert!(text.contains("group 3 0 grid cols=612,400 rows=100,250,120\taxon\n"), "{text}");
-        assert!(text.contains("group 0 1 single\tdocs and notes\n"), "an even split writes nothing");
+        assert!(text.contains("group 3 0 grid tree=c64:2,r500:2,l64,l64,l300\taxon\n"), "{text}");
+        assert!(text.contains("group 0 1 single\tdocs and notes\n"), "a default split writes nothing");
+        assert_eq!(decode(&text).unwrap().groups[0].tracks, resized());
         let old = decode("axon-session 1\ngroup 1 0 cols\tg\nwin 0\t/a\t\n").unwrap();
+        assert_eq!(old.groups[0].tracks, Tracks::EVEN);
+        let old = decode("axon-session 1\ngroup 1 0 cols cols=612,400\tg\nwin 0\t/a\t\n").unwrap();
         assert_eq!(old.groups[0].tracks, Tracks::EVEN);
         let head = text.lines().find(|l| l.starts_with("group 3")).unwrap().split_once('\t').unwrap().0;
         assert_eq!(head.split(' ').take(4).collect::<Vec<_>>(), ["group", "3", "0", "grid"]);
-        for bad in ["cols=1", "cols=0,5", "cols=a,b", "cols=", "cols=70000,1", "cols=1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17"] {
+        for bad in ["tree=", "tree=l5", "tree=c5:2,l1", "tree=c0:2,l1,l1", "tree=zz", "tree=c5:2,l1,l1,l1"] {
             let s = decode(&format!("axon-session 1\ngroup 1 0 cols {bad}\tg\nwin 0\t/a\t\n")).unwrap();
             assert_eq!(s.groups[0].tracks, Tracks::EVEN, "{bad}");
         }
-        let s = decode("axon-session 1\ngroup 1 0 grid later=9 rows=5,7 cols=x\tg\nwin 0\t/a\t\n").unwrap();
-        assert!(s.groups[0].tracks.sized(Axis::Rows, 2) && !s.groups[0].tracks.sized(Axis::Cols, 2));
-        assert_eq!(s.groups[0].tracks.weights(Axis::Rows, 2), [5, 7]);
+        let s = decode("axon-session 1\ngroup 1 0 grid later=9 tree=r5:2,l7,l3\tg\nwin 0\t/a\t\n").unwrap();
+        assert_eq!(s.groups[0].tracks.leaves, 2);
     }
 
     #[test]

@@ -2,9 +2,9 @@
 type: task
 status: in-progress
 updated: 2026-12-14
-related: [next-steps.md, ../decisions/core/0050-source-layers-english-no-comments.md, ../decisions/core/0049-no-unsafe-code.md]
+related: [next-steps.md, ../decisions/core/0052-source-layers-english-no-comments.md, ../decisions/core/0049-no-unsafe-code.md]
 ---
-# Source layout: the steps of ADR 0050
+# Source layout: the steps of ADR 0052
 
 On branch `refactor/layout`. Every commit builds, keeps every test green, renders the design board byte-identical to the
 baseline (`design/frames/*.png`, taken at `d3c4d97`) and passes `cargo check --release --target x86_64-pc-windows-msvc
@@ -12,7 +12,7 @@ baseline (`design/frames/*.png`, taken at `d3c4d97`) and passes `cargo check --r
 and `knowledge/performance/` updated. A commit only moves, splits or deletes comments; a logic change is its own commit.
 
 ## Phase 0: prepare
-- [x] ADR 0050, this plan, the baseline frames and test count (2026-12-14)
+- [x] ADR 0052, this plan, the baseline frames and test count (2026-12-14)
 
 ## Phase 1: untangle the imports, no file moved
 - [x] `cli.rs`: the command line out of `config::command` (2026-12-14)
@@ -69,8 +69,10 @@ app, deleted at stage E), not under `platform/`.
 - [x] no function over seven arguments: `Rect`s, points, `soft::Pen`, `overlay::Ink` in the settings panel (its own enum
   is now `Mark`), `window_list::Scene`, `bar::Frame` + `Target`; 163 frames byte-identical (2026-12-14)
 - [x] `#[cfg]`: `os::fs`, `os::shell` and `os::paths::CONFIG_FALLBACK` take those that asked the system. Seven files keep
-  one, named in ADR 0050 and the check: `app`'s xkb state (moving it under `platform` changes the key path, its own
-  task), the self-test's Win32 drags, `cli/upgrade`'s installers, alacritty's PTY in `term` (2026-12-14)
+  one, named in ADR 0052 and the check: `app`'s xkb state (moving it under `platform` changes the key path, its own
+  task), the self-test's Win32 drags, `update`'s installers (`cli/upgrade` until the merge), alacritty's PTY in `term` (2026-12-14)
 - [x] the `axon-architecture` and `axon-extend` skills by layer, CLAUDE.md's rules 9 and 10, the README (2026-12-14)
-- Left: `main` reached v0.5.1 (4 commits after `d3c4d97`: split tree, chips, background update, the hook on another
-  terminal) and the branch has to take them before it merges.
+- [x] `main`'s v0.5.0 and v0.5.1 merged in (2026-12-14), ported to the layers: the tree in `base/panes.rs`, `tree=` in
+  `workspace/restore.rs`, the `.tty` guard in `term/shell.rs` (its `/proc` read in `os::proc`), the release machinery
+  from `cli/upgrade.rs` down to `update.rs` so `app` can start the check; 164 frames byte-identical to v0.5.1's.
+  This ADR became 0052: `main` had taken 0050 and 0051.

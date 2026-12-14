@@ -17,4 +17,4 @@ The stack, the renderer, the data layout and the rule of owning what we ship. Ne
 - [0039 · Windows port](0039-windows-port.md) — own Win32 layered window behind `plat.rs`, ConPTY shell, self-test on CI; no blur or HiDPI yet.
 - [0041 · Paint outside the terminal's lock](0041-paint-outside-the-terminal-lock.md) — the lock covers reading cells; flood 13 % faster, lock held 30x less.
 - [0049 · No `unsafe` code](0049-no-unsafe-code.md) — `unsafe_code = "deny"`; only `platform/xkb.rs`, Win32 (`platform/win32.rs`, `os/windows.rs`) and the pixels' mapping allowed; own time zone reader.
-- [0050 · Layer folders, English, no comments](0050-source-layers-english-no-comments.md) — `src/` by layer, imports only downward, English code without comments.
+- [0052 · Layer folders, English, no comments](0052-source-layers-english-no-comments.md) — `src/` by layer, imports only downward, English code without comments.

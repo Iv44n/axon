@@ -2,7 +2,7 @@
 
 use super::no_comments::{lex, relative, sources};
 
-const RANK: [(&str, u8); 17] = [
+const RANK: [(&str, u8); 18] = [
     ("os", 0),
     ("base", 1),
     ("config", 2),
@@ -15,6 +15,7 @@ const RANK: [(&str, u8); 17] = [
     ("commands", 6),
     ("settings", 6),
     ("hosts", 6),
+    ("update", 6),
     ("app", 7),
     ("x11", 7),
     ("cli", 8),
@@ -33,7 +34,7 @@ const SCAFFOLDING: [(&str, &[&str]); 4] = [
 
 const SYSTEM_AT: [&str; 3] = ["os", "platform", "main"];
 
-const SYSTEM_EXCEPTIONS: [&str; 7] = ["app.rs", "app/events.rs", "app/keys.rs", "app/selftest.rs", "cli/upgrade.rs", "term.rs", "term/session.rs"];
+const SYSTEM_EXCEPTIONS: [&str; 7] = ["app.rs", "app/events.rs", "app/keys.rs", "app/selftest.rs", "term.rs", "term/session.rs", "update.rs"];
 
 fn rank(layer: &str) -> Option<u8> {
     RANK.iter().find(|(l, _)| *l == layer).map(|&(_, r)| r)
@@ -151,7 +152,7 @@ fn imports_only_point_down() {
             continue;
         }
         let me = layer_of(&rel);
-        assert!(rank(me).is_some(), "{rel} is in no layer: add it to RANK and ADR 0050");
+        assert!(rank(me).is_some(), "{rel} is in no layer: add it to RANK and ADR 0052");
         let lexed = lex(&s.text);
         for (layer, module) in imports(without_tests(&lexed.code)) {
             if upward(me, &layer, &module) {
@@ -161,7 +162,7 @@ fn imports_only_point_down() {
     }
     found.sort();
     found.dedup();
-    assert!(found.is_empty(), "imports that point up (ADR 0050):\n{}", found.join("\n"));
+    assert!(found.is_empty(), "imports that point up (ADR 0052):\n{}", found.join("\n"));
 }
 
 #[test]
@@ -177,7 +178,7 @@ fn each_scaffolding_crate_is_named_in_one_layer() {
             }
         }
     }
-    assert!(found.is_empty(), "scaffolding outside its layer (ADR 0050):\n{}", found.join("\n"));
+    assert!(found.is_empty(), "scaffolding outside its layer (ADR 0052):\n{}", found.join("\n"));
 }
 
 #[test]
@@ -208,5 +209,5 @@ fn the_system_is_named_only_at_the_edges() {
             _ => {}
         }
     }
-    assert!(found.is_empty(), "#[cfg] on the system outside os, platform and main.rs (ADR 0050):\n{}", found.join("\n"));
+    assert!(found.is_empty(), "#[cfg] on the system outside os, platform and main.rs (ADR 0052):\n{}", found.join("\n"));
 }

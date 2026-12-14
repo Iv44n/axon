@@ -1,4 +1,4 @@
-# Clippy with every warning an error and the tests on Linux, for every push that touches the code (ADR 0050). The
+# Clippy with every warning an error and the tests on Linux, for every push that touches the code (ADR 0052). The
 # tests include the layer and comment checks (src/debug/layers.rs, src/debug/no_comments.rs). The Windows side of the
 # same checks is in windows.yml.
 name: Linux

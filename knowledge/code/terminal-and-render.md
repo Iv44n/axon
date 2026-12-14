@@ -2,11 +2,11 @@
 type: reference
 status: current
 updated: 2026-12-14
-related: [../decisions/core/0050-source-layers-english-no-comments.md]
+related: [../decisions/core/0052-source-layers-english-no-comments.md]
 ---
 # Module notes: terminal and renderer
 
-The terminal side (`session`, `view`, `input`, `mouse`, `caret`) and the CPU renderer with its fonts. What each module's `//!` comment said until the comments left the code (ADR 0050, 2026-12-14). Every comment
+The terminal side (`session`, `view`, `input`, `mouse`, `caret`) and the CPU renderer with its fonts. What each module's `//!` comment said until the comments left the code (ADR 0052, 2026-12-14). Every comment
 as it was, the `///` and `//` ones too: `git show 3fff6ab:src/<file>`. Paths are the ones of that commit.
 
 ## `session.rs`
@@ -51,7 +51,7 @@ CPU renderer ([0011](../knowledge/decisions/core/0011-software-render-wl-shm.md)
 The framebuffer is the retained state: only damaged rows are repainted into it, so there is no cell buffer and no copy. Cells, text coverage and overlays match shader.wgsl; the frame around them (glass body, rounded corners, title bar and buttons) is `chrome.rs` and exists only here. Driven by `wlapp.rs` (`AXON_BACKEND=wl`); see `knowledge/plan/software-renderer.md`.
 
 ## Longer `//` comments
-- `shell.rs`, the hooks: axon cannot see where the shell's prompt is, so the shell marks it: when the flag file `$AXON_CHIPS` exists, the prompt starts with a line of its own holding one concealed space (SGR 8) and ends with a concealed space right where the user types (`view::live_prompt` finds them), and at every prompt the shell writes what only it knows to `$AXON_CONTEXT`. axon creates the flag while the chips are on and removes it when they are off, so the setting takes effect at the next prompt, with no restart. The hook puts the shell's own prompt back when the flag is gone. Concealed spaces are invisible, count as one column each and are copied as spaces. While the chips are on they are the prompt's context, so the shell's own prompt text (`user@host:~/dir`) is replaced by a bare `$`, in bold amber (the accent colour): showing both would say everything twice.
+- `shell.rs`, the hooks: axon cannot see where the shell's prompt is, so the shell marks it: when the flag file `$AXON_CHIPS` exists, the prompt starts with a line of its own holding one concealed space (SGR 8) and ends with a concealed space right where the user types (`view::live_prompt` finds them), and at every prompt the shell writes what only it knows to `$AXON_CONTEXT`. axon creates the flag while the chips are on and removes it when they are off, so the setting takes effect at the next prompt, with no restart. The hook puts the shell's own prompt back when the flag is gone. Concealed spaces are invisible, count as one column each and are copied as spaces. A program started from the window (an editor with its own terminal) inherits `$AXON_CONTEXT` and `PROMPT_COMMAND`; axon writes the window's shell's terminal to `<report>.tty` (`write_tty`, read from `/proc` by `os::proc::terminal_of`), and a hook whose stdin is another terminal turns itself off instead of writing over the window's report. While the chips are on they are the prompt's context, so the shell's own prompt text (`user@host:~/dir`) is replaced by a bare `$`, in bold amber (the accent colour): showing both would say everything twice.
 - `shell.rs`, the hooks' tests: The hooks are run for real, as a shell would at a prompt: where a unix shell is. zsh and fish are skipped when not installed; bash must be there.
 - `icons.rs`, the agents' marks: The marks of the agents are their own published ones, not strokes: each outline was flattened once into a polygon (a curve cut into short lines, then every point within 1/250 of the mark of the line through its neighbours dropped). The points are in units of the mark's larger side, centred on 0, so all of them lie within ±0.5; `fill` scales them to the size asked for. About 200 points in all, read only when a mark is painted. No images, no cache.
 - `font.rs`, reading font files: Just enough of the sfnt container to list fonts for the settings screen: two tables, read with seeks, so scanning a directory of fonts does not load them (own font reader: task 12).

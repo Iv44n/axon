@@ -106,3 +106,11 @@
 # the first's session as it is. The file is `~/.local/state/axon/session` (`$XDG_STATE_HOME`); `AXON_SESSION=off` in
 # the environment keeps and reads nothing for that run, `AXON_SESSION=<file>` uses another file.
 # restore = true
+
+[update]
+# Look for a newer release in the background (when axon starts and every six hours) and, where axon is installed in a
+# folder you own, install it by itself with the website's installer, as `axon upgrade` does. Open windows keep the version
+# they started with: a message says when the new one is ready, and it runs the next time axon is started. Where the
+# installation asks for sudo (a system prefix) or axon is a build from source, it does nothing and, for a system prefix,
+# says that a release is out. Nothing is sent but the request for the release page. false turns it off.
+# auto = true

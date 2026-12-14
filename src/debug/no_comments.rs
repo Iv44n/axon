@@ -197,5 +197,5 @@ fn the_source_carries_no_comments() {
             }
         }
     }
-    assert!(found.is_empty(), "comments in the code (ADR 0050: names say what, tests how, ADRs why):\n{}", found.join("\n"));
+    assert!(found.is_empty(), "comments in the code (ADR 0052: names say what, tests how, ADRs why):\n{}", found.join("\n"));
 }

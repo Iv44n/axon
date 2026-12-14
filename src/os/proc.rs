@@ -27,6 +27,19 @@ pub fn same_program(pid: u32) -> bool {
     }
 }
 
+pub fn terminal_of(pid: u32) -> Option<Vec<u8>> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        std::fs::read_link(format!("/proc/{pid}/fd/0")).ok().map(|t| t.as_os_str().as_bytes().to_vec())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
 pub fn user_name() -> String {
     ["USER", "LOGNAME", "USERNAME"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty())).unwrap_or_default()
 }

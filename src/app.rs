@@ -63,6 +63,7 @@ const CONTEXT_EVERY: Duration = Duration::from_millis(500);
 struct Proxy {
     wake: Arc<Wake>,
     pending: Arc<AtomicBool>,
+    printed: Arc<AtomicBool>,
     queue: Arc<Mutex<VecDeque<TermEvent>>>,
     hooks: Arc<Mutex<VecDeque<(Instant, Hook)>>>,
 }
@@ -77,6 +78,7 @@ impl EventListener for Proxy {
     fn send_event(&self, e: TermEvent) {
         match e {
             TermEvent::Wakeup => {
+                self.printed.store(true, Ordering::Release);
                 if !self.pending.swap(true, Ordering::AcqRel) {
                     self.wake();
                 }
@@ -84,6 +86,7 @@ impl EventListener for Proxy {
             TermEvent::Title(t) if history::parse(&t).is_some() => {
                 if let Some(h) = history::parse(&t) {
                     self.hooks.lock().unwrap_or_else(PoisonError::into_inner).push_back((Instant::now(), h));
+                    self.printed.store(true, Ordering::Release);
                     self.wake();
                 }
             }
@@ -207,6 +210,9 @@ impl Drop for Pane {
         for f in [&self.report, &self.flag].into_iter().flatten() {
             let _ = std::fs::remove_file(f);
         }
+        if let Some(r) = &self.report {
+            let _ = std::fs::remove_file(shell::tty_path(r));
+        }
         let _ = self.pty.0.send(crate::term::Msg::Shutdown);
     }
 }
@@ -243,6 +249,7 @@ struct App {
     xkb: Option<Xkb>,
     press_repeats: bool,
     selftest: Option<selftest::Run>,
+    update: Arc<Mutex<Option<crate::update::Found>>>,
     ui: Ui,
     hover: Hit,
     w: u32,
@@ -384,12 +391,15 @@ pub fn run() -> bool {
 
 impl Pane {
     fn spawn(wake: &Arc<Wake>, n: u64, (cols, rows, cw, ch): (usize, usize, u32, u32), cursor: config::CursorKind, chips: bool, dir: Option<PathBuf>, scope: bool) -> Pane {
-        let proxy = Proxy { wake: wake.clone(), pending: Arc::new(AtomicBool::new(false)), queue: Arc::default(), hooks: Arc::default() };
+        let proxy = Proxy { wake: wake.clone(), pending: Arc::new(AtomicBool::new(false)), printed: Arc::new(AtomicBool::new(false)), queue: Arc::default(), hooks: Arc::default() };
         let (report, flag) = (shell::report_path(std::process::id(), n), shell::flag_path(std::process::id(), n));
         let shell_path = crate::os::shell::path();
         let inherited = std::env::var("PROMPT_COMMAND").ok();
         let env = shell::env_vars(&shell_path, report.as_deref(), flag.as_deref(), inherited.as_deref()).into_iter().collect();
         let (term, pty, shell) = session::spawn(proxy.clone(), (cols, rows, cw, ch), n, env, cursor, dir, scope);
+        if let Some(r) = &report {
+            shell::write_tty(r, shell);
+        }
         let mut pane = Pane {
             term,
             pty,
@@ -518,6 +528,7 @@ impl App {
             xkb,
             press_repeats: false,
             selftest: selftest::Run::new(aids.selftest.as_deref()),
+            update: Arc::default(),
             ui,
             hover: Hit::Client,
             w,
@@ -576,6 +587,10 @@ impl App {
             app.restore_session(saved);
         }
         app.note_session();
+        if app.cfg.auto_update && !aids.set {
+            let wake = app.wake.clone();
+            crate::update::spawn_checker(app.update.clone(), move || wake.signal());
+        }
         for _ in 1..aids.windows {
             app.new_win();
         }
@@ -635,9 +650,17 @@ impl App {
             if wake_ready {
                 wake.clear();
                 self.dirty = true;
+                let found = self.update.lock().unwrap_or_else(PoisonError::into_inner).take();
+                if let Some(found) = found {
+                    let (key, tag) = match found {
+                        crate::update::Found::Installed(t) => (Str::ToastUpdated, t),
+                        crate::update::Found::Available(t) => (Str::ToastUpdateOut, t),
+                    };
+                    self.toast(&groups::fill(tr(key), &[tag.trim_start_matches('v')]));
+                }
                 let now = Instant::now();
                 for pi in 0..self.shown().n {
-                    if self.pane(pi).proxy.pending.load(Ordering::Acquire) {
+                    if self.pane(pi).proxy.printed.swap(false, Ordering::AcqRel) {
                         self.context_due(pi, now);
                     }
                 }
