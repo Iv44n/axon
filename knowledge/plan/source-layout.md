@@ -37,7 +37,7 @@ app, deleted at stage E), not under `platform/`.
 `git mv` and `use` changes only, one folder per commit: `os`, `base`, `config`, `platform`, `term`, `render`, `ui`,
 `chips`, `workspace`, `commands`, `settings`, `hosts`, `debug`, `app` (renames `wlapp`). Paths in CLAUDE.md, the skills,
 `knowledge/`, `Cargo.toml` and ADR 0049 follow in the same commit.
-- [x] 13 commits, `base` to `cli` (2026-12-14). Names the doc left open: `commands.rs` is `commands/catalog.rs` and
+- [x] 13 commits, `base` to `cli` (2026-12-14). Names settled on the way: `commands.rs` is `commands/catalog.rs` and
   `hosts.rs` is `hosts/panel.rs` (a folder's root holds only its `mod` lines), `fallback.rs` is `x11/app.rs`, `upgrade.rs`
   is `cli/upgrade.rs`. Old ADRs and logs keep the old paths; [code/paths.md](../code/paths.md) maps them. The layer check
   finds no import upward; the side imports are `history` → `hosts::ssh`, `catalog` → `workspace::groups`, `app` → `debug`.
@@ -55,8 +55,8 @@ app, deleted at stage E), not under `platform/`.
   (`slot`, `dock`, `text`, `pixel`, `tests`), `design` (`png`, `repaint`), and the tests of `group_dialog`, `panes`,
   `list` and `field`. Blocks moved as they were; a moved item is `pub(super)`, what a module offers is re-exported
   (`pub use child::*`); each commit audited line by line (only moves, the visibility and the `mod`/`use` lines).
-- Not split: `platform/wayland.rs` (945 lines of code) and `platform/win32.rs` (904) fell under the 1,000 of the doc
-  when phase 1 took the Win32 queries out, and splitting them would add files to ADR 0049's list of `unsafe` places.
+- Not split: `platform/wayland.rs` (945 lines of code) and `platform/win32.rs` (904) fell under 1,000 lines, the size
+  this phase splits at, when phase 1 took the Win32 queries out, and splitting them would add files to ADR 0049's list of `unsafe` places.
 
 ## Phase 5: hold the rules
 - [x] `term.rs` re-exports what the other layers use of `alacritty_terminal`; the fallback's key encoder is
