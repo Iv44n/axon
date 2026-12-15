@@ -6,7 +6,7 @@
 <title>axon · design board</title>
 <!--
   The design board: every window picture here is a frame rendered by the real renderer
-  (src/design.rs -> soft.rs -> chrome.rs), with alpha, placed over a CSS backdrop the way the
+  (src/debug/design.rs -> render/soft.rs -> render/chrome.rs), with alpha, placed over a CSS backdrop the way the
   compositor would place it. Nothing is drawn by hand. Regenerate with scripts/design.sh.
 -->
 <style>
@@ -124,7 +124,7 @@
 <body data-backdrop="aurora" data-zoom="fit">
 <header>
   <h1>axon <span>design board</span></h1>
-  <p>Every window here is a frame from the real renderer (<code>src/design.rs</code> → <code>soft.rs</code> → <code>chrome.rs</code>), with alpha, over a backdrop, the way the compositor shows it. Change the code, run <code>scripts/design.sh</code>, reload.</p>
+  <p>Every window here is a frame from the real renderer (<code>src/debug/design.rs</code> → <code>render/soft.rs</code> → <code>render/chrome.rs</code>), with alpha, over a backdrop, the way the compositor shows it. Change the code, run <code>scripts/design.sh</code>, reload.</p>
   <p class="stamp mono" id="stamp"></p>
 </header>
 
@@ -187,12 +187,12 @@
     <div class="grid wide" data-group="colour"></div>
     <div class="swatches" id="swatches"></div></section>
   <section><h2>Metrics</h2>
-    <p>Read from the constants by <code>src/design.rs</code>, so this table cannot drift from the code.</p>
+    <p>Read from the constants by <code>src/debug/design.rs</code>, so this table cannot drift from the code.</p>
     <table id="metrics"></table></section>
   <section><h2>Rules</h2>
     <ul class="rules">
       <li>Continuous: one glass, the title bar and the status bar are part of it, divided by 1 px hairlines and faint tints, and the edge is the same all the way round, so no line gathers in the corners.</li>
-      <li>One accent (amber) and six hues, all from <code>palette.rs</code>; a new colour needs a reason the user gave.</li>
+      <li>One accent (amber) and six hues, all from <code>base/palette.rs</code>; a new colour needs a reason the user gave.</li>
       <li>Every frame pixel is a function of position, window size and a few bits of UI state: no textures, masks or caches.</li>
       <li>Crisp edges: anything meant to be sharp sits on pixel centres (<code>n + 0.5</code>); text is plain source-over with a 0.70 coverage curve.</li>
       <li>Animations only under 200 ms and back to idle; idle stays at 0% CPU.</li>

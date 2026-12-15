@@ -9,6 +9,9 @@ related: [0010-own-implementations.md, 0011-software-render-wl-shm.md, 0013-wayl
 **Decision:** `Cargo.toml` sets `unsafe_code = "deny"` for the whole crate. Only `xkb.rs` (the `libxkbcommon` calls),
 `win.rs` (Win32) and the `shm` module of `wl.rs` (the mapping of the window's pixels) allow it, by name. A new `unsafe` anywhere
 else does not build; one inside those places needs a case for why no safe form exists. The user asked for it on 2026-11-27.
+Since 2026-12-14 ([0052](0052-source-layers-english-no-comments.md)) the Win32 calls that are not the window (a process's folder
+and life, the locale, local time, the self-test's CPU and memory, the console) live in `os/windows.rs`, with the same permission. The window layers
+moved with it: `xkb.rs`, `win.rs` and `wl.rs` are now `platform/xkb.rs`, `platform/win32.rs` and `platform/wayland.rs`.
 
 **What went (93 lines with `unsafe` in 7 files, now 80 in 3; 42 in the Linux build, 59 before):**
 - `restore.rs`: the test set `AXON_SESSION` with `env::set_var` (`unsafe` since edition 2024). `path_in`, `load_from`, `save_to`

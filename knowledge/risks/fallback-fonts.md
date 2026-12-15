@@ -6,7 +6,7 @@ related: [../decisions/core/0002-text-fontdue-atlas.md, ../performance/measureme
 ---
 # Fallback fonts
 
-**Risk 1, portability:** `gpu.rs` looks for the primary font in `AXON_FONT`,
+**Risk 1, portability:** `x11/gpu.rs` looks for the primary font in `AXON_FONT`,
 `~/.local/share/fonts` and hardcoded Debian/Ubuntu paths. Fallback fonts (DejaVu, Noto
 Symbols, Noto CJK) are only looked up in hardcoded paths (`/usr/share/fonts/...`). On other
 distributions or macOS they are not found (Windows has its own list since 0039: `%SystemRoot%\Fonts`, Segoe UI Symbol, MS Gothic, Microsoft YaHei, Malgun Gothic). `fontdue` does not render color emoji.

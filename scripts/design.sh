@@ -1,5 +1,5 @@
 #!/bin/bash
-# Renders the design board frames from the real renderer (src/design.rs) into design/frames/.
+# Renders the design board frames from the real renderer (src/debug/design.rs) into design/frames/.
 #
 #   scripts/design.sh              regenerate design/frames
 #   scripts/design.sh --baseline   first move the current frames to design/baseline, to compare
@@ -23,7 +23,7 @@ fi
 stamp="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
 git diff --quiet 2>/dev/null || stamp+="+dirty"
 export AXON_DESIGN_STAMP="$stamp $(date -I)"
-cargo test --release -q --bin axon design::frames -- --ignored --exact >/dev/null
+cargo test --release -q --bin axon debug::design::frames -- --ignored --exact >/dev/null
 
 # The PNG encoder is our own: when Python is around, have a real decoder read every frame back.
 if command -v python3 >/dev/null; then

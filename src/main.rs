@@ -1,82 +1,41 @@
-//! axon — minimalist terminal.
-// A Windows build is a window program: no console flashes up when it is started from a shortcut. The commands that print
-// (`axon --version`, `axon config show`, `axon upgrade`) attach to the console they were typed in (`win::attach_console`).
 #![cfg_attr(windows, windows_subsystem = "windows")]
-mod agent;
-mod bar;
-mod caret;
-mod cell;
-mod chrome;
-mod cmap;
+mod app;
+mod base;
+mod chips;
+mod cli;
 mod commands;
 mod config;
-mod context;
-mod ctxmenu;
-mod design;
-mod dnd;
-#[cfg(target_os = "linux")]
-mod fallback;
-mod field;
-mod font;
-#[cfg(target_os = "linux")]
-mod gpu;
-mod group_dialog;
-mod groups;
-mod history;
+mod debug;
 mod hosts;
-mod i18n;
-mod icons;
-mod input;
-mod list;
-mod menu;
-mod mouse;
-mod overlay;
-mod overlay_demo;
-mod overview;
-mod paint;
-mod panes;
-mod palette;
-mod picker;
-mod plat;
-mod restore;
-mod session;
+mod os;
+mod platform;
+mod render;
 mod settings;
-mod side;
-mod soft;
-mod ssh;
-mod toast;
+mod term;
+mod ui;
+mod update;
+mod workspace;
 #[cfg(target_os = "linux")]
-mod tz;
-mod upgrade;
-mod view;
-#[cfg(windows)]
-mod win;
-#[cfg(target_os = "linux")]
-mod wl;
-mod wlapp;
-#[cfg(target_os = "linux")]
-mod xkb;
+mod x11;
 
 fn main() {
     #[cfg(windows)]
-    win::attach_console();
+    os::windows::attach_console();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Some(code) = config::command(&args) {
+    if let Some(code) = cli::command(&args) {
         std::process::exit(code);
     }
-    // The own window layer: the Wayland client on Linux, the Win32 window on Windows (one `wlapp`).
     #[cfg(windows)]
-    if !wlapp::run() {
+    if !app::run() {
         std::process::exit(1);
     }
-    // On Linux, `winit` serves X11 until that has an own client, and `AXON_BACKEND=winit` forces it.
     #[cfg(target_os = "linux")]
     {
         let backend = std::env::var("AXON_BACKEND")
             .unwrap_or_else(|_| if std::env::var_os("WAYLAND_DISPLAY").is_some() { "wl".into() } else { "winit".into() });
-        if backend == "wl" && wlapp::run() {
+        if backend == "wl" && app::run() {
             return;
         }
-        fallback::run();
+        x11::app::run();
     }
 }

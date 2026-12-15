@@ -46,7 +46,7 @@ description: axon's performance budgets and rules (latency, idle CPU, throughput
 - Replace fontdue with an own font reader; the first-use stall of a fallback font disappears with it (`knowledge/plan/own-implementations.md`).
 - Subpixel/LCD AA and an SDF map only if sharpness demands it.
 - One `Session` per thread for multiple panes.
-- Surface damage: `wl.rs` `present()` damages the whole buffer every frame, so the compositor uploads all of it (2.8 MB at
+- Surface damage: `platform/wayland.rs` `present()` damages the whole buffer every frame, so the compositor uploads all of it (2.8 MB at
   1000x640, 8 MB maximized at 1080p) for a keystroke that repainted one row. Damaging only what was painted needs every
   painter (rows, chips, panel, overlays, title) to report its rectangles; check the second-buffer path first.
 - Scrolling by moving the framebuffer's rows: a flood repaints every row every frame (`Term` reports Full damage on a

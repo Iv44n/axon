@@ -1,4 +1,4 @@
-# Runs axon's own self-test on Windows (AXON_SELFTEST, src/wlapp/selftest.rs): the real window and a real shell, a
+# Runs axon's own self-test on Windows (AXON_SELFTEST, src/app/selftest.rs): the real window and a real shell, a
 # command typed and its output read back, a directory change, the clipboard, maximize and restore. Prints the report,
 # leaves selftest.txt, frame.argb and frame.png (a picture of the window) in -Out, and exits 1 if it did not pass.
 #

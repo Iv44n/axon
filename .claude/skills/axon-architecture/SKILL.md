@@ -1,119 +1,181 @@
 ---
 name: axon-architecture
-description: axon's architecture (GPU terminal in Rust) - layers, data flow, dependency rules and modularization plan. Use it before adding modules, moving code or deciding where a new feature lives.
+description: axon's architecture (terminal in Rust) - the layer folders of src/, what each module does, data flow, the import rules and the checks that hold them. Use it before adding modules, moving code or deciding where a new feature lives.
 ---
 
 # axon architecture
 
+## Layers ([0052](../../../knowledge/decisions/core/0052-source-layers-english-no-comments.md))
+
+`src/` is one crate grouped by layer. A layer imports only the layers below it; `debug/layers.rs` fails the tests
+when one does not.
+
+| Rank | Layer | What it is |
+|---|---|---|
+| 0 | `os/` | the system without a window: folders, files, the shell, processes, locale, time, the systemd scope, the Win32 queries |
+| 1 | `base/` | pure types every layer shares: geometry, cells, colours, palette, split layouts, agents, strings |
+| 2 | `config.rs` + `config/` | `config.toml` (own parser), env overrides, the debugging aids (`Aids`) |
+| 3 | `platform.rs` + `platform/` | the window and the keyboard: `Event`, `Key`, `Mods`, `Plat` = `wayland::Wl` or `win32::Win`, `xkb` |
+| 4 | `term/` and `render/` | the terminal (alacritty, the PTY, grid to cells, keys to bytes) and the CPU renderer; siblings that never import each other: their contract (`Cell`, `Glyphs`, `Backend`, `Fold`) is in `base::cell` |
+| 5 | `ui/` | the overlay kit: overlays, fields, lists, menus, toasts |
+| 6 | `chips/`, `workspace/`, `commands/`, `settings.rs` + `settings/`, `hosts/`, `update.rs` | the features |
+| 7 | `app.rs` + `app/`, `x11/` | the app on `Plat`, and the `winit` + `wgpu` fallback (Linux, X11), a second app until stage E |
+| 8 | `cli.rs` + `cli/` | the command line |
+| 9 | `main.rs` | entry: `cli::command`, then `app::run` or `x11::app::run` |
+| 10 | `debug/` | the design board, the overlay demos, the source checks; only `app` calls it, for the debugging aids |
+
+Rules (each one a test in `debug/`):
+1. Imports point down. A feature may use another feature's pure model, never its panel or overlay: today
+   `chips::history` uses `hosts::ssh` and `commands::catalog` uses `workspace::groups`.
+2. Each scaffolding crate is named in one layer: `alacritty_terminal` only in `term` (`term.rs` re-exports what the
+   others use), `fontdue` only in `render`, `winit` and `wgpu` only in `x11`.
+3. A `#[cfg]` that asks the system lives in `os`; the window and keyboard in `platform`; the choice of app in
+   `main.rs`. Elsewhere only the files `SYSTEM_EXCEPTIONS` names (`app`'s xkb state on Linux, the self-test's Win32
+   drags, `update`'s installers, alacritty's PTY in `term`).
+4. No comments in the code but `// SAFETY:` over an `unsafe` block (`debug/no_comments.rs`); the why goes to
+   `knowledge/`. No `unsafe` but in `platform/xkb.rs`, `platform/win32.rs`, `os/windows.rs` and `wayland.rs`'s `shm`
+   ([0049](../../../knowledge/decisions/core/0049-no-unsafe-code.md)).
+5. Clippy at zero (`-D warnings` on CI); no `unwrap` outside tests; no function over seven arguments: group them in a
+   struct with what the frame needs (`window_list::Scene`, `bar::Frame`, `overlay::Ink`, `soft::Pen`).
+
+A folder is `name.rs` + `name/`. A layer's root file holds only `mod` lines and `pub use`; a module with children of
+its own (`platform`, `app`, `cli`, and the large modules below) keeps its code beside them, and each child starts with
+`use super::*;`. Tests of a split module are its `tests.rs` child.
+
 ## Data flow (one direction)
 
 ```
-wl_keyboard/wl_pointer ─► wl.rs ─► xkb.rs ─► input.rs ─► bytes ─► PTY (alacritty thread)
+wl_keyboard/wl_pointer ─► platform/wayland.rs ─► platform/xkb.rs ─► term/input.rs ─► bytes ─► PTY (alacritty thread)
                                                                      │ reads output
                                                      Term<Proxy> (FairMutex) ◄┘  parses VT, updates grid
                                                           │ Event::Wakeup (coalesced by AtomicBool, eventfd)
                                                           ▼
-poll wakes wlapp ─► View::build ─► soft.rs rows ─► wl_shm buffer ─► wl.rs present (frame callback paces)
+poll wakes app ─► View::build ─► render/soft.rs rows ─► wl_shm buffer ─► platform/wayland.rs present (frame callback paces)
 ```
-(The `winit` fallback: `winit` events ─► `input::encode` ─► PTY; `user_event` ─► `State::build` ─► `Gpu::render`.)
+(The `winit` fallback: `winit` events ─► `x11::input::encode` ─► PTY; `user_event` ─► `State::build` ─► `Gpu::render`.)
 
 - The PTY thread belongs to `alacritty_terminal::EventLoop`; the UI thread only locks the `FairMutex`
   during `build()` (walking the visible cells) and `resize/selection`.
-- Overlays ([0025](../../../knowledge/decisions/workspace/0025-overlay-kit.md)): in `wlapp.rs` every key, pointer move, button and wheel event goes to `overlay::Stack` first; only
-  what it does not take continues to the settings panel ([0026](../../../knowledge/decisions/workspace/0026-docked-settings-panel.md); not modal, so an overlay opens over it), `input.rs` and the selection. An overlay is a pure function of its state and the window size, painted over a complete grid.
-- One direction: UI -> session (bytes, resize); session -> UI (`Ev` events). Never cross calls
-  from the PTY thread into the UI except `Proxy::send_event`.
+- Overlays ([0025](../../../knowledge/decisions/workspace/0025-overlay-kit.md)): in `app` every key, pointer move,
+  button and wheel event goes to `overlay::Stack` first; only what it does not take continues to the docked panel
+  (settings or servers, [0026](../../../knowledge/decisions/workspace/0026-docked-settings-panel.md); not modal, so an
+  overlay opens over it), `term/input.rs` and the selection. An overlay is a pure function of its state and the
+  window size, painted over a complete grid.
+- One direction: UI -> session (bytes, resize); session -> UI (`Ev` events). Never cross calls from the PTY thread
+  into the UI except `Proxy::send_event`.
+- Renderers (`render/soft.rs`, `x11/gpu.rs`) and `platform/wayland.rs` never see `Term`: they receive rows of
+  `Cell { tile|flags, fg, bg }` through `cell::Backend`; the position is the index.
 
-## Current module map (`src/`)
+## Modules
 
-| Module | Responsibility | May depend on |
-|---|---|---|
-| `main.rs` | entry: `config` commands, then the platform's app: `wlapp::run` (Windows; Linux on Wayland) or `fallback::run` (Linux, X11 or no Wayland) | all |
-| `fallback.rs` | the `winit` + `wgpu` app (`State`: window+session+mouse), Linux only, until X11 has its own client | all |
-| `plat.rs` | the platform seam ([0039](../../../knowledge/decisions/core/0039-windows-port.md)): `Event`, `Key`, `Mods`, cursor shapes, `Wake`, and `Plat` = `wl::Wl` or `win::Win`; `wlapp.rs` sees only these | `xkb`/`win` (aliased) |
-| `win.rs` | own Win32 window (Windows): layered, per-pixel alpha (`UpdateLayeredWindow`), own move/resize/maximize, `ToUnicodeEx` keys, clipboard, `MsgWaitForMultipleObjectsEx` loop; also `process_cwd`, `locale_name`, `attach_console` | `windows-sys`, `chrome`, `plat` |
-| `cell.rs` | `Cell`, `F_*` flags, `T_*` special tiles, `pack`, the `Glyphs` trait | bytemuck |
-| `font.rs` | `Fonts` (fallbacks, rasterizing), `GlyphTable`, special tile bitmaps; `UiFont::shared` hands the window (`Soft`, which holds it from its first frame), the settings panel and the overlays one parsed proportional font, read through `cmap::narrow` ([0036](../../../knowledge/decisions/interface/0036-the-reference-cleaner.md)) | fontdue, `cmap` |
-| `cmap.rs` | a font file with its character map narrowed to what an interface draws (`narrow`, `ui_char`): own reader of `cmap` formats 4 and 12, writes one format 12 table, so `fontdue` parses ~900 outlines instead of ~2 900 (Inter) | - |
-| `gpu.rs` | wgpu, atlas, pipelines, `render()` (to be deleted: [0011](../../../knowledge/decisions/core/0011-software-render-wl-shm.md)) | winit (`Window` only), `cell`, `font` |
-| `soft.rs` | CPU renderer into an `Argb8888` framebuffer (grid, title, status bar when on, interface text in the UI font `ui_text`/`ui_width`/`ui_cut`, the `Dock`s beside the grid for the windows' panel and the settings panel); one `Slot` per pane (`set_layout`, `select`, border and ring on full frames, `set_dim` for panes without focus, the pane's cross, `restore` gives back the frame under a toast); the replacement for `gpu.rs` | `cell`, `chrome`, `font`, `palette`, `paint`, `panes` (`Rect`), `bar` (icons), `view` (trait only) |
-| `chrome.rs` | window frame on the CPU: glass look, rounded corners, title bar and status bar hairlines, buttons, settings icon and shadow per pixel (buffer = window + `margins`), `hit` testing in window pixels, `Ui` state | — |
-| `design.rs` | tests only: design board frames and tokens (`scripts/design.sh` → `design/board.html`), own PNG encoder, the incremental-equals-full repaint check | `soft`, `view`, `session`, `chrome`, `palette` |
-| `settings.rs` | the settings panel (Font, Input and Windows pages), docked beside the grid and non-modal ([0026](../../../knowledge/decisions/workspace/0026-docked-settings-panel.md)): state, layout computed on demand, hit testing, keys, scrolling, painting into its cleared box; the desktop's proportional `UiFont` only while open | `chrome`, `config` (types), `paint`, `font`, `input::sym`, `xkb::Key` |
-| `paint.rs` | antialiased shapes (`Paint`: put, shape, rrect, outline, disc, ring, chevron) composited into the framebuffer; shared by the overlays and panels | `chrome` |
-| `i18n.rs` | every string the window draws in English and Spanish (`strings!` builds the key enum and both tables), `tr`, the `Setting`/`Lang` of `[ui] language`; no dependencies | — |
-| `agent.rs` | The AI agents that run in a terminal (`Agent`: Claude, Codex, Antigravity) by the first word of the command (`Agent::of`, any case, no directory or `.exe`), and what it does by its title's mark (`State::of_title`: Claude Code's `◐`/`◑` working, `✳` waiting); a window that runs one shows its mark and does not spin (`history::History::agent` / `busy`, `side::Status::Agent`, `icons::agent`; [0044](../../../knowledge/decisions/workspace/0044-an-agent-has-its-mark-not-a-spinner.md), [0046](../../../knowledge/decisions/workspace/0046-the-agents-own-marks.md)); pure | - |
-| `caret.rs` | A click on the line being typed: `steps` (how many characters the shell's cursor moves, from the prompt's end marker `view::prompt_end`, else the cursor's row and the rows that wrap into it; ignores a dim suggestion and a wide character's second half) and `keys` (the arrows, `input::arrow`); pure, tested on real terminals; `App::click_caret` decides whether to ([0043](../../../knowledge/decisions/interface/0043-a-click-moves-the-shells-cursor.md)) | `view`, `input` |
-| `restore.rs` | The session kept between runs: the file (`Saved`, `encode`/`decode` with escaped tab-separated fields, `path`, `load`, `save` through a temporary file, `claims`: one axon owns it, a second leaves it alone; `AXON_SESSION`) ([0042](../../../knowledge/decisions/workspace/0042-the-session-is-kept-between-runs.md)); the app's side is `wlapp/keep.rs`; pure but for the file | `groups` (`COLORS`), `panes` (`Kind`) |
-| `history.rs` | the prompt chips' memory: the hook's title escapes (`parse`), a ring of records (chips as they were, exit status, duration) found again by the prompt number in the reserved line; what runs now (its label, and where an ssh session goes: `remote`) | `context`, `ssh` (`Dest`) |
-| `ssh.rs` | SSH servers by alias ([0048](../../../knowledge/decisions/workspace/0048-ssh-servers-by-alias.md)): `Host`, ssh's options (`args`, `session`, `pasted`), the proposed alias, the form's `check`, the search (`filter`, `by_recent`, `find`), axon's OpenSSH file (`write_config`, `read_config` with line numbers), the `Include` into `~/.ssh/config`, the uses; `Book` reads and writes them; pure but for `Book` | `config` (`path`), `context` (`home_dir`), `restore` (`path_named`) |
-| `hosts.rs` | the panel of SSH servers (`Alt+H`), docked where the settings go: list (search and keys fixed, rows with status, buttons), edit (paste a command, fields, the command it amounts to, errors), import, export; layout on demand, hit testing, keys, painting into its cleared box; answers `Effect`s, never writes | `ssh`, `field`, `overlay` (`Text`, `kbd`), `icons`, `paint`, `palette`, `i18n` |
-| `bar.rs` | the prompt chips: pure `layout` (which chips fit, cutting and dropping), icons, `paint` with the grid's own font via `Soft::paint_cells_at`, and `Chips::frame` (grid plus chips on the shell's reserved prompt line, repainted like a full frame) | `config` (`Chip`), `context`, `paint`, `soft`, `view`, `chrome` |
-| `context.rs` | what the chips say (`gather` on a thread: `/proc`, `.git/HEAD`, kubeconfig, shell report file with the `git diff --numstat` totals; axon itself never runs git) plus the pure formatters, all tested | `config` (`Chip`) |
-| `side.rs` | the list of windows, in the panel or as tabs: pure `Layout` (`Side`, `Top` with groups' containers and chips and a `first` entry the strip scrolls to; `each`, `hit`, `target`, `mark`, `scroll`, `reveal`), `entries` / `top_entries`, `Status`, the spinner's phase, painting over the box `Soft::side_rect` gives or the title bar (grid font, no UI font), the drag's ghost and marks; `Items`, the flat pool of text the app fills before each paint, so painting allocates nothing; one `Win` per window lives in `wlapp.rs` ([0023](../../../knowledge/decisions/workspace/0023-windows-and-side-panel.md), [0030](../../../knowledge/decisions/workspace/0030-drag-groups-status.md), [0032](../../../knowledge/decisions/workspace/0032-fidelity-second-reference.md)) | `dnd`, `paint`, `palette`, `soft` |
-| `dnd.rs` | drag and drop in the list, pure: `Grab` (a window or a group), `Target` (near a window, into a group, beside a group, last), `arrange` (the new order of windows and groups, groups renumbered, empty ones dropped, ADR 0023's sort kept), the 5 px threshold; the pointer state is `Dnd` in `wlapp.rs` ([0030](../../../knowledge/decisions/workspace/0030-drag-groups-status.md)) | — |
-| `panes.rs` | the split layouts, pure: `Kind` (single, columns, rows, grid), `rect(kind, n, i, area, tracks)`, `at`, `Tracks` (the sizes of a split's columns and rows, weights per track, even when unset) with `edge_at` / `drag` / `grow` (resizing, [0045](../../../knowledge/decisions/workspace/0045-a-split-can-be-resized.md)), `after_split` / `after_remove`, `fit_kind`, `cycle`, `fits` (the 20 x 5 minimum), `grid`; no state, no dependencies; the panes are a group's windows ([0034](../../../knowledge/decisions/workspace/0034-a-group-is-the-split.md), layout from [0024](../../../knowledge/decisions/workspace/0024-split-panes.md)) | — |
-| `overlay.rs` | the overlay kit ([0025](../../../knowledge/decisions/workspace/0025-overlay-kit.md)): the `Overlay` trait, the `Stack` the app owns (top overlay gets keys, pointer and wheel; `Esc` and a press on the scrim close it; the terminal hears nothing; `Out::Act` runs a command and stays open; `Stack::with` gives the app the overlay by its type; `Grid` hands an overlay the terminal's text and the grid's font at draw time; `Stack::extent` says what a frame of overlays covers: the whole window, or only a toast's box), `Modal` (scrim, glass card, fade), `Text` (UI font loaded while open), `Ink`, key caps, buttons, `Fade` | `chrome`, `paint`, `font`, `palette`, `icons`, `toast`, `xkb::Key` |
-| `field.rs` | a line of text being edited: pure state machine over `xkb::Key` (caret, selection, paste/copy through the app, longest length) and its three looks (`.f-input`, `.ov-search`, `.pal-input-row`) | `overlay`, `icons`, `input::sym` |
-| `list.rs` | filtered, scrolling list model (the palette's: ranking as the reference, matched positions, Up/Down/Page/Home/End/Enter, wheel, hover) and its painting; entries in a text pool, no cache | `overlay`, `icons`, `side::group_color` |
-| `menu.rs` | the context menu, an `Overlay`: items with shortcut, check, dot, danger, disabled, separators; placed at the pointer and clamped | `overlay`, `icons`, `side::group_color` |
-| `toast.rs` | a toast: bottom-centre message with an action, a pure function of the moment (fades), `deadline` is the loop's only timer for it, `extent` its box (a lone toast repaints only that) | `overlay` |
-| `icons.rs` | the outline icons of the overlays on the reference's 16-unit grid, drawn as per-pixel coverage; the agents' marks (`agent`: Claude's burst, Codex's cloud, Antigravity's arch, their published outlines as polygons filled by `fill`, scanline coverage on the stack, in `palette::CLAUDE` / `CODEX` / `ANTIGRAVITY`) | `agent`, `paint`, `chrome`, `palette` |
-| `commands.rs` | what the command palette lists ([0027](../../../knowledge/decisions/workspace/0027-command-palette.md)): `Cmd` (id <-> command), `State` (the app's windows and groups at the moment it opens), `build` -> a filtered `List` (actions in the reference's order, windows, groups, servers); pure and tested | `config` (`TabsPos`), `i18n`, `icons`, `list`, `side` (`GroupItem`) |
-| `picker.rs` | the palette's overlay (`Ctrl+K`): the input row, the list and the footer in a `Modal`; answers `Out::Run(id)`, `Ctrl+K` again closes; opened by `App::open_palette`, run by `App::run_cmd` | `overlay`, `field`, `list`, `icons`, `xkb::Key` |
-| `overview.rs` | the overview of windows ([0028](../../../knowledge/decisions/workspace/0028-overview.md)), an `Overlay` over the workspace: pure layout (`columns`, `head`, `step`, `thumb`), the cards and groups as a snapshot the app refreshes every frame (`Stack::with`), filter, keyboard and pointer, painting; the preview's text comes at draw time through `overlay::Grid` | `overlay`, `field`, `list` (`clipped`), `icons`, `side` (`Status`, `group_color`), `chrome` |
-| `groups.rs` | groups of windows, pure and tested: `Group`, `check` (the dialog's form: empty or taken name, nothing chosen), `suggest_name`, `next_color`, `prune` / `dissolve`, what a close takes out and puts back (`after_close`, `reinsert`, `resolve`), the templates (`detect`, `commands`, `template_wins`), `fill`; no dependencies ([0029](../../../knowledge/decisions/workspace/0029-group-dialog-menus-rename-toasts.md)) | — |
-| `group_dialog.rs` | the group dialog, an `Overlay`: name, colours, windows, templates, error line, summary, edit mode; keyboard zones, body scroll, list shortening; leaves a valid form in a shared `Answer` | `overlay`, `field`, `groups`, `list::clipped`, `side::group_color` |
-| `ctxmenu.rs` | the context menus of a window, a group, a pane (unreachable since 0034) and the empty list: items, shortcuts, danger, command ids (`Cmd`) | `menu`, `i18n`, `overlay` |
-| `overlay_demo.rs` | the kit's debug screens (`AXON_DEMO_OVERLAY=field\|list\|menu\|toast\|modal`) and the usage example: `Dialog`, `picker()` (the palette over ten sample entries), `window_menu` | `overlay`, `field`, `list`, `menu`, `picker` |
-| `config.rs` | settings file (`config.toml`), own parser, `FontCfg`, env overrides; read at startup and on reload | — |
-| `upgrade.rs` | `axon upgrade` ([0047](../../../knowledge/decisions/distribution/0047-axon-upgrade-runs-the-site-installer.md)): its own prefix from where the installer left it, the latest release from GitHub's redirect (curl), then the website's installer run for that prefix; command line only, never on the UI thread | — |
-| `mouse.rs` | mouse reports for programs (xterm 1000/1002/1003; SGR, UTF-8, classic): pure `encode`, own tests | `xkb` (`Mods`), alacritty (`TermMode`) |
-| `view.rs` | grid -> cells: `View::build(term, focused, &mut impl Backend)`, damage, cursor and selection rows; `Fold` lays the lines on the rows (the composer docked at the bottom, ADR 0037; flat for the alternate screen and for a backend that does not dock) and maps rows to lines and back | `cell`, `palette`, alacritty |
-| `session.rs` | `Term` + PTY thread (`spawn`, `resize`), `grid_size`; the shell in a systemd scope of its own (`scope_args`, `scope_probe` / `ScopeProbe::works`, ADR 0038: `systemd-run --user --scope` execs in place, so the pid is the shell's) | alacritty |
-| `wl.rs` | own Wayland client: wire protocol, `xdg_toplevel`, `wl_shm` buffers, frame callbacks, `wl_seat` pointer + keyboard, cursor shape, `wl_data_device` clipboard | `rustix` |
-| `wlapp.rs` | the app on `plat::Plat` (`wl.rs` on Linux, `win.rs` on Windows) + `soft.rs` + `session.rs`: windows (`Win`, one `Pane` = one shell each; a group's windows are shown side by side, `Shown`/`shown()`: ADR 0034), keyboard to the focused pane, pointer to the pane under it, selection, clipboard; one blocking `poll` loop; routes keys, pointer and wheel to `overlay::Stack` first (`overlay_owns`, `overlay_reply`). `wlapp/groups_ui.rs` (child module) is `impl App` for windows, groups, menus, rename and undo: `spawn_win`, `close_wins`, `open_group_dialog`, `menu_ran`, `start_rename` | all of the above |
-| `wlapp/hosts_ui.rs` | The panel of servers, the app's side: open and close (it takes the settings' place), its effects (connect: the window in a session, the empty prompt, or a new window in the group *Servers*; save, delete with *Undo*, import, export, copy), the *More* menu, `ssh_session` (what the hook's `L` says of an ssh: label, cyan dot, *Save as* toast), the palette's servers, `AXON_HOSTS` | `wlapp`, `hosts`, `ssh`, `menu` |
-| `wlapp/keep.rs` | The session between runs, the app's side: `plan` (restore or not: the setting, a debugging aid, who owns the file), `snapshot`, `note_session` / `tick_session` (written 1.5 s after the first change; the loop's only timer for it), `save_session` (also when the app ends), `restore_session` (the windows after the first, in their folders and groups) | `wlapp`, `restore` |
-| `wlapp/selftest.rs` | `AXON_SELFTEST=<dir>`: the app tests itself (shell, directory, clipboard, maximize, idle CPU and memory) and writes a report and its frame; CI uses it | `wlapp` |
-| `wlapp/windows_overview.rs` | the app's side of the overview, a child of `wlapp.rs` (sees `App`, `Win`, `Pane`): `Alt+O`, `sync_overview` (cards from the windows each frame), `overview_ran` (what a click asked), `AppGrid` (the `overlay::Grid` that reads a pane's last rows with `try_lock_unfair`, so a frame never waits for a terminal that is not on screen, and paints them in the grid's font) | `wlapp`, `overview`, `overlay` |
-| `xkb.rs` | keyboard layouts: `libxkbcommon` through `dlopen`, keymap text → keysym + text, compose | libc only |
-| `input.rs` | `encode_key(xkb key)` and the winit `encode` → xterm bytes | `xkb`, winit (until stage E), alacritty `TermMode` |
-| `palette.rs` | The `terminal.html` tokens (text, `DIM`, amber `ACCENT`, six hues), the ANSI table, `Color`→`Rgb` resolution, `unit()` | alacritty `vte::ansi` |
-| `shader.wgsl` | Vertex/fragment for cells and background | — |
+### os
+| Module | Responsibility |
+|---|---|
+| `os/paths.rs` | home, config (`CONFIG_FALLBACK` names its variable), state and runtime folders; `same_name` (case on Windows) |
+| `os/fs.rs` | files and folders only the user reads (`private`, `private_dirs`), the default text `EDITOR` |
+| `os/shell.rs` | the shell a window runs (`path`: `SHELL`; on Windows `AXON_SHELL`, pwsh, PowerShell, `COMSPEC`) |
+| `os/proc.rs` | a process's folder, life and terminal (`terminal_of`), user and host names, this process's CPU and memory |
+| `os/locale.rs`, `os/time.rs`, `os/tz.rs` | the language; local hour and minute (`tz`, the own zone reader, Linux) |
+| `os/fonts.rs` | where fonts are |
+| `os/scope.rs` | the systemd scope probe and `systemd-run`'s arguments ([0038](../../../knowledge/decisions/workspace/0038-a-scope-per-window.md)) |
+| `os/windows.rs` | the Win32 queries; `unsafe` allowed |
 
-## Dependency rules (inviolable)
-1. `gpu.rs`, `soft.rs` and `wl.rs` do **not** know about `alacritty_terminal` or `Term`. Renderers only receive rows of `Cell { tile|flags, fg, bg }` through `view::Backend`; the position is the index.
-2. `input.rs` is pure: no state, no I/O, unit-testable.
-3. `palette.rs` is data + pure functions. Future themes replace its constants, not its logic.
-4. Nothing outside `main.rs`/`app` touches `winit::event_loop`.
-5. All user state (font, opacity, theme, shortcuts) comes in through the config layer, not loose `env::var` calls.
-6. Every data structure answers the questions in `axon-data-oriented-design`; no caches, no hash tables on hot paths.
+### base
+| Module | Responsibility |
+|---|---|
+| `base/geom.rs` | `Rect` (x, y, w, h), `inside`/`point_in`, `ease` (the fades' smoothstep), `mix`/`mix3`, the `EDGE_*` resize bits, the shadow's `margins` |
+| `base/cell.rs` | `Cell`, `F_*` flags, `T_*` special tiles, `pack`; the grid-to-renderer contract: `Glyphs`, `Backend`, `Fold` (a pane's lines on its rows, [0037](../../../knowledge/decisions/interface/0037-the-prompt-docked-at-the-bottom.md)) |
+| `base/rgb.rs` | axon's own `Rgb`, so no renderer or panel names `vte` |
+| `base/palette.rs` | the `terminal.html` tokens (text, `DIM`, amber `ACCENT`, six hues), the ANSI table, `unit()`, `group_color` |
+| `base/panes.rs` | the split layouts, pure: `Kind`, `rect`, `at`, `Tracks`, a tree of containers whose leaves are the panes, each boundary resized on its own, with `edge_at`/`drag`/`grow`/`even_edge`, written as `tree=` ([0050](../../../knowledge/decisions/workspace/0050-a-split-is-a-tree.md), after [0045](../../../knowledge/decisions/workspace/0045-a-split-can-be-resized.md)), `after_split`/`after_remove`, `fit_kind`, `cycle`, `fits`; the panes are a group's windows ([0034](../../../knowledge/decisions/workspace/0034-a-group-is-the-split.md)) |
+| `base/agent.rs` | the AI agents a terminal runs (`Agent::of`) and what they do by their title's mark (`State::of_title`; [0044](../../../knowledge/decisions/workspace/0044-an-agent-has-its-mark-not-a-spinner.md), [0046](../../../knowledge/decisions/workspace/0046-the-agents-own-marks.md)) |
+| `base/i18n.rs` | every string the window draws in English and Spanish (`strings!`), `tr`, `Lang` |
 
-## Modularization roadmap (do it in steps; each step compiles and is tested)
-Goal: a Cargo workspace with small crates.
+### config, platform
+| Module | Responsibility |
+|---|---|
+| `config.rs` | `config.toml`, own parser, `FontCfg`, `InputCfg`, `WindowsCfg`, env overrides (`AXON_FONT`, `AXON_FONT_SIZE`, `AXON_OPACITY`); read at start and on reload |
+| `config/aids.rs` | the debugging aids (`AXON_WINDOWS` ... `AXON_SELFTEST`) read once into `Aids` |
+| `platform.rs` | the seam ([0039](../../../knowledge/decisions/core/0039-windows-port.md)): `Event`, `Key`, `Mods`, cursor shapes, `Wake`, `Plat`; `app` sees only these |
+| `platform/wayland.rs` | own Wayland client: wire protocol, `xdg_toplevel`, `wl_shm` buffers, frame callbacks, pointer and keyboard, cursor shape, clipboard |
+| `platform/win32.rs` | own Win32 window: layered per-pixel alpha, own move/resize/maximize, `ToUnicodeEx` keys, clipboard, `MsgWaitForMultipleObjectsEx` loop |
+| `platform/xkb.rs` | keyboard layouts: `libxkbcommon` through `dlopen`, keymap text to keysym and text, compose |
 
-```
-axon/                      (workspace)
-├─ crates/axon-core/       Session: Term + PTY + events (no winit, no wgpu). Headless-testable.
-├─ crates/axon-render/     Gpu, atlas, fonts, shader. API: begin/push/render. No alacritty.
-├─ crates/axon-config/     Config (TOML), themes, keymap; hot-reload.
-└─ crates/axon-app/        winit, input, mouse, selection; ties the other three together. `axon` binary.
-```
+### term
+| Module | Responsibility |
+|---|---|
+| `term.rs` | re-exports what the other layers use of `alacritty_terminal` (`Term`, `Point`, `Selection`, ...) |
+| `term/session.rs` | `Term` + PTY thread (`spawn`, `resize`), `grid_size`; the shell in its own systemd scope |
+| `term/shell.rs` | what axon and a shell say to each other: the hooks (bash, zsh, fish, PowerShell; `axon shell-init`), `env_vars`, the report, flag and `.tty` files (a shell on another terminal leaves the hook off) and the report's format |
+| `term/view.rs` | grid to cells: `View::build`, damage, cursor and selection rows; `fold` lays the lines on the rows (the prompt docked at the bottom) |
+| `term/color.rs` | the terminal's colours in axon's: `resolve`, `by_index` (OSC 4/10/11), `from_vte`/`to_vte` |
+| `term/input.rs` | `encode_key` (an xkb key to xterm bytes), `arrow`, `sym`; pure |
+| `term/mouse.rs` | mouse reports for programs (xterm 1000/1002/1003; SGR, UTF-8, classic); pure |
+| `term/caret.rs` | a click on the line being typed: `steps` and `keys` ([0043](../../../knowledge/decisions/interface/0043-a-click-moves-the-shells-cursor.md)) |
 
-Recommended extraction order:
-1. `config.rs` (replaces the `env::var` calls; own minimal parser, no `serde`/`toml`).
-2. `view.rs`: move `State::build()` (grid→cells) out of `main.rs`.
-3. `session.rs`: `Term`+PTY+`Notifier`+`Proxy` in a `Session` type.
-4. `app.rs` (winit handler), leaving `main.rs` minimal.
-5. Convert to a workspace only when there is a second consumer (headless tests, another frontend).
+### render
+| Module | Responsibility |
+|---|---|
+| `render/soft.rs` + `soft/` | the CPU renderer into an `Argb8888` framebuffer: grid, title, status bar, `Pen` and `Target`; `slot` (one `Slot` per pane: layout, border, ring, dim, cross, `restore` under a toast), `dock` (the docked panels' box), `text` (`paint_text` in the grid font, `ui_text`/`ui_cut_text` in the UI font), `pixel` (blending) |
+| `render/chrome.rs` | the window frame: glass, rounded corners, hairlines, buttons, shadow per pixel, `hit` testing, `Ui` state |
+| `render/font.rs` | `Fonts` (fallbacks, rasterizing), `GlyphTable`, special tiles; `UiFont::shared`, the proportional font read through `cmap::narrow` ([0036](../../../knowledge/decisions/interface/0036-the-reference-cleaner.md)) |
+| `render/cmap.rs` | a font with its character map narrowed to what an interface draws: own reader of `cmap` formats 4 and 12 |
+| `render/paint.rs` | antialiased shapes (`Paint`: put, shape, rrect, outline, disc, ring, chevron) |
+| `render/icons.rs` | the outline icons on the reference's 16-unit grid, the chips' icons, the agents' marks |
 
-Planned features and where they live:
-- Tabs/panes: done (0023, 0024, 0034): a `Pane` (session, view, chips) per shell, a split is a group's windows shown together (`Shown` in `wlapp.rs`), the layout in `panes.rs`, one `Slot` per pane in `soft.rs`.
-- Mouse reporting (xterm 1000/1006): `mouse.rs` (encoding, done) + `wlapp.rs` (capture).
-- Ligatures/color emoji: `axon-render` (second RGBA atlas); `Cell` gains a flag bit.
-- Scrollback search, hyperlinks (OSC 8): `view` (highlighting) + `session` (queries to `Term`).
-- Cross-platform: done for Windows ([0039](../../../knowledge/decisions/core/0039-windows-port.md)): the app is platform-neutral over `plat.rs`; a new platform is a new `Plat` (a window layer with the methods `wlapp.rs` calls: `wait_wake`, `read_events`, `framebuffer`, `present`, `set_clipboard`, ...), its `Wake`, and the shell in `session.rs`. Nothing but `win.rs`, `wl.rs`, `xkb.rs`, `fallback.rs`, `gpu.rs` and a few `#[cfg]` blocks in `session.rs`, `context.rs`, `font.rs`, `config.rs`, `i18n.rs` knows the system.
+### ui
+| Module | Responsibility |
+|---|---|
+| `ui/overlay.rs` + `overlay/` | the overlay kit ([0025](../../../knowledge/decisions/workspace/0025-overlay-kit.md)): the `Overlay` trait and `Out`; `stack` (`Stack`: the top overlay gets keys, pointer and wheel; `with`, `extent`, `Grid`), `modal` (scrim, glass card, fade), `text` (`Text`, `Ink`), `controls` (key caps, buttons, `Fade`) |
+| `ui/field.rs` | a line being edited: pure state machine over `platform::Key`, its three looks |
+| `ui/list.rs` | the filtered, scrolling list (the palette's ranking, matched positions, keys, wheel, hover) and its painting |
+| `ui/menu.rs` | the context menu, an `Overlay` |
+| `ui/toast.rs` | a toast: a pure function of the moment; `deadline` is the loop's only timer for it |
+
+### features
+| Module | Responsibility |
+|---|---|
+| `chips/bar.rs` | the prompt chips: pure `layout`, painting in the grid's font, `Chips::frame` (grid plus chips on the reserved prompt line) |
+| `chips/context.rs` | what the chips say (`gather` on a thread) and the pure formatters |
+| `chips/history.rs` | the chips' memory: the hook's title escapes, a ring of records, what runs now (`remote` for ssh) |
+| `workspace/window_list.rs` + `window_list/` | the list of windows in the panel or as tabs ([0023](../../../knowledge/decisions/workspace/0023-windows-and-side-panel.md), [0030](../../../knowledge/decisions/workspace/0030-drag-groups-status.md)): `items` (`Items`, the flat text pool filled before each paint), `layout` (`Layout::Side`/`Top`, `hit`, `target`, `scroll`, `reveal`), `paint` (`Scene`, `Look`, the spinner, the drag's ghost) |
+| `workspace/overview.rs` + `overview/` | the overview of windows ([0028](../../../knowledge/decisions/workspace/0028-overview.md)), an `Overlay`: `geometry` (columns, head, step, thumb), `screen` (the overlay: snapshot, filter, keys, pointer), `paint` |
+| `workspace/groups.rs` | groups, pure: `Group`, `GroupItem`, `check`, `suggest_name`, `next_color`, `prune`/`dissolve`, `after_close`/`reinsert`, templates ([0029](../../../knowledge/decisions/workspace/0029-group-dialog-menus-rename-toasts.md)) |
+| `workspace/group_dialog.rs` | the group dialog, an `Overlay`; leaves a valid form in a shared `Answer` |
+| `workspace/dnd.rs` | drag and drop in the list, pure: `Grab`, `Target`, `arrange`, the threshold |
+| `workspace/ctxmenu.rs` | the context menus of a window, a group and the empty list |
+| `workspace/restore.rs` | the session kept between runs: the file, `claims` ([0042](../../../knowledge/decisions/workspace/0042-the-session-is-kept-between-runs.md)) |
+| `commands/catalog.rs` | what the palette lists ([0027](../../../knowledge/decisions/workspace/0027-command-palette.md)): `Cmd`, `State`, `build` |
+| `commands/picker.rs` | the palette's overlay (`Ctrl+K`) |
+| `settings.rs` + `settings/` | the settings panel ([0026](../../../knowledge/decisions/workspace/0026-docked-settings-panel.md)): `rows` (pages and rows), `layout` (on demand; `Mark`, the note words), `input` (keys, pointer, scroll), `draw` |
+| `hosts/ssh.rs` | SSH servers by alias ([0048](../../../knowledge/decisions/workspace/0048-ssh-servers-by-alias.md)): `Host`, ssh's options, the form's `check`, the search, axon's OpenSSH file and its `Include`, `Book` |
+| `update.rs` | the releases ([0047](../../../knowledge/decisions/distribution/0047-axon-upgrade-runs-the-site-installer.md), [0051](../../../knowledge/decisions/distribution/0051-axon-updates-itself-in-the-background.md)): the latest tag, the prefix axon is installed in, the website's installer; `spawn_checker`, the thread that installs a new release where the prefix is the user's and leaves a `Found` for the app's toast |
+| `hosts/panel.rs` + `panel/` | the servers' panel (`Alt+H`): `layout`, `list`, `edit`, `transfer` (import, export), `input`, `paint`; answers `Effect`s, never writes |
+
+### app, x11, cli, debug
+| Module | Responsibility |
+|---|---|
+| `app.rs` | the app on `Plat` + `Soft` + `session`: `App`, `Win`, `Pane` (one shell each; a group's windows shown side by side, `Shown`), `Proxy`, the blocking loop (`run`) |
+| `app/events.rs`, `keys.rs`, `pointer.rs` | a platform event to the overlay stack, the panel, the pane, the selection |
+| `app/draw.rs` | a frame: panes, chips, the window list, the overlays |
+| `app/overlays.rs`, `settings_ui.rs`, `hosts_ui.rs`, `windows_overview.rs`, `list_ui.rs`, `chips_ui.rs`, `panes_ui.rs`, `dnd_ui.rs`, `groups_ui.rs` | the app's side of each feature (a name that clashes with a module `app.rs` imports takes `_ui`) |
+| `app/keep.rs` | the session between runs, the app's side: `plan`, `snapshot`, `tick_session`, `restore_session` |
+| `app/selftest.rs` | `AXON_SELFTEST=<dir>`: the app tests itself and writes a report and its frame; CI uses it |
+| `x11/app.rs`, `x11/gpu.rs`, `x11/input.rs`, `x11/shader.wgsl` | the `winit` + `wgpu` fallback: its app, its renderer (to be deleted, [0011](../../../knowledge/decisions/core/0011-software-render-wl-shm.md)), its key encoder |
+| `cli.rs`, `cli/upgrade.rs` | `--help`, `--version`, `config`, `shell-init`; `axon upgrade` over `update` ([0047](../../../knowledge/decisions/distribution/0047-axon-upgrade-runs-the-site-installer.md)) |
+| `debug/design.rs` + `design/` | tests only: the design board's frames (`scripts/design.sh`), the PNG encoder, the incremental-equals-full repaint checks |
+| `debug/overlay_demo.rs` | the kit's debug screens (`AXON_DEMO_OVERLAY`) |
+| `debug/layers.rs`, `debug/no_comments.rs` | the source checks: imports point down, scaffolding in its layer, `#[cfg]` at the edges, no comments |
+
+## Where a new thing goes
+- A question to the system (a folder, a file's permissions, an environment variable about the system): `os`.
+- A value every layer passes around: `base`. A setting: `config` (and `assets/config.example`, the settings panel).
+- Something the terminal does: `term`. Something drawn the same way by every panel: `render` or `ui`.
+- A feature: its folder in rank 6, pure model apart from its panel or overlay; the app's side is an `app/<name>_ui.rs`.
+- A file that grows past a screenful of unrelated parts: a folder `name/` with children by what they do.
+- Cross-platform: a new platform is a new `Plat` (the methods `app` calls: `wait_wake`, `read_events`,
+  `framebuffer`, `present`, `set_clipboard`, ...), its `Wake`, and what `os` answers for it.
+- A Cargo workspace waits for a second consumer ([0006](../../../knowledge/decisions/core/0006-modules-before-crates.md)); the layer folders are where the crates would be cut.
 
 ## When to update this skill
-Every time a module is added or a dependency rule changes. Keep the table and the diagram up to date.
+When a module is added or moved, or a rule changes: the tables, the rules and `debug/layers.rs` together.
